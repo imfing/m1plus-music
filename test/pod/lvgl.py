@@ -2981,6 +2981,15 @@ def artist_albums_tests(ctx):
     calls = m.tap_at(150, at(1) - 10); m.settle(); m.tick(30)
     details = [c for c in calls if c[0] == 'loadAlbumdetailList']
     expect(details and details[-1][1] == O['CLASS_ARTIST_ALBUMS'] and m.call(PSYMS['lvd_shown'], count=1000) == 256, f'a tap opens the album page from the row ({details[-1:]})')
+    # A row of the artist split (Settings > Library > Split Artists): the album from the row the page has, no list read again
+    m = LVR(files={'/mnt/data/m1plus/library-artist-split': b'1\n'}); m.setword(m.rec('A00') + O['REC_CLASS'], 0x41535031)   # (AS_MARK, patch/artsplit.h)
+    m.real_album = True
+    opened = m.artist() == 0; m.redraw(); m.over()
+    calls = m.tap_at(150, at(1) - 10)
+    lists = [c[:2] for c in calls if c[0] in ('loadLocalClassList', 'loadAlbumList')]
+    details = [c for c in calls if c[0] == 'loadAlbumdetailList']
+    expect(opened and ('window_open', 'm1plus_lvgl') in calls and details and details[0][1] == O['CLASS_ALBUMS'] and not lists,
+           f'a split name: the tap opens the library album without reading the songs or the albums ({lists}, {details})')
     m = LVR(); m.artist()
     calls = m.tap_at(150, at(2) - 10)
     expect([c for c in calls if c[0] == 'window_open' and c[1] == 'm1plus_lvgl'], 'All Songs opens the artist\'s songs')

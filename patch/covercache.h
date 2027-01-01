@@ -121,6 +121,9 @@ int cc_list_failed(
 int cc_open_album(
     void *artist_row, unsigned scope,
     int index); /* the stock Albums row sequence (artist_row NULL), or that artist's (scope CLASS_ARTISTS) or composer's (CLASS_COMPOSERS); 0 once the page is requested */
+int cc_stock_album(
+    unsigned cls,
+    int index); /* stock's album page alone, on row `index` of the album list now in *PDEQ_SHOWLIST (as cc_find_album leaves it for CLASS_ALBUMS); -1: no such row */
 int cc_find_album(
     const char *
         album); /* the library Albums row with that album name (NOCASE), -1: none; cc_open_album(NULL, 0, row) opens it */

@@ -350,11 +350,18 @@ def split_tests(ctx):
     # an album tap: the library album's own page (class 0xf003 and its row), not a browsing record keyed on the name
     m = split_machine()
     row = row_of(m, 'John Coltrane')
-    dq = m.new_deque([row])
+    out, outk = m.alloc(4), m.alloc(4); m.setword(out, 0); m.setword(outk, 0)
+    m.call(PSYMS['as_albums'], a0=row, a1=0, a2=out, a3=outk, count=400000000)
+    albs = m.deques[m.word(out)]
     m.calls = []
-    m.call(PSYMS['cc_open_album'], a0=dq, a1=O['CLASS_ARTISTS'], a2=1, count=400000000)
+    m.call(PSYMS['as_open_album'], a0=albs[1], count=400000000)
     nav = [c for c in m.calls if c[0] == 'navigator_to_with_context' and c[1] == 'albuminfo_page']
     expect(nav and nav[0][2:] == (0xf003, 2), f"the second of Coltrane's albums (Blue Train) opens as library album 2 ({nav})")
+    expect(not [c for c in m.calls if c[0] == 'loadLocalClassList' and c[1] == 0xf001], 'and the songs are not read again for it')
+    tries = [c[0] for c in m.calls if c[0] in ('album_open', 'loadAlbumList')]
+    expect(tries == ['album_open', 'loadAlbumList'], f'our page that will not open is tried once, then the albums are read once for the stock page ({tries})')
+    m.calls = []
+    expect(m.call(PSYMS['as_open_album'], a0=albs[2], count=400000000) == 0xffffffff and not [c for c in m.calls if c[0].startswith('navigator')], 'the All Songs record is not an album')
 
     # Cover Flow's and the Albums page's list (coverflow_artist_albums asks as_albums): the library album rows holding his songs, the All Songs card last with their cache keys
     m = split_machine()

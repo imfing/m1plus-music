@@ -206,75 +206,56 @@ static int vc_is_card(const lvc_item *it) {
     return 0;
 }
 
-/* Measure wrapped text line count into `lines` (optional out buffers omitted for fast sizing). */
+#define WRAP_LINE 160
+
+/* One line of wrapped text from p into buf; returns where the next one starts. */
+static const char *vc_wrap_line(char buf[WRAP_LINE], const char *p, unsigned px, int max_w) {
+    const char *line_start = p, *last_sp = NULL;
+    int bi = 0, last_sp_bi = 0, w = 0;
+    buf[0] = 0;
+    while (*p && *p != '\n' && bi < WRAP_LINE - 5) {
+        const char *next = p;
+        unsigned char c = (unsigned char)*p;
+        int clen = (c & 0x80) == 0 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4, prev_bi = bi;
+        for (int k = 0; k < clen && *next; ++k) buf[bi++] = *next++;
+        buf[bi] = 0;
+        if (c == ' ') last_sp = p, last_sp_bi = prev_bi;
+        w += lvu_text_w(buf + prev_bi, px);
+        if (w > max_w) {
+            if (last_sp && last_sp > line_start) {
+                buf[last_sp_bi] = 0;
+                p = last_sp + 1;
+            } else if (prev_bi > 0)
+                buf[prev_bi] = 0;
+            else
+                p = next;
+            break;
+        }
+        p = next;
+    }
+    if (*p == '\n') ++p;
+    while (*p == ' ' && p != line_start) ++p;
+    return p;
+}
+
 static int vc_wrap_measure(const char *text, unsigned px, int max_w, int max_lines) {
     const char *p = text;
+    char buf[WRAP_LINE];
     int n = 0;
     if (!p || !*p) return 0;
-    while (*p && n < max_lines) {
-        const char *line_start = p, *last_sp = NULL;
-        char buf[160];
-        int bi = 0;
-        while (*p && *p != '\n' && bi < (int)sizeof buf - 5) {
-            const char *next = p;
-            unsigned char c = (unsigned char)*p;
-            int clen = (c & 0x80) == 0 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4;
-            if (bi + clen >= (int)sizeof buf - 1) break;
-            for (int k = 0; k < clen && *next; ++k) buf[bi++] = *next++;
-            buf[bi] = 0;
-            if (c == ' ') last_sp = p;
-            if (lvu_text_w(buf, px) > max_w) {
-                if (last_sp && last_sp > line_start) {
-                    p = last_sp + 1;
-                } else if (p == line_start) {
-                    p = next;
-                }
-                break;
-            }
-            p = next;
-        }
-        if (*p == '\n') ++p;
-        while (*p == ' ' && p != line_start) ++p;
-        ++n;
-    }
+    for (; *p && n < max_lines; ++n) p = vc_wrap_line(buf, p, px, max_w);
     return n > 0 ? n : 1;
 }
 
 void lvc_put_wrapped(lv_layer_t *l, const char *text, int x, int y, int w, unsigned px, int line_h, unsigned colour,
                      lv_text_align_t align, int max_lines) {
     const char *p = text;
-    int n = 0;
+    char buf[WRAP_LINE];
+    int n;
     if (!p || !*p) return;
-    while (*p && n < max_lines) {
-        const char *line_start = p, *last_sp = NULL;
-        char buf[160];
-        int bi = 0, last_sp_bi = -1;
-        while (*p && *p != '\n' && bi < (int)sizeof buf - 5) {
-            const char *next = p;
-            unsigned char c = (unsigned char)*p;
-            int clen = (c & 0x80) == 0 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4;
-            int prev_bi = bi;
-            if (bi + clen >= (int)sizeof buf - 1) break;
-            for (int k = 0; k < clen && *next; ++k) buf[bi++] = *next++;
-            buf[bi] = 0;
-            if (c == ' ') last_sp = p, last_sp_bi = prev_bi;
-            if (lvu_text_w(buf, px) > w) {
-                if (last_sp && last_sp > line_start) {
-                    buf[last_sp_bi] = 0;
-                    p = last_sp + 1;
-                } else if (prev_bi > 0) {
-                    buf[prev_bi] = 0;
-                } else {
-                    p = next;
-                }
-                break;
-            }
-            p = next;
-        }
-        if (*p == '\n') ++p;
-        while (*p == ' ' && p != line_start) ++p;
+    for (n = 0; *p && n < max_lines; ++n) {
+        p = vc_wrap_line(buf, p, px, w);
         lvu_put_text(l, buf, x, y + n * line_h, w, line_h, px, colour, align, 1);
-        ++n;
     }
 }
 

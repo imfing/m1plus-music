@@ -11,6 +11,7 @@
 #include "libsrc.h"
 #include "entries.h"
 #include "home.h"
+#include "songops.h"
 #include "artsplit.h"
 
 #define AS_MAX 20000 /* distinct names kept (the Artists page's MAX_ARTISTS) */
@@ -388,19 +389,19 @@ int as_albums(void *row, int keep_card, void **albums, unsigned **keys) {
     return (int)(n + card);
 }
 
-int as_open_album(void *row, int index) {
-    void *albums;
-    unsigned *keys;
-    char name[AS_NAME + 1];
-    int n = as_albums(row, 0, &albums, &keys), r = -1;
-    if (index >= 0 && index < n) {
-        const char *a = cc_str(deque_at(albums, (unsigned)index), REC_ALBUM);
-        unsigned i;
-        for (i = 0; a[i] && i < AS_NAME; ++i) name[i] = a[i];
-        name[i] = 0;
-        r = cc_find_album(name);
+int as_open_album(void *album) {
+    void *own;
+    int r;
+    if (!album || I(album, REC_ID) == ID_ALL_SONGS || I(album, REC_ID) == -1) return -1;
+    own = so_row_deque(album); /* (the queries below may free the list it is in) */
+    if (!own) return -1;
+    album = deque_at(own, 0);
+    memset((void *)CLASSINFO, 0, CLASSINFO_SIZE); /* as loadAlbumList leaves it: the row is the library's */
+    r = album_open(CLASS_ALBUMS, album);
+    if (r != 0) { /* stock's page takes a row number */
+        r = cc_find_album(cc_str(album, REC_ALBUM));
+        r = r >= 0 ? cc_stock_album(CLASS_ALBUMS, r) : -1;
     }
-    if (albums) deque_destroy(albums);
-    free(keys);
-    return r >= 0 ? cc_open_album((void *)0, 0, r) : -1;
+    deque_destroy(own);
+    return r;
 }

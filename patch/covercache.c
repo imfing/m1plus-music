@@ -598,8 +598,17 @@ void cc_album_list(void *artist_row, unsigned scope) {
         loadAlbumList(CLASS_ALBUMS, (void *)0);
 }
 
+int cc_stock_album(unsigned cls, int index) {
+    void *list = *(void **)PDEQ_SHOWLIST;
+    if (!list || (unsigned)index >= deque_size(list)) return -1;
+    albumcoverinfo_init(list);
+    batchadd_albumcover_task(0, 0); /* no row queued: it only ends as stock's Albums list does, taskstate = 1 */
+    navigator_to_with_context("albuminfo_page", (const void *)(cls | (unsigned)index << 16));
+    return 0;
+}
+
 /* Open the album page on row `index` of the album list the page was built from, the way a stock Albums row does. Ours first (patch/lvalbum.c: album_open takes the album row,
- * runs loadAlbumdetailList on it); when it cannot (the All albums card, a window that will not open) the plain stock albuminfo_page, below:
+ * runs loadAlbumdetailList on it); when it cannot (the All albums card, a window that will not open) the plain stock albuminfo_page (cc_stock_album):
  * the stock list the page's own copy was made from goes back into
  * *pdeq_showlist (albuminfo_page_init reads the album row from it), the cover-task list is rebuilt
  * from it (album_page_init's albumcoverinfo_init, which add_albumcover_task indexes) and released, and
@@ -622,21 +631,14 @@ int cc_open_album(void *artist_row, unsigned scope, int index) {
     int r;
     unsigned cls = !artist_row ? CLASS_ALBUMS : scope == CLASS_COMPOSERS ? CLASS_COMPOSER_ALBUMS : CLASS_ARTIST_ALBUMS;
     if (artist_row && scope != CLASS_COMPOSERS && as_is_row(deque_at(artist_row, 0)))
-        return as_open_album(deque_at(artist_row, 0), index); /* the artist split's row: the library album's own page */
+        return -1; /* the artist split's row: no stock list has its albums (as_open_album) */
     cc_album_list(artist_row, scope);
     list = *(void **)PDEQ_SHOWLIST;
     if (!list || (unsigned)index >= deque_size(list)) return -1;
     r = album_open(cls, deque_at(list, (unsigned)index)); /* our page (patch/lvalbum.c) */
     if (r == 0) return 0;
-    if (r < -1) { /* it queried the tracks: the album list again for the stock page */
-        cc_album_list(artist_row, scope);
-        list = *(void **)PDEQ_SHOWLIST;
-        if (!list || (unsigned)index >= deque_size(list)) return -1;
-    }
-    albumcoverinfo_init(list);
-    batchadd_albumcover_task(0, 0); /* no row queued: it only ends as stock's Albums list does, taskstate = 1 */
-    navigator_to_with_context("albuminfo_page", (const void *)(cls | (unsigned)index << 16));
-    return 0;
+    if (r < -1) cc_album_list(artist_row, scope); /* it queried the tracks: the album list again for the stock page */
+    return cc_stock_album(cls, index);
 }
 
 /* The row of the library's album list (the stock Albums rows, class 0xf003) whose album is `album` (ASCII case-insensitive:

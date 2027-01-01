@@ -11,6 +11,7 @@
 #include "entries.h"
 #include "covercache.h"
 #include "sorttags.h"
+#include "artsplit.h"
 #include "coverflow.h"
 #include "palette.h"
 #include "search.h"
@@ -480,8 +481,11 @@ static void lcf_open_album(int index) {
     if (!lcf.land) lvh_morph_arm(CF_CX - ART_SIZE / 2, CF_COVER_Y + CF_TOP, ART_SIZE);
     na_note_albums(lcf.albums, lcf.order, lcf.count, lcf.scoped ? lcf.scope : 0,
                    lcf.scoped ? lcf.artist_row : (void *)0);
-    cc_open_album(lcf.scoped ? lcf.artist_row : (void *)0, lcf.scope,
-                  (int)(lcf.order ? lcf.order[index] : (unsigned)index));
+    if (lcf.scoped && lcf.scope != CLASS_COMPOSERS && as_is_row(deque_at(lcf.artist_row, 0)))
+        as_open_album(r);
+    else
+        cc_open_album(lcf.scoped ? lcf.artist_row : (void *)0, lcf.scope,
+                      (int)(lcf.order ? lcf.order[index] : (unsigned)index));
     lvh_morph_clear();
     na_note_drop();
 }

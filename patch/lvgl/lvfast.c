@@ -67,6 +67,47 @@ static void fill_opa_color(uint32_t *dp, int32_t w, int32_t h, int32_t dstep, un
     }
 }
 
+/* One row of a colour through a mask: what LVGL draws a rounded rectangle's corner rows with. The mask is one value
+ * between the corners (the opacity), so whole words of it are alike. Glyphs (all edges) are faster in LVGL's own loop. */
+static void fill_mask_row(uint32_t *dp, const lv_opa_t *mp, int32_t w, unsigned c) {
+    unsigned last = 0, k_rb = 0, k_g = 0, inv = 256;
+    int32_t x = 0, end;
+    while (x < w) {
+        if (!((uintptr_t)(mp + x) & 3u) && x <= w - 4) {
+            uint32_t m4 = ((const lv_draw_sw_word_t *)(mp + x))->u32;
+            if (m4 == (m4 << 8 | m4 >> 24)) {
+                unsigned m = m4 & 255u;
+                if (m >= LV_OPA_MAX)
+                    dp[x + 0] = dp[x + 1] = dp[x + 2] = dp[x + 3] = c;
+                else if (m > LV_OPA_MIN) {
+                    if (m != last) {
+                        unsigned f = m + (m >> 7);
+                        last = m, inv = 256u - f, k_rb = (c & 0x00ff00ffu) * f, k_g = (c & 0x0000ff00u) * f;
+                    }
+                    for (end = x + 4; x < end; ++x) {
+                        unsigned d = dp[x];
+                        dp[x] = 0xff000000u | ((((d & 0x00ff00ffu) * inv + k_rb) >> 8) & 0x00ff00ffu) |
+                                ((((d & 0x0000ff00u) * inv + k_g) >> 8) & 0x0000ff00u);
+                    }
+                    continue;
+                }
+                x += 4;
+                continue;
+            }
+        }
+        {
+            unsigned m = mp[x];
+            if (m >= LV_OPA_MAX)
+                dp[x] = c;
+            else if (m > LV_OPA_MIN) {
+                unsigned f = m + (m >> 7);
+                dp[x] = mix_px(c, dp[x], f, 256u - f);
+            }
+        }
+        ++x;
+    }
+}
+
 static void img_xrgb_opa(uint32_t *dp, const uint32_t *sp, int32_t w, int32_t h, int32_t dstep, int32_t sstep,
                          unsigned f) {
     unsigned inv = 256u - f;
@@ -303,6 +344,13 @@ static void fast_blend_xrgb8888(lv_draw_task_t *t, const lv_draw_sw_blend_dsc_t 
                 fill_dsc.mask_stride = dsc->mask_stride == 0 ? lv_area_get_width(dsc->mask_area) : dsc->mask_stride;
                 fill_dsc.mask_buf +=
                     fill_dsc.mask_stride * (blend_area.y1 - dsc->mask_area->y1) + (blend_area.x1 - dsc->mask_area->x1);
+                /* (the height before the clip: a glyph cut to one row must look as it does whole) */
+                if (lv_area_get_height(dsc->blend_area) == 1 && dsc->opa >= LV_OPA_MAX) {
+                    fill_mask_row(fill_dsc.dest_buf, fill_dsc.mask_buf, fill_dsc.dest_w,
+                                  0xff000000u | (unsigned)dsc->color.red << 16 | (unsigned)dsc->color.green << 8 |
+                                      dsc->color.blue);
+                    return;
+                }
             }
             lv_draw_sw_blend_color_to_rgb888(&fill_dsc, 4);
         }

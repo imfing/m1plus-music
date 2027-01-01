@@ -449,12 +449,11 @@ static void lvb_view(int list) {
 }
 
 /* One artist's album from the list itself, as cc_open_album: the artist in the browsing record, the row in the stock
- * list. 0: not this way (the artist split's row has the library album's page). */
+ * list. 0: not this way. */
 static int lvb_album_scoped(int a) {
     unsigned cls = lvb.scope == CLASS_COMPOSERS ? CLASS_COMPOSER_ALBUMS : CLASS_ARTIST_ALBUMS;
     void *list;
     int r;
-    if (lvb.scope != CLASS_COMPOSERS && as_is_row(deque_at(lvb.artist, 0))) return 0;
     cc_album_list(lvb.artist, lvb.scope);
     list = *(void **)PDEQ_SHOWLIST;
     if (!list || lvb_at(a) >= deque_size(list)) return 0;
@@ -473,6 +472,9 @@ static void lvb_open(int a) {
             cc_open_album((void *)0, 0, (int)lvb_at(a));
             return;
         }
+    } else if (lvb.scope != CLASS_COMPOSERS && as_is_row(deque_at(lvb.artist, 0))) {
+        as_open_album(lvb_row(a));
+        return;
     } else if (!lvb_album_scoped(a)) {
         cc_open_album(lvb.artist, lvb.scope, (int)lvb_at(a));
         return;

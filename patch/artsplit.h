@@ -42,5 +42,5 @@ void *as_load(void *row);
 void *as_album_rows(void *songs, void *lib);
 /* The artist's albums for coverflow_artist_albums: library album rows (cc_albums order) holding at least one of the songs, then the All songs record always last (counted when keep_card and two or more albums, or none; else kept past the count as the stock list does); keys by cc_album_key. */
 int as_albums(void *row, int keep_card, void **albums, unsigned **keys);
-/* The album page on album `index` of as_albums: the library album's own page (cc_open_album on the Albums list). -1 when it is not there. */
-int as_open_album(void *row, int index);
+/* The library album's own page for a row of as_albums' list. -1 for the All Songs record or an album that is not there. */
+int as_open_album(void *album);
