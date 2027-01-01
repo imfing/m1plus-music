@@ -1136,6 +1136,7 @@ PC_GLYPHS = ('arrow-down', 'download', 'chevron-right', 'file-input', 'podcast',
 # The LVGL bottom sheets' 20 px icons (patch/lvgl/lvmenu.c): crisp 20x20 bare glyphs (matching CARD_GLYPH_PX)
 # so 44 px sheet rows match the Settings rows without scaling the 24 px Library/rowmenu PNGs.
 SHEET_ICON_PX = 20
+SHEET_ICON_DY = {'pod_ic_sh_next': 1, 'pod_ic_sh_after': -1}   # px down: a pair that Lucide draws over 1 px off the middle, one high and one low
 SHEET_ICONS = (
     ('pod_ic_sh_next', 'list-start', 'bare', WHITE), ('pod_ic_sh_after', 'list-end', 'bare', WHITE),
     ('pod_ic_sh_add', 'list-plus', 'bare', WHITE), ('pod_ic_sh_fav', 'star', 'bare', WHITE),
@@ -1278,9 +1279,10 @@ def pc_atlas():
     return a
 
 def podcast_images():
+    from PIL import ImageChops
     f = {PC_ATLAS: pc_atlas(), PC_DL_TILE: _pc_tile(), PC_LIB_TILE: _pc_tile('podcast'), PC_SAVE_TILE: _pc_tile('bookmark'), PC_SRCH_TILE: _pc_tile('compass')}
     for n, g, ctx, rgb in SHEET_ICONS:
-        im = glyph(g, SHEET_ICON_PX, ctx)
+        im = ImageChops.offset(glyph(g, SHEET_ICON_PX, ctx), 0, SHEET_ICON_DY.get(n, 0))   # (the rows that wrap round are clear)
         f[n] = tint(im, rgb) if rgb != WHITE else im
     for n, g, rgb in PC_SHEET_ICONS: f[n] = tint(glyph(g, PC_SHEET_PX, 'small'), rgb) if rgb != WHITE else glyph(g, PC_SHEET_PX, 'small')
     for n, h in PC_SHEETS: f[n] = glass_image(320, h, 18, fill=GLASS_SHEET_FILL, top_only=True)

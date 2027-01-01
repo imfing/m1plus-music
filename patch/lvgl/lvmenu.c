@@ -10,6 +10,7 @@
 
 #define ROW_H 44
 #define ROW2_H 52 /* a card's row with a second line: at ROW_H its title touches the hairline above */
+#define TEXT_DROP 1 /* a one-line row: the line box has room for descenders, so its middle is below the letters' */
 #define SHEET_ICON 20 /* 20 px sheet glyphs, matching the Settings cards */
 #define SHEET_LABEL_X 44 /* 14 px inset + 20 px glyph + 10 px gap */
 #define CARD_X1 (LVU_W - 8) /* 8 px from the right edge, matching the mini bar */
@@ -595,19 +596,20 @@ static void fill_rows(lv_obj_t *parent, lvl_choice *dst, const lvl_choice *c, in
         }
         if (val) {
             int vw = lvu_text_w(k->sub, 15) + 4;
-            o = lvu_label(parent, pw - right_pad - vw, y + (ROW_H - lhv) / 2, vw, 15,
+            o = lvu_label(parent, pw - right_pad - vw, y + (ROW_H - lhv) / 2 + TEXT_DROP, vw, 15,
                           k->red == 2 ? lvu_pal.text3 : lvu_pal.text2, LV_TEXT_ALIGN_RIGHT);
             lv_label_set_text_static(o, k->sub);
             right_pad += vw + 8;
         }
         if (!card && !k->icon && k->red == 2 && !k->sub) {
-            o = lvu_label(parent, 16, y + (ROW_H - lhv) / 2, pw - 32, 15, lvu_pal.text3, LV_TEXT_ALIGN_CENTER);
+            o = lvu_label(parent, 16, y + (ROW_H - lhv) / 2 + TEXT_DROP, pw - 32, 15, lvu_pal.text3,
+                          LV_TEXT_ALIGN_CENTER);
             lv_label_set_text_static(o, k->label);
             if (i && k->hair) fill(parent, 12, y, pw - 24, 1, lvu_host.light ? 26 : 34);
             continue;
         }
         x = !card ? SHEET_LABEL_X : k->icon ? gx + VS_LABEL_X_GLYPH - VS_GLYPH_X : VS_LABEL_X;
-        o = lvu_label(parent, x, k->sub && !val ? y2 + 3 + (20 - lh) / 2 : y + (h - lh) / 2,
+        o = lvu_label(parent, x, k->sub && !val ? y2 + 3 + (20 - lh) / 2 : y + (h - lh) / 2 + TEXT_DROP,
                       LV_MAX(pw - x - right_pad, 20), 18,
                       k->red == 1   ? lvu_pal.red
                       : k->red == 2 ? lvu_pal.text3
