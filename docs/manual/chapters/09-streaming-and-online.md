@@ -1,6 +1,6 @@
 # Streaming & Online Services
 
-Stream internet radio stations, connect to your self-hosted Subsonic music server, log listening history to ListenBrainz and Last.fm, and reach Tidal.
+Stream internet radio stations, connect to your self-hosted Subsonic music server, stream and download from Tidal, and log listening history to ListenBrainz and Last.fm.
 
 ## Internet Radio
 
@@ -58,7 +58,7 @@ Open **Extras → Subsonic** to browse, stream and cache music from any Subsonic
 
 ### Listening Stats
 
-By default, M1+ Music records every local song you listen to (half its length or four minutes heard, plus actual listening time) in `.m1plus/listens` on the card. Podcasts, audiobooks, radio and Subsonic streams are excluded. Toggle this in **Settings → Library → Listening Stats** (turning it off stops recording but keeps the history, which can still be viewed).
+By default, M1+ Music records every local song you listen to (half its length or four minutes heard, plus actual listening time) in `.m1plus/listens` on the card. Podcasts, audiobooks, radio, Subsonic and Tidal songs are excluded. Toggle this in **Settings → Library → Listening Stats** (turning it off stops recording but keeps the history, which can still be viewed).
 
 To see your stats, tap the **Last 7 Days** card on Home or open **Settings → Library → View Stats**. The page opens on the current week:
 
@@ -71,7 +71,7 @@ To see your stats, tap the **Last 7 Days** card on Home or open **Settings → L
 
 ### Scrobbling (ListenBrainz & Last.fm)
 
-Send your plays to [ListenBrainz](https://listenbrainz.org) or [Last.fm](https://www.last.fm). Enable **Settings → Library → Scrobbling → Scrobbling** (off by default) to log local songs longer than 30 seconds to `.scrobbler.log` at the card root once half the song or four minutes have been heard. Seeks and pauses do not count. Podcasts and songs with an empty or Unknown artist are not logged, and songs played entirely on stock Shanling screens may be missed. You can also upload the log from a computer.
+Send your plays to [ListenBrainz](https://listenbrainz.org) or [Last.fm](https://www.last.fm). Enable **Settings → Library → Scrobbling → Scrobbling** (off by default) to log local songs longer than 30 seconds to `.scrobbler.log` at the card root once half the song or four minutes have been heard. Seeks and pauses do not count. Podcasts, Subsonic and Tidal songs, and songs with an empty or Unknown artist are not logged, and songs played entirely on stock Shanling screens may be missed. You can also upload the log from a computer.
 
 1. On a computer, create `scrobble.ini` at the card root (UTF-8, under 4 KB, one unquoted value per line; `;` or `#` comments) with the section(s) you use. The ListenBrainz token is on your [ListenBrainz settings](https://listenbrainz.org/settings/) page; a Last.fm key and secret come from [Last.fm API accounts](https://www.last.fm/api/account/create).
 

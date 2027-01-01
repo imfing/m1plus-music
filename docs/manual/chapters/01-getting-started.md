@@ -1,6 +1,6 @@
 # Getting Started
 
-M1+ Music replaces the Shanling M1 Plus interface with a fast, modern music player built on the official V2.3 firmware. Stock settings and Tidal remain accessible whenever you need them. M1+ Music is open source: releases, the source code and issue reports are on [GitHub](https://github.com/imfing/m1plus-music).
+M1+ Music replaces the Shanling M1 Plus interface with a fast, modern music player built on the official V2.3 firmware. It has its own Tidal app, and the stock settings remain accessible whenever you need them. M1+ Music is open source: releases, the source code and issue reports are on [GitHub](https://github.com/imfing/m1plus-music).
 
 ## At a glance
 

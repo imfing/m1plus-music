@@ -15,7 +15,7 @@ Open **Now Playing** by tapping the mini player's cover on Home, or tapping the 
 - **Status Bar:** Off by default, so the page has the whole screen. Turn on **Settings → Now Playing → Status Bar** to keep the time and battery at the top.
 - **More options (`…`):** The menu has two pages. The first holds **Go to Album**, **Go to Artist** (the server's own for Subsonic and Tidal songs), **Add to Playlist**, **Go to Track Radio** (Tidal songs), **Display Mode** (see [Display Modes & Pod](06-display-modes-and-pod.md)) and **Sleep Timer**. Swipe left for **Playback Speed**, **AB Repeat**, **Cover & Lyrics**, **Get Info** and **Delete**.
 - **Speed and AB Repeat:** **Playback Speed** steps through 1× to 2× (not for DSD or above 48 kHz). For **AB Repeat**, tap to mark A, tap again to mark B and start looping, tap a third time to clear; the loop runs on if you leave Now Playing or the screen goes off.
-- **Subsonic streams** go to the server's playlists with **Add to Playlist**, cannot be deleted, and do not count towards local Recently Played or Most Played.
+- **Subsonic streams** go to the server's playlists with **Add to Playlist**, cannot be deleted, and do not count towards local Recently Played or Most Played. Tidal songs do not count towards them either.
 
 ## Lyrics, track details and cover lookup
 

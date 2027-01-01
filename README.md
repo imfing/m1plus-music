@@ -31,13 +31,15 @@
 - **Radio:** internet radio with a station browser.
 - **Scrobbling:** ListenBrainz and Last.fm, logged offline on the card.
 - **Subsonic:** browse, search, stream and download from Navidrome, Gonic or Airsonic.
+- **Tidal:** recommendations, your collection, search, lyrics and downloads, with a Tidal subscription.
 - **Equalizer:** Bass and Treble, presets of up to 64 bands, AutoEq downloads and a separate EQ per output.
 - **Wi-Fi:** WPA3 and Enhanced Open, plus a browser page to manage the card.
+- **Storage:** what fills the card, and a file browser to open, move, rename and delete files.
 - **Settings:** menu and pull-down tiles, a Volume page, playback, display, charge limit and a music-driven LED.
 - **Appearance:** Dark, Light and Auto, accent colours, a lock screen with mini player, Inter and Source Han Sans.
 - **Languages:** 13 translations following the player's language setting.
 
-Stock settings and Tidal remain accessible. See the [user guide](docs/guide.md) for controls.
+Stock settings remain accessible. See the [user guide](docs/guide.md) for controls.
 
 ## Screenshots
 
