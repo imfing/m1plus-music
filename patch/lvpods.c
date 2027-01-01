@@ -412,16 +412,16 @@ static void lpc_find_item(int i, lvl_item *out) {
     if (pg_ep_state(lpc.root, lpc_show()->dir, e) == PC_DONE) out->flags |= LVL_ROW_DIM;
 }
 
-static void lpc_show_heading(int s, char out[32]) {
+static void lpc_show_heading(int s, char out[LVL_HDR_MAX]) {
     out[0] = 0;
-    if (!s && lpc.level == LPL_SHOW && lpc.nshown) snprintf(out, 32, "%s", TR("Episodes"));
+    if (!s && lpc.level == LPL_SHOW && lpc.nshown) snprintf(out, LVL_HDR_MAX, "%s", TR("Episodes"));
 }
 
-static void lpc_heading(int s, char out[32]) {
+static void lpc_heading(int s, char out[LVL_HDR_MAX]) {
     int k = s + (LPC_NSEC - lpc.m.nsec);
     out[0] = 0;
-    if (k == LPC_SHELF) snprintf(out, 32, "%s", TR("Continue Listening"));
-    if (k == LPC_SHOWS && lpc.nshows) snprintf(out, 32, "%s", TR("Shows"));
+    if (k == LPC_SHELF) snprintf(out, LVL_HDR_MAX, "%s", TR("Continue Listening"));
+    if (k == LPC_SHOWS && lpc.nshows) snprintf(out, LVL_HDR_MAX, "%s", TR("Shows"));
 }
 
 static void lpc_pill_look(int kind) {
@@ -456,9 +456,9 @@ static void lpc_navbar(int more, int globe, int search) {
 }
 
 /* The heading of Downloaded's first section; the second has none, only its room. */
-static void lpc_dl_heading(int s, char out[32]) {
+static void lpc_dl_heading(int s, char out[LVL_HDR_MAX]) {
     out[0] = 0;
-    if (!s) snprintf(out, 32, "%s", TR("In Progress"));
+    if (!s) snprintf(out, LVL_HDR_MAX, "%s", TR("In Progress"));
 }
 
 static void lpc_tint(void) {

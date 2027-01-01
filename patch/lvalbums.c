@@ -97,14 +97,14 @@ static void *lvb_row(int album) {
 }
 
 /* The order and the sections. */
-void lva_heading(const lva_t *v, int s, char out[32]) {
+void lva_heading(const lva_t *v, int s, char out[LVL_HDR_MAX]) {
     int c = v->az.sec_letter[s], y = v->az.sec_year[s];
     if (!v->az.years && !v->decades)
         out[0] = (char)c, out[1] = 0;
     else if (y)
-        snprintf(out, 32, v->decades ? "%ds" : "%d", y);
+        snprintf(out, LVL_HDR_MAX, v->decades ? "%ds" : "%d", y);
     else
-        snprintf(out, 32, "%s", TR("Unknown"));
+        snprintf(out, LVL_HDR_MAX, "%s", TR("Unknown"));
 }
 
 void lva_rail_text(const lva_t *v, const lvl_model *m, int i, char out[8]) {
@@ -183,7 +183,7 @@ void lva_order(lva_t *v, void *albums, int src, int plain) {
                                                    : cc_album_order_mode(albums, v->sort, v->rev);
 }
 
-static void lvb_heading(int s, char out[32]) { lva_heading(&lvb.v, s, out); }
+static void lvb_heading(int s, char out[LVL_HDR_MAX]) { lva_heading(&lvb.v, s, out); }
 static void lvb_rail_text(int i, char out[8]) { lva_rail_text(&lvb.v, &lvb.m, i, out); }
 static void lvb_sections(void) {
     lva_sections(&lvb.v, &lvb.m, lvb.albums, lvb.s.src != (const lib_src_t *)0, lvb.artist || lvb.feed);

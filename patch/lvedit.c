@@ -119,8 +119,8 @@ static struct {
     int off;
 } lve_mm __attribute__((section(".scratch")));
 
-static void lve_mm_heading(int s, char out[32]) {
-    if (s >= 0 && s < lve_mm.m.nsec) snprintf(out, 32, "%s", TR(lve_mm.grp[s] ? "In Extras" : "On Home"));
+static void lve_mm_heading(int s, char out[LVL_HDR_MAX]) {
+    if (s >= 0 && s < lve_mm.m.nsec) snprintf(out, LVL_HDR_MAX, "%s", TR(lve_mm.grp[s] ? "In Extras" : "On Home"));
 }
 
 static void lve_mm_sync_secs(void) {
@@ -302,9 +302,9 @@ static struct {
     int off;
 } lve_ex __attribute__((section(".scratch")));
 
-static void lve_ex_heading(int s, char out[32]) {
+static void lve_ex_heading(int s, char out[LVL_HDR_MAX]) {
     static const char *const title[POD_EXTRAS_GROUPS] = POD_EXTRAS_TITLES;
-    if (s >= 0 && s < lve_ex.m.nsec) snprintf(out, 32, "%s", TR(title[lve_ex.group[s]]));
+    if (s >= 0 && s < lve_ex.m.nsec) snprintf(out, LVL_HDR_MAX, "%s", TR(title[lve_ex.group[s]]));
 }
 
 static void lve_ex_rebuild(void) {
@@ -462,8 +462,8 @@ static struct {
     int off;
 } lve_sc __attribute__((section(".scratch")));
 
-static void lve_sc_heading(int s, char out[32]) {
-    if (!s) snprintf(out, 32, "%s", TR("Below the Menu"));
+static void lve_sc_heading(int s, char out[LVL_HDR_MAX]) {
+    if (!s) snprintf(out, LVL_HDR_MAX, "%s", TR("Below the Menu"));
 }
 
 static void lve_sc_load(unsigned char order[LVE_SC_N]) {
@@ -652,8 +652,9 @@ static struct {
     int off;
 } lve_pd __attribute__((section(".scratch")));
 
-static void lve_pd_heading(int s, char out[32]) {
-    if (s >= 0 && s < lve_pd.m.nsec) snprintf(out, 32, "%s", TR(lve_pd.grp[s] ? "More Controls" : "Included Controls"));
+static void lve_pd_heading(int s, char out[LVL_HDR_MAX]) {
+    if (s >= 0 && s < lve_pd.m.nsec)
+        snprintf(out, LVL_HDR_MAX, "%s", TR(lve_pd.grp[s] ? "More Controls" : "Included Controls"));
 }
 
 static void lve_pd_sync_secs(void) {

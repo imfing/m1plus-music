@@ -521,7 +521,7 @@ static void lay_out(void) {
     if (lst.nsec && m->start) lv_memcpy(lst.start, m->start, (size_t)lst.nsec * sizeof *lst.start);
     lv_memzero(lst.has_hdr, sizeof lst.has_hdr);
     for (s = 0; s < lst.nsec; ++s) {
-        char ht[32] = "";
+        char ht[LVL_HDR_MAX] = "";
         if (m->heading && lst.hdr) m->heading(s, ht);
         lst.has_hdr[s] = ht[0] != 0;
     }
@@ -1228,7 +1228,7 @@ static void put_cell(lv_layer_t *l, int a, int x, int y) {
 }
 
 static void put_heading(lv_layer_t *l, int s, int y) {
-    char t[32];
+    char t[LVL_HDR_MAX];
     int hx;
     lst.m->heading(s, t);
     if (lst.m->hdr_caption) {

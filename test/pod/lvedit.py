@@ -178,6 +178,13 @@ def pulldown_tests(ctx):
     expect(m.heading_str('lve_pd_heading', 0) == 'Included Controls'
            and m.heading_str('lve_pd_heading', 1) == 'More Controls',
            f'Control Center has Included/More Controls captions ({m.heading_str("lve_pd_heading", 0)!r}, {m.heading_str("lve_pd_heading", 1)!r})')
+    # Long UTF-8 headings (>31 bytes, e.g. Thai 57 bytes) must not truncate mid-character
+    m.set_language('th_TH')
+    want0, want1 = undo(m.tr('Included Controls')), undo(m.tr('More Controls'))
+    expect(m.heading_str('lve_pd_heading', 0) == want0 and m.heading_str('lve_pd_heading', 1) == want1
+           and len(want0.encode()) > 31,
+           f'Thai Control Center headings fit LVL_HDR_MAX without truncation ({m.heading_str("lve_pd_heading", 0)!r})')
+    m.set_language('en_US')
 
     # Scroll down gently (slow drag, no big fling) to expose row 8 (Sleep Timer, under More Controls) cleanly inside viewport
     m.scroll_v(320, 120, steps=16)

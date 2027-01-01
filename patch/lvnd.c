@@ -700,7 +700,7 @@ static int lvf_tile(int row, unsigned *px) {
     return lsrc_tile(&lvf.s, &lvf.art, deque_at(lvf.rows, (unsigned)row), 0, px);
 }
 
-static void lvf_heading(int s, char out[32]) { out[0] = (char)lvf.az.sec_letter[s], out[1] = 0; }
+static void lvf_heading(int s, char out[LVL_HDR_MAX]) { out[0] = (char)lvf.az.sec_letter[s], out[1] = 0; }
 static void lvf_rail_text(int i, char out[8]) { out[0] = (char)lvf.az.sec_letter[i], out[1] = 0; }
 
 static void lvf_item(int row, lvl_item *out) {

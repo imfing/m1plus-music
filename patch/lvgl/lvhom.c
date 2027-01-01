@@ -350,10 +350,41 @@ static void put_stats(lv_layer_t *l, int y) {
     if (chev) lvu_put_image(l, chev, LIST_CHEV_X, cy + (LHC_H - (int)chev->header.h) / 2, 256, 255);
 }
 
+/* Fit the Home progress line into HC_BW: when a trailing " done/total" count is present, truncate only the label before
+ * it so the numbers stay visible and never overlap the stop button. */
+static void fit_pill(char *out, unsigned size, const char *s) {
+    const char *end = s + lv_strlen(s), *p = end, *cnt = NULL;
+    if (lvu_text_w(s, HC_PX) <= HC_BW) {
+        lv_snprintf(out, size, "%s", s);
+        return;
+    }
+    while (p > s && p[-1] >= '0' && p[-1] <= '9') --p;
+    if (p < end && p > s && p[-1] == '/') {
+        const char *q = p - 1;
+        while (q > s && q[-1] >= '0' && q[-1] <= '9') --q;
+        if (q < p - 1 && q > s && q[-1] == ' ') cnt = q - 1;
+    }
+    if (cnt) {
+        int room = HC_BW - lvu_text_w(cnt, HC_PX);
+        unsigned plen = (unsigned)(cnt - s);
+        if (room > 0 && plen < 96) {
+            char src[96], pre[96];
+            lv_memcpy(src, s, plen);
+            src[plen] = 0;
+            lvu_fit(pre, sizeof pre, src, HC_PX, room);
+            lv_snprintf(out, size, "%s%s", pre, cnt);
+            return;
+        }
+    }
+    lvu_fit(out, size, s, HC_PX, HC_BW);
+}
+
 /* What is being prepared (patch/homecover.c). */
 static void put_pill(lv_layer_t *l, int y) {
+    char fit[96];
+    fit_pill(fit, sizeof fit, hom.m->pill);
     lvu_put_fill(l, HC_X, y, HC_W, HC_PH, lvu_pal.surface, 255, HC_PH / 2);
-    lvu_put_text(l, hom.m->pill, HC_X + HC_TX, y + HC_TY, HC_BW, HC_TH, HC_PX, lvu_pal.text2, LV_TEXT_ALIGN_LEFT, 1);
+    lvu_put_text(l, fit, HC_X + HC_TX, y + HC_TY, HC_BW, HC_TH, HC_PX, lvu_pal.text2, LV_TEXT_ALIGN_LEFT, 1);
     lvu_put_fill(l, HC_X + HC_TX, y + HC_BY, HC_BW, HC_BH, lvu_host.light ? lvu_pal.hair : 0xFFFFFF,
                  lvu_host.light ? 255 : 51, HC_BH / 2);
     if (hom.m->pill_w)

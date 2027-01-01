@@ -275,6 +275,8 @@ typedef struct {
     unsigned char banner; /* 1: thin non-blocking progress bar below navbar instead of blocking modal */
 } lvl_modal;
 
+#define LVL_HDR_MAX 64 /* byte capacity of a section heading (UTF-8 Thai/Cyrillic titles exceed 32) */
+
 typedef struct {
     int count, shape, cols; /* the items; LVL_GRID has 2, 3, 4 columns, the last two without names */
     int side; /* the pictures' pixels in this shape, 0 none (LVL_NAMES) */
@@ -284,7 +286,7 @@ typedef struct {
     int plain_top, air; /* the first item under a title with no pills (0: SG_TITLE_H); room under the last */
     const unsigned *start; /* the first item of each section */
     const unsigned char *rail; /* the section an entry goes to */
-    void (*heading)(int section, char out[32]);
+    void (*heading)(int section, char out[LVL_HDR_MAX]);
     void (*rail_text)(int entry, char out[8]);
     const unsigned *(*cover)(int item, int *state); /* side x side pixels, the placeholder unless LVL_ART_YES */
     void (*item)(int item, lvl_item *out); /* its texts; asked once and kept (lvl_redraw asks again) */

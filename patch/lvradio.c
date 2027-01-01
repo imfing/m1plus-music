@@ -119,7 +119,7 @@ static void lrd_item(int i, lvl_item *out) {
     out->sub = sub;
 }
 
-static void lrd_heading(int s, char out[32]) { out[0] = (char)lrd.az.sec_letter[s], out[1] = 0; }
+static void lrd_heading(int s, char out[LVL_HDR_MAX]) { out[0] = (char)lrd.az.sec_letter[s], out[1] = 0; }
 static void lrd_rail_text(int i, char out[8]) { out[0] = (char)lrd.az.sec_letter[i], out[1] = 0; }
 
 /* The navbar, as rp_nav has it: Back; Search, the grid / list toggle or "..."; Now Playing. */

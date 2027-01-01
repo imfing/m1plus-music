@@ -112,7 +112,7 @@ static int lbk_kind(int i, int *b) {
 }
 
 /* The model. */
-static void lbk_heading(int sec, char out[32]) { snprintf(out, 32, "%s", lbk.head[sec]); }
+static void lbk_heading(int sec, char out[LVL_HDR_MAX]) { snprintf(out, LVL_HDR_MAX, "%s", lbk.head[sec]); }
 
 static void lbk_shelf_reset(void) {
     if (!lbk.shelf_pic) return;

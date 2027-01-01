@@ -259,17 +259,17 @@ static int lsg_view_save(void) {
 }
 
 /* The rows and their pictures. */
-static void lsg_heading(int s, char out[32]) {
+static void lsg_heading(int s, char out[LVL_HDR_MAX]) {
     if (lsg.rv) {
         lva_heading(&lsg.v, s, out);
         return;
     }
     if (lsg_td_queue()) {
-        m1_fmt(out, 32, TR(lsg.dlq == 1 ? "%d track" : "%d tracks"), lsg.dlq);
+        m1_fmt(out, LVL_HDR_MAX, TR(lsg.dlq == 1 ? "%d track" : "%d tracks"), lsg.dlq);
         return;
     }
     if (lsg.dlq) {
-        snprintf(out, 32, "%s", TR(s ? "Downloaded" : "Downloading"));
+        snprintf(out, LVL_HDR_MAX, "%s", TR(s ? "Downloaded" : "Downloading"));
         return;
     }
     out[0] = (char)lsg.az.sec_letter[s], out[1] = 0;

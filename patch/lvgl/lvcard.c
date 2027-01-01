@@ -208,6 +208,16 @@ static int vc_is_card(const lvc_item *it) {
 
 #define WRAP_LINE 160
 
+/* CJK closing punctuation that should not start a wrapped line in card notes (kinsoku). */
+static int vc_closing(const char *p) {
+    unsigned char a = (unsigned char)p[0], b = a ? (unsigned char)p[1] : 0, c = b ? (unsigned char)p[2] : 0;
+    if (a == 0xE3 && b == 0x80)
+        return c == 0x81 || c == 0x82 || c == 0x89 || c == 0x8B || c == 0x8D || c == 0x8F || c == 0x91;
+    if (a == 0xEF && b == 0xBC)
+        return c == 0x81 || c == 0x89 || c == 0x8C || c == 0x8E || c == 0x9A || c == 0x9B || c == 0x9F;
+    return 0;
+}
+
 /* One line of wrapped text from p into buf; returns where the next one starts. */
 static const char *vc_wrap_line(char buf[WRAP_LINE], const char *p, unsigned px, int max_w) {
     const char *line_start = p, *last_sp = NULL;
@@ -225,9 +235,17 @@ static const char *vc_wrap_line(char buf[WRAP_LINE], const char *p, unsigned px,
             if (last_sp && last_sp > line_start) {
                 buf[last_sp_bi] = 0;
                 p = last_sp + 1;
-            } else if (prev_bi > 0)
-                buf[prev_bi] = 0;
-            else
+            } else if (prev_bi > 0) {
+                bi = prev_bi;
+                while (bi > 0 && vc_closing(p)) {
+                    int back = bi - 1;
+                    while (back > 0 && ((unsigned char)buf[back] & 0xC0) == 0x80) --back;
+                    if (back == 0) break;
+                    p -= bi - back;
+                    bi = back;
+                }
+                buf[bi] = 0;
+            } else
                 p = next;
             break;
         }
@@ -842,23 +860,24 @@ static void vc_put_item(lv_layer_t *l, int i, int oy, int top) {
             lvu_put_fill(l, up_x + 18, cy - 6, 2, 12, ink, opa, 1);
             rx = dn_x - 10;
         } else if (it.tail == LVC_TAIL_VALUE || it.tail == LVC_TAIL_INFO) {
-            int chev = it.tail == LVC_TAIL_VALUE, vmax = chev ? 140 : 186;
+            int chev = it.tail == LVC_TAIL_VALUE, vmax = chev ? 140 : 186, gap = chev ? 8 : 6;
             unsigned vpx = small ? LVC_SMALL_PX - 1 : 18;
             if (chev) put_chevron(l, rx - 4, y + h / 2, opa), rx -= 16;
             if (it.value && *it.value) {
+                int lw = it.title ? lvu_text_w(it.title, tpx) : 0;
                 int vw = lvu_text_w(it.value, vpx) + 4;
-                if (!chev && (vw > vmax || (it.title && lvu_text_w(it.title, tpx) + 8 + vw > rx - lx)))
+                if (!chev && (vw > vmax || lw + gap + vw > rx - lx))
                     vpx = small ? LVC_SMALL_PX - 2 : 16,
                     vw = lvu_text_w(it.value, vpx) + 4; /* both in full before the size */
-                if (chev && vw > vmax) { /* a long value: the room its title leaves, if that is more */
-                    int room = rx - lx - (it.title ? lvu_text_w(it.title, 21) : 0) - 16;
+                if (vw > vmax) { /* a long value: the room its title leaves, if that is more */
+                    int room = rx - lx - lw - (chev ? 16 : gap);
                     if (room > vmax) vmax = room;
                 }
                 if (vw > vmax) vw = vmax;
                 lvu_fit(fit, sizeof fit, it.value, vpx, vw);
                 lvu_put_text(l, fit, rx - vw, y, vw, h, vpx, lvu_pal.text2 | ((unsigned)(255 - opa) << 24),
                              LV_TEXT_ALIGN_RIGHT, 1);
-                rx -= vw + 8;
+                rx -= vw + gap;
             }
         }
 

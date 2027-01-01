@@ -121,6 +121,41 @@ def open_tests(ctx):
     expect(len(m.bitmaps) == bmps_during - 2 and any(c[0] == 'm1_bar_under' for c in seen),
            f'boot fade-in completes, frees old+strip ({bmps_during} -> {len(m.bitmaps)}), and restores normal status bar')
     m = shown(bar=False); expect(m.px(160, 440) == 0xff000000, 'nothing plays: no mini player')
+    # Overlong Home progress pill text truncates only the label, keeps the trailing count, and never paints into the stop button gap
+    m = shown(pins=0, mix=False, recent=0, bar=False)
+    pill_in = m.cstr('Very long progress label that exceeds the pill width 4000/4000')
+    wait_in = m.cstr('Very long waiting progress message without any count...')
+    cur_pill = [pill_in]
+    drawn_pills = []
+    hc_at, pt_at = PSYMS['homecover_home'], PSYMS['lvu_put_text']
+    base_hook = m._hook
+    m.handlers[hc_at] = 'pill_test'
+    m.watch[pt_at] = 'put_text_spy'
+    def _pill_hook(u, address, size, user):
+        if address == hc_at:
+            a = u.reg_read(UC_MIPS_REG_A0)
+            m.setword(a + 480, cur_pill[0]); m.setword(a + 484, O['HC_BW'] // 2)
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+        if address == pt_at:
+            a1 = u.reg_read(UC_MIPS_REG_A1); a2 = u.reg_read(UC_MIPS_REG_A2); a3 = u.reg_read(UC_MIPS_REG_A3)
+            if a2 == O['HC_X'] + O['HC_TX'] and a3 == O['HC_Y'] + O['HC_TY']:
+                drawn_pills.append(undo(m.read_cstr(a1)))
+            return
+        return base_hook(u, address, size, user)
+    m._hook = _pill_hook
+    m.call(PSYMS['lvhome_changed'], count=BIG); m.settle()
+    expect(drawn_pills and drawn_pills[-1].endswith('\u2026 4000/4000') and len(drawn_pills[-1]) < len('Very long progress label that exceeds the pill width 4000/4000'),
+           f'overlong counted Home pill keeps trailing count intact ({drawn_pills[-1:]})')
+    # No text pixels bleed past HC_X + HC_TX + HC_BW (260) into the gap before the stop disc (x=274)
+    pill_bg = m.px(O['HC_X'] + O['HC_TX'] + O['HC_BW'] + 4, O['HC_Y'] + 2)
+    bleed = sum(1 for y in range(O['HC_Y'] + O['HC_TY'], O['HC_Y'] + O['HC_TY'] + O['HC_TH'])
+                for x in range(O['HC_X'] + O['HC_TX'] + O['HC_BW'] + 2, O['HC_X'] + O['HC_XX'] + 6)
+                if m.px(x, y) != pill_bg)
+    expect(bleed == 0, f'overlong Home pill text does not bleed toward stop button ({bleed} px)')
+    drawn_pills.clear(); cur_pill[0] = wait_in
+    m.call(PSYMS['lvhome_changed'], count=BIG); m.settle()
+    expect(drawn_pills and drawn_pills[-1].endswith('\u2026'),
+           f'overlong waiting Home pill truncates with ellipsis ({drawn_pills[-1:]})')
     m = shown(); frame, held = m.word(PSYMS['lvh'] + 12), len(m.owned); m.destroy(); expect(frame not in m.bitmaps and len(m.owned) < held and not m.on(), 'the window closes: LVGL ends')
 
 

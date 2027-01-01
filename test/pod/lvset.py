@@ -832,6 +832,29 @@ def regression_tests(ctx):
         expect(m.word(item_buf + 16) == 0, f'Keyboards row {idx} has no glyph ({m.word(item_buf + 16):#x})')
     m.destroy()
 
+    # 15. Card note wrapping pulls CJK closing punctuation down with its preceding character (kinsoku)
+    m = LVSET()
+    r, _ = m.open_idx(P.SETTINGS_PAGE_INDEX)
+    expect(r == 0, 'Settings opens for kinsoku wrap check')
+    # LVN synthetic font has 16 px glyph step at 15 px; 2 chars + '。' is 48 px, max_w 42 puts '。' at the break
+    sample = 'ああ。'
+    lines = []
+    pt_at = PSYMS['lvu_put_text']
+    base_hook = m._hook
+    m.handlers[pt_at] = 'put_text_kinsoku'
+    def _kin_hook(u, address, size, user):
+        if address == pt_at:
+            lines.append(undo(m.read_cstr(u.reg_read(L.UC_MIPS_REG_A1))))
+            u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA)); return
+        return base_hook(u, address, size, user)
+    m._hook = _kin_hook
+    # lvc_put_wrapped(layer, text, x, y, w, px, line_h, colour, align, max_lines)
+    for k, val in enumerate((42, 15, 21, 0xffffff, 0, 8)):
+        m.setword(STACK + 16 + 4 * k, val)
+    m.call(PSYMS['lvc_put_wrapped'], a0=0, a1=m.cstr(sample), a2=0, a3=0, count=200000)
+    expect(lines == ['あ', 'あ。'], f'vc_wrap_line pulls closing full stop with preceding glyph ({lines})')
+    m.destroy()
+
 
 class Relocale(LVSET):
     """switch_language as stock does it: the strings table and every font object are freed (0x65cae4, 0x67b4dc); the windows close later, from an idle."""

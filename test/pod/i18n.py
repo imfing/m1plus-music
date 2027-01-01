@@ -259,10 +259,9 @@ def run(ctx):
                     room = right - 14 - TAIL.get(kind, 0) - label_x(item)
                     if width(shown(loc, item[3]), 21) > room: over.append((page.key, item[3][0], loc, width(shown(loc, item[3]), 21), room))
                 if item[0] == 'LVP_HDR' and width(shown(loc, item[3]), 18) > card['C_CARD_W'] - 44: over.append((page.key, 'header', item[3][0], loc))
-    cut = {('m1plus_settings', 'Playback Settings', 'it_IT')}   # one pixel too wide
-    expect({o[:3] for o in over} == cut, f'every settings row, header and page title fits in all 13 languages ({over[:40]})')
+    expect(not over, f'every settings row, header and page title fits in all 13 languages ({over[:40]})')
     # Home's rows (patch/lvgl/lvhom.c), the Extras page's (patch/lvextras.c) and those of the pages with an order to set (patch/lvedit.c: a mark before the text, a handle after it)
-    hom, lve, lvx = (cdefs.defines(os.path.join(ROOT, 'patch', *f)) for f in (('lvgl', 'lvhom.c'), ('lvedit.c',), ('lvextras.c',)))
+    hom, lve, lvx, lvp = (cdefs.defines(os.path.join(ROOT, 'patch', *f)) for f in (('lvgl', 'lvhom.c'), ('lvedit.c',), ('lvextras.c',), ('lvpage.h',)))
     menu = [r.label for r in pod_pages.ITEMS]
     edit_room, edit_title = A['SG_HANDLE_X'] - lve['LVE_TEXT_X'] - A['SG_SEL_COL'], A['NAV_VIEW_X'] - A['NAV_TITLE_X'] - 4
     over = []
@@ -272,11 +271,9 @@ def run(ctx):
                                    ('Sections', edit_room, [r.label for r in pod_pages.SECTIONS_PAGE.rows]), ('Control Center', edit_room, pod_pages.PULLDOWN_TILES)):
             over += [(what, e, loc, width(say(e), 21), room) for e in labels if width(say(e), 21) > room]
         over += [(t, 'title', loc) for t in ('Main Menu', 'Extras', 'Sections', 'Control Center') if width(say(t), 20) > edit_title]
-        over += [(t, 'header', loc) for t in pod_pages.EXTRAS_TITLES + pod_pages.MENUCFG_TITLES + pod_pages.PULLDOWN_TITLES if width(say(t), 18) > 320 - 36 or len(say(t).encode()) > 31]   # (a heading is written into 32 bytes)
-    # What is cut today; a shorter translation takes its name off. A row or a title ends in an ellipsis, a heading over 31 bytes loses its end.
-    cut = {('Main Menu', k, l) for k, ls in (('Update Library', 'fr_FR ge_DE po_PL ru_RU uk_UK'), ('Recently Added', 'ge_DE sp_ES ru_RU'), ('Recently Played', 'sp_ES po_PL uk_UK'), ('Most Played', 'po_PL')) for l in ls.split()}
-    cut |= {('Control Center', 'Sleep Timer', 'ru_RU')} | {('Control Center', 'title', l) for l in ('ja_JP', 'po_PL', 'ru_RU')}
-    cut |= {(k, 'header', l) for k, ls in (('On Home', 'ru_RU uk_UK'), ('In Extras', 'th_TH ru_RU'), ('Included Controls', 'th_TH ru_RU uk_UK'), ('More Controls', 'th_TH')) for l in ls.split()}
+        over += [(t, 'header', loc) for t in pod_pages.EXTRAS_TITLES + pod_pages.MENUCFG_TITLES + pod_pages.PULLDOWN_TITLES if width(say(t), 18) > 320 - 36 or len(say(t).encode()) >= lvp['LVL_HDR_MAX']]
+    # Only the Control Center edit navbar title overflows in Japanese and Russian (standard terms; kept with ellipsis).
+    cut = {('Control Center', 'title', l) for l in ('ja_JP', 'ru_RU')}
     expect({o[:3] for o in over} == cut, f'the rows, headers and titles of Home, Extras and the pages with an order to set fit in all 13 languages ({sorted({o[:3] for o in over} ^ cut)})')
     # Now Playing's close tip (patch/nowplaying.c np_tip_poll): a wrapped 18 px label TIP_TEXT[2] px wide, words break at spaces (a text with none, or a word longer than the line, breaks anywhere), at most TIP_LINES lines
     def wrap_count(text, px, room):
@@ -320,9 +317,7 @@ def run(ctx):
         if width(tr_text(loc, 'Play'), 20) > 104: over.append((loc, 'Play', 'pill'))
         for key in ('%d track', '%d tracks'):
             if width('1959 \xb7 ' + tr_text(loc, key).replace('%d', '9999'), 13) > A['AH_TEXT_W']: over.append((loc, key, 'count line'))
-    photos, covers = ('Preparing artist photos', 'Rebuilding artist photos'), ('Rebuilding covers',)
-    cut = {(l, k) for l, ks in (('fr_FR', photos + covers), ('ge_DE', photos + covers + ('Measuring tracks',)), ('ja_JP', photos[1:]), ('po_PL', photos), ('ru_RU', photos + ('Rebuilding artist photos…',)), ('sp_ES', photos + covers), ('uk_UK', photos + covers)) for k in ks}   # what ends in an ellipsis today: Home's progress line with four-digit counts
-    expect({o[:2] for o in over} == cut, f'messages, the cover page, the album buttons and count line fit in all languages ({sorted(over)})')
+    expect(not over, f'messages, the cover page, the album buttons, Home progress line and count line fit in all languages ({sorted(over)})')
     # The Rebuild Covers confirm: the stock dialog's wrapped label (centred white 20 px, 260 x 80 at y 25, @0x47342c) takes at most
     # three lines. A line breaks at a space; a CJK or Thai character is a break of its own (conservative for Thai, which has none).
     wrap_px = px_of('label', 'label_centerwhite20_style')
@@ -354,19 +349,25 @@ def run(ctx):
         typical[loc] = head + wrapped(text.replace('%s', 'Lady Be Good', 1).replace('%s', '182'), wrap_px, wrap_w)
         expect(len((tr_text(loc, 'Download to Play?') + chr(10) + text).encode()) + 40 < 0x1ff, f'{loc}: the DSD confirm text fits the dialog context\'s 0x200 bytes')
     expect(max(typical.values()) <= 4 and max(worst.values()) <= 5, f'the DSD confirm wraps to at most 4 lines ({typical}) with a usual title, 5 ({worst}) with a 24 byte one, at {wrap_w} px and {wrap_px} px in all languages')
+    CLOSING = set('。，、．！？：；）」』》〉】')
+
     def card_wrap(text, px, room):
-        """The rows patch/lvgl/lvcard.c vc_wrap_line breaks a note into: at the last space, in a run without one at the letter that is too much."""
+        """The rows patch/lvgl/lvcard.c vc_wrap_line breaks a note into: at the last space, in a run without one at the letter that is too much, pulling closing punctuation with its preceding character (kinsoku)."""
         rows = []
         while text:
             cut, space, w = len(text), 0, 0
             for j, c in enumerate(text):
                 if c == ' ': space = j
                 w += width(c, px)
-                if c == '\n' or w > room: cut = j if c == '\n' else space or max(j, 1); break
+                if c == '\n' or w > room:
+                    cut = j if c == '\n' else space or max(j, 1)
+                    if c != '\n' and not space:
+                        while cut > 1 and cut < len(text) and text[cut] in CLOSING: cut -= 1
+                    break
             rows.append(text[:cut]); text = text[cut:].lstrip('\n ')
         return rows
     P = pod_pages
-    # A value row: the value (18 px, at most 140 px unless the label leaves more) before the chevron; an info row's (at most 186 px) steps down to 16 px where the two do not fit. The label takes the rest.
+    # A value row: the value (18 px, at most 140 px unless the label leaves more) before the chevron; an info row's (at most 186 px unless the label leaves more) steps down to 16 px where the two do not fit. The label takes the rest.
     stock_values = {'wifi': ('On', 'Off'), 'bluetooth': ('On', 'Off'), 'eq': ('Off', 'eq_custom1', 'eq_custom2', 'eq_custom3', 'eq_pop', 'eq_rock', 'eq_dance', 'eq_blues', 'eq_metal', 'eq_vocal', 'eq_classical', 'eq_jazz')}
     VALUES = {P.ACT_BG: P.BG_VALUES, P.ACT_ACCENT: P.ACCENT_VALUES, P.ACT_IDLE: P.IDLE_VALUES, P.ACT_LOCKSTYLE: ('Large Cover', 'Mini Player'), P.ACT_NEXTALBUM: ('Off', 'Albums'), P.ACT_LIGHT: P.LIGHTTIME_VALUES,
               P.ACT_KEYLOCK: P.KEYLOCK_VALUES, P.ACT_TAPWAKE: P.TAPWAKE_VALUES, P.ACT_SHUTDOWN: P.SHUTDOWN_VALUES, P.ACT_PLAYMODE: P.PLAYMODE_VALUES, P.ACT_MEMPLAY: P.MEMPLAY_VALUES, P.ACT_GAIN: P.GAIN_VALUES,
@@ -376,7 +377,6 @@ def run(ctx):
     INFO = {P.INFO_TAG: build.about(build.TAG), P.INFO_FW: build.STOCK_VERSION, P.INFO_MODEL: 'Shanling M1 Plus', P.INFO_SN: '888888888888', P.INFO_MAC: '88:88:88:88:88:88', P.INFO_IP: '192.168.188.188',
             P.INFO_CAP: '188.88 GB', P.INFO_FREE: '188.88 GB', P.INFO_DUR: '200000 · 2.3 MB'}   # the longest each can be; a count has five digits
     COUNTED = ('Preparing', 'Rebuilding', 'Building', 'Measuring tracks')   # Status words with a count after them
-    CLOSING = set('。，、．！？：；）」』》〉】')
     note_w, notes = card['C_CARD_W'] - 28, 0
     over = []
     for i, (title, large, items) in tables.items():
@@ -393,18 +393,16 @@ def run(ctx):
                 else: vals = []
                 for v in vals:
                     label, room = width(shown(loc, item[3]), 21), right - 14 - (0 if kind == 'info' else 16) - label_x(item)
-                    px = 16 if kind == 'info' and (width(v, 18) + 4 > 186 or label + 8 + width(v, 18) + 4 > room) else 18
+                    gap = 6 if kind == 'info' else 8
+                    px = 16 if kind == 'info' and (width(v, 18) + 4 > 186 or label + gap + width(v, 18) + 4 > room) else 18
                     vw = width(v, px) + 4
-                    if vw > (186 if kind == 'info' else max(140, room - label - 16)) or label + 8 + vw > room: over.append((page.key, item[3][0], v, loc, label + 8 + vw, room))
-                # a note and a hero's description wrap (8 and 4 lines at most); a line that starts with closing punctuation: reword the translation
+                    vmax = max(186, room - label - gap) if kind == 'info' else max(140, room - label - 16)
+                    if vw > vmax or label + gap + vw > room: over.append((page.key, item[3][0], v, loc, label + gap + vw, room))
+                # a note and a hero's description wrap (8 and 4 lines at most); a line that starts with closing punctuation fails kinsoku
                 for text, px, most in ((item[3], 15, 8),) if item[0] == 'LVP_NOTE' else ((item[4], 14, 4),) if item[0] == 'LVP_HERO' else ():
                     rows = card_wrap(shown(loc, text), px, note_w); notes += 1
                     if len(rows) > most or any(row[:1] in CLOSING for row in rows[1:]): over.append((page.key, text[0], loc, rows))
-    # What is cut today: two value rows, and three Japanese notes whose last line is a lone full stop.
-    cut = {('Start At', 'it_IT'), ('Start At', 'ru_RU'), ('Measured Tracks', 'en_US')} | {('Status', l) for l in ('en_US', 'ja_JP', 'fr_FR', 'ge_DE', 'it_IT', 'th_TH', 'po_PL', 'ru_RU', 'uk_UK')}
-    cut |= {(k, 'ja_JP') for k in ('Resumes the last track at start. Auto-Standby, Auto-Shutdown and USB connections are ignored.', 'Search words go to the chosen directory.', 'Overlaps tracks at transitions. Not applied to DSD, CUE, podcasts or audiobooks.')}
-    got = {(o[1], next(x for x in o if x in LOC)) for o in over}
-    expect(notes > 300 and got == cut, f'the values with their labels, and the notes, of every settings page fit in all 13 languages ({notes} notes, {sorted(got ^ cut)})')
+    expect(notes > 300 and not over, f'the values with their labels, and the notes, of every settings page fit in all 13 languages ({notes} notes, {over[:20]})')
     # The Custom Wallpaper page (a Release Notes page): the heading fits its 288 px line at 22 px in every language (the paragraphs wrap)
     head_over = [(loc, tr_text(loc, 'Add Your Own Pictures')) for loc in LOC if width(tr_text(loc, 'Add Your Own Pictures'), 22) > 288]
     expect(not head_over, f'the Custom Wallpaper heading fits one line in all 13 languages ({head_over})')

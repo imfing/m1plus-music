@@ -66,7 +66,7 @@ static void *lva_rec(int item) {
     return deque_at(lva.rows, lva.order ? lva.order[i] : (unsigned)i);
 }
 
-static void lva_heading(int s, char out[32]) { out[0] = (char)lva.az.sec_letter[s], out[1] = 0; }
+static void lva_heading(int s, char out[LVL_HDR_MAX]) { out[0] = (char)lva.az.sec_letter[s], out[1] = 0; }
 
 static void lva_rail_text(int i, char out[8]) { out[0] = (char)lva.az.sec_letter[i], out[1] = 0; }
 

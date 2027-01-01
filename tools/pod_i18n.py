@@ -174,13 +174,13 @@ TEXT = dict([
     _t('EQ', 'EQ', 'EQ', 'EQ', 'EQ', 'EQ', 'EQ',
        'EQ', 'EQ', 'EQ', 'EQ', 'EQ', 'EQ'),
     _t('Playback Settings', '播放设置', '播放設定', '再生設定', '재생 설정', 'Réglages de lecture', 'Wiedergabe-Optionen',
-       'Ajustes de reproducción', 'Impostazioni riproduzione', 'การตั้งค่าการเล่น', 'Ustawienia odtwarzania', 'Параметры плеера', 'Параметри плеєра'),
+       'Ajustes de reproducción', 'Opzioni riproduzione', 'การตั้งค่าการเล่น', 'Ustawienia odtwarzania', 'Параметры плеера', 'Параметри плеєра'),
     _t('System', '系统', '系統', 'システム', '시스템', 'Système', 'System',
        'Sistema', 'Sistema', 'ระบบ', 'System', 'Система', 'Система'),
     # Settings > Appearance > Control Center (patch/pulldown.c; iOS's names for its Control Center): the page, and the two tile captions whose stock text shows the
     # state (High / Low, USB AUDIO / DAC / Storage)
     _t('Control Center', '控制中心', '控制中心', 'コントロールセンター', '제어 센터', 'Centre de contrôle', 'Kontrollzentrum',
-       'Centro de control', 'Centro di Controllo', 'ศูนย์ควบคุม', 'Centrum sterowania', 'Пункт управления', 'Пункт керування'),
+       'Centro de control', 'Centro di Controllo', 'ศูนย์ควบคุม', 'Panel sterowania', 'Пункт управления', 'Пункт керування'),
     # Settings > Appearance > Control Labels (patch/pulldown.c, docs/modules/pulldown.md); machine translations, unreviewed
     _t('Control Labels', '控制项标签', '控制項標籤', 'ラベルを表示', '컨트롤 레이블', 'Libellés', 'Beschriftungen',
        'Etiquetas', 'Etichette', 'ป้ายควบคุม', 'Etykiety', 'Подписи плиток', 'Підписи плиток'),
@@ -472,16 +472,16 @@ TEXT = dict([
        'Elementos que el menú no muestra', 'Voci non mostrate nel menu', 'รายการที่เมนูไม่แสดง', 'Pozycje niewidoczne w menu', 'Пункты, которых нет в меню', 'Пункти, яких немає в меню'),
     _t('Favorites', '我的最爱', '我的最愛', 'お気に入り', '즐겨찾기', 'Favoris', 'Favoriten',
        'Favoritos', 'Preferiti', 'รายการโปรด', 'Ulubione', 'Избранное', 'Вибране'),
-    _t('Recently Added', '最近添加', '最近新增', '最近追加した曲', '최근 추가됨', 'Ajoutés récemment', 'Kürzlich hinzugefügt',
-       'Añadidos recientemente', 'Aggiunti di recente', 'เพิ่มล่าสุด', 'Ostatnio dodane', 'Недавно добавленные', 'Нещодавно додані'),
+    _t('Recently Added', '最近添加', '最近新增', '最近追加した曲', '최근 추가됨', 'Ajoutés récemment', 'Neu hinzugefügt',
+       'Recién añadidos', 'Aggiunti di recente', 'เพิ่มล่าสุด', 'Ostatnio dodane', 'Недавно добавили', 'Нещодавно додані'),
     _t('Recently Played', '最近播放', '最近播放', '最近再生した曲', '최근 재생', 'Lus récemment', 'Zuletzt gespielt',
-       'Reproducido hace poco', 'Riprodotti di recente', 'เล่นล่าสุด', 'Ostatnio odtwarzane', 'Недавно слушали', 'Нещодавно відтворені'),
+       'Recién oídos', 'Riprodotti di recente', 'เล่นล่าสุด', 'Ostatnio grane', 'Недавно слушали', 'Нещодавно грали'),
     # Settings > Home Screen > the Recently Played shelf's switch (patch/recent.c). Its own wording: the menu item's text above is too
     # wide for the switch row in Spanish and Ukrainian, and the shelf shows albums
     _t('Recent Albums', '最近专辑', '最近專輯', '最近のアルバム', '최근 앨범', 'Albums récents', 'Letzte Alben',
        'Álbumes recientes', 'Album recenti', 'อัลบั้มล่าสุด', 'Ostatnie albumy', 'Недавние альбомы', 'Недавні альбоми'),
     _t('Most Played','经常播放', '經常播放', 'よく再生する曲', '자주 듣는 음악', 'Les plus écoutés', 'Meistgespielt',
-       'Más reproducidas', 'Più riprodotti', 'เล่นบ่อยที่สุด', 'Najczęściej odtwarzane', 'Часто слушаемые', 'Часто відтворювані'),
+       'Más reproducidas', 'Più riprodotti', 'เล่นบ่อยที่สุด', 'Najczęściej grane', 'Часто слушаемые', 'Часто відтворювані'),
     _t('Composers', '作曲者', '作曲者', '作曲者', '작곡가', 'Compositeurs', 'Komponisten',
        'Compositores', 'Compositori', 'นักแต่งเพลง', 'Kompozytorzy', 'Композиторы', 'Композитори'),
     _t('Album Artists', '专辑表演者', '專輯表演者', 'アルバムアーティスト', '앨범 아티스트', "Artistes de l'album", 'Albumkünstler',
@@ -504,12 +504,12 @@ TEXT = dict([
        'Preparando carátulas...', 'Preparazione copertine...', 'กำลังเตรียมปก...', 'Przygotowanie okładek...', 'Подготовка обложек...', 'Готуємо обкладинки...'),
     _t('Preparing covers', '正在准备封面', '正在準備封面', 'カバーを準備中', '커버 준비 중', 'Création des pochettes', 'Cover werden erstellt',
        'Preparando carátulas', 'Preparazione copertine', 'กำลังเตรียมปก', 'Przygotowanie okładek', 'Подготовка обложек', 'Готуємо обкладинки'),
-    _t('Rebuilding covers', '正在重建封面', '正在重建封面', 'カバーを再構築中', '커버 다시 만드는 중', 'Reconstruction des pochettes', 'Cover werden neu erstellt',
-       'Reconstruyendo carátulas', 'Ricostruzione copertine', 'กำลังสร้างปกใหม่', 'Odbudowa okładek', 'Пересоздание обложек', 'Перестворення обкладинок'),
-    _t('Preparing artist photos', '正在准备艺人照片', '正在準備藝人照片', 'アーティスト写真を準備中', '아티스트 사진 준비 중', "Préparation des photos d'artistes", 'Künstlerfotos werden erstellt',
-       'Preparando fotos de artistas', 'Preparazione foto artisti', 'กำลังเตรียมรูปศิลปิน', 'Przygotowanie zdjęć wykonawców', 'Подготовка фото исполнителей', 'Готуємо фото виконавців'),
-    _t('Rebuilding artist photos', '正在重建艺人照片', '正在重建藝人照片', 'アーティスト写真を再構築中', '아티스트 사진 다시 만드는 중', 'Reconstruction des photos', 'Künstlerfotos werden neu erstellt',
-       'Reconstruyendo fotos de artistas', 'Ricostruzione foto artisti', 'กำลังสร้างรูปศิลปินใหม่', 'Odbudowa zdjęć wykonawców', 'Пересоздание фото исполнителей', 'Перестворення фото виконавців'),
+    _t('Rebuilding covers', '正在重建封面', '正在重建封面', 'カバーを再構築中', '커버 다시 만드는 중', 'Recréation des pochettes', 'Cover werden erneuert',
+       'Rehaciendo carátulas', 'Ricostruzione copertine', 'กำลังสร้างปกใหม่', 'Odbudowa okładek', 'Пересоздание обложек', 'Оновлення обкладинок'),
+    _t('Preparing artist photos', '正在准备艺人照片', '正在準備藝人照片', 'アーティスト写真を準備中', '아티스트 사진 준비 중', 'Création des photos', 'Fotos werden erstellt',
+       'Preparando fotos', 'Preparazione foto artisti', 'กำลังเตรียมรูปศิลปิน', 'Przygotowanie zdjęć', 'Подготовка фото', 'Готуємо фото'),
+    _t('Rebuilding artist photos', '正在重建艺人照片', '正在重建藝人照片', 'アーティスト写真再構築', '아티스트 사진 다시 만드는 중', 'Recréation des photos', 'Fotos werden erneuert',
+       'Rehaciendo fotos', 'Ricostruzione foto artisti', 'กำลังสร้างรูปศิลปินใหม่', 'Odbudowa zdjęć', 'Пересоздание фото', 'Оновлення фото'),
     _t('Covers will rebuild on Home', '封面将在主屏幕重建', '封面將在主畫面重建', 'カバーはホームで再構築', '홈 화면에서 커버를 다시 만듭니다',
        "Pochettes refaites sur l'accueil", 'Cover auf Home neu erstellt', 'Carátulas se rehacen en Inicio',
        'Copertine rifatte in Home', 'จะสร้างปกใหม่ที่หน้าหลัก', 'Okładki odbudują się na Home', 'Обложки обновятся в Home',
@@ -541,9 +541,9 @@ TEXT = dict([
     _t('Slider', '滑块', '滑桿', 'スライダー', '슬라이더', 'Curseur', 'Schieberegler',
        'Deslizador', 'Cursore', 'แถบเลื่อน', 'Suwak', 'Ползунок', 'Повзунок'),   # Settings > Library > Cover Flow > Slider (patch/coverflow.c coverflow_bar); machine translations, unreviewed
     _t('Playing Album', '正在播放的专辑', '正在播放的專輯', '再生中のアルバム', '재생 중인 앨범', 'Album en cours', 'Aktuelles Album',
-       'Álbum en curso', 'Album in riproduzione', 'อัลบั้มที่กำลังเล่น', 'Odtwarzany album', 'Играющий альбом', 'Альбом, що грає'),
+       'Álbum en curso', 'Album attuale', 'อัลบั้มที่กำลังเล่น', 'Odtwarzany album', 'Текущий альбом', 'Альбом, що грає'),
     _t('Last Position', '上次位置', '上次位置', '前回の位置', '마지막 위치', 'Dernière position', 'Letzte Position',
-       'Última posición', 'Ultima posizione', 'ตำแหน่งล่าสุด', 'Ostatnia pozycja', 'Последняя позиция', 'Остання позиція'),
+       'Última posición', 'Ultima posizione', 'ตำแหน่งล่าสุด', 'Ostatnia pozycja', 'Прежнее место', 'Остання позиція'),
     _t('First Album', '第一张专辑', '第一張專輯', '最初のアルバム', '첫 번째 앨범', 'Premier album', 'Erstes Album',
        'Primer álbum', 'Primo album', 'อัลบั้มแรก', 'Pierwszy album', 'Первый альбом', 'Перший альбом'),
     # Settings > Library > Cover Flow > Volume Buttons (patch/coverflow.c on_volkey) and its note
@@ -574,14 +574,14 @@ TEXT = dict([
     # Track durations (patch/durations.c, patch/homecover.c, patch/lvalbum.c; docs/modules/album-page.md "Album length"): the Home line "Measuring tracks n/m", the album page's meta line
     # "N tracks, 49 minutes" / "1 hour, 12 minutes" (ru, pl, uk abbreviate the units: no plural forms, as their track counts are label forms), Settings > Developer > Clear Track Durations.
     # A native-speaker pass is wanted.
-    _t('Measuring tracks', '正在测量曲目', '正在測量曲目', '曲の長さを測定中', '곡 길이 측정 중', 'Mesure des titres', 'Titeldauern werden gemessen', 'Midiendo pistas', 'Misura delle tracce',
-       'กำลังวัดความยาวเพลง', 'Mierzenie utworów', 'Измерение треков', 'Вимірювання треків'),
+    _t('Measuring tracks', '正在测量曲目', '正在測量曲目', '曲の長さを測定中', '곡 길이 측정 중', 'Mesure des titres', 'Titel messen', 'Midiendo pistas', 'Misura delle tracce',
+       'วัดความยาวเพลง', 'Mierzenie utworów', 'Замер треков', 'Аналіз треків'),
     _t('Checking library…', '正在检查曲库…', '正在檢查曲庫…', 'ライブラリを確認中…', '라이브러리 확인 중…', 'Vérification de la bibliothèque…', 'Datenbank wird geprüft…',
        'Comprobando biblioteca…', 'Controllo libreria…', 'กำลังตรวจสอบคลัง…', 'Sprawdzanie biblioteki…', 'Проверка медиатеки…', 'Перевірка медіатеки…'),
-    _t('Rebuilding covers…', '正在重建封面…', '正在重建封面…', 'カバーを再構築中…', '커버 다시 만드는 중…', 'Reconstruction des pochettes…', 'Cover werden neu erstellt…',
-       'Reconstruyendo carátulas…', 'Ricostruzione copertine…', 'กำลังสร้างปกใหม่…', 'Odbudowa okładek…', 'Пересоздание обложек…', 'Перестворення обкладинок…'),
-    _t('Rebuilding artist photos…', '正在重建艺人照片…', '正在重建藝人照片…', 'アーティスト写真を再構築中…', '아티스트 사진 다시 만드는 중…', 'Reconstruction des photos…', 'Künstlerfotos werden neu erstellt…',
-       'Reconstruyendo fotos de artistas…', 'Ricostruzione foto artisti…', 'กำลังสร้างรูปศิลปินใหม่…', 'Odbudowa zdjęć wykonawców…', 'Пересоздание фото исполнителей…', 'Перестворення фото виконавців…'),
+    _t('Rebuilding covers…', '正在重建封面…', '正在重建封面…', 'カバーを再構築中…', '커버 다시 만드는 중…', 'Recréation des pochettes…', 'Cover werden erneuert…',
+       'Rehaciendo carátulas…', 'Ricostruzione copertine…', 'กำลังสร้างปกใหม่…', 'Odbudowa okładek…', 'Пересоздание обложек…', 'Оновлення обкладинок…'),
+    _t('Rebuilding artist photos…', '正在重建艺人照片…', '正在重建藝人照片…', 'アーティスト写真再構築…', '아티스트 사진 다시 만드는 중…', 'Recréation des photos…', 'Fotos werden erneuert…',
+       'Rehaciendo fotos…', 'Ricostruzione foto artisti…', 'กำลังสร้างรูปศิลปินใหม่…', 'Odbudowa zdjęć…', 'Пересоздание фото…', 'Оновлення фото…'),
     _t('%d track, %s', '%d 首歌，%s', '%d 首歌，%s', '%d曲、%s', '%d곡, %s', '%d titre, %s', '%d Titel, %s', '%d canción, %s', '%d brano, %s', '%d เพลง, %s', 'Utwory: %d, %s', 'Песен: %d, %s', 'Пісень: %d, %s'),
     _t('Disc %d', '光盘 %d', '光碟 %d', 'ディスク%d', '디스크 %d', 'Disque %d', 'CD %d', 'Disco %d', 'Disco %d', 'แผ่นที่ %d', 'Płyta %d', 'Диск %d', 'Диск %d'),
     _t('%d tracks, %s', '%d 首歌，%s', '%d 首歌，%s', '%d曲、%s', '%d곡, %s', '%d titres, %s', '%d Titel, %s', '%d canciones, %s', '%d brani, %s', '%d เพลง, %s', 'Utwory: %d, %s', 'Песен: %d, %s', 'Пісень: %d, %s'),
@@ -3109,8 +3109,10 @@ STOCK_FIX = dict([
     _f('dsdmode_native', th_TH='Native'),
     _own('songer', 'Artist', 'it_IT', 'po_PL', 'ru_RU'),
     _own('fav', 'Favorites', 'it_IT'),
-    # the Sleep Timer page's title (stock's Spanish "Temporizador de apagado" is 7 px wider than the navbar title's room, tools/pod_pages.py SLEEP_PAGE); the same key is the More sheet row, the Control Center tile and the Power page's row
-    _f('powerm_sleep', sp_ES='Temporizador'),
+    # the Sleep Timer page's title and Control Center row (stock's Spanish "Temporizador de apagado" is too wide for the navbar; Russian "Таймер выключения" is too wide for the edit row); the same key is the More sheet row, Control Center tile and Power page row
+    _f('powerm_sleep', sp_ES='Temporizador', ru_RU='Таймер сна'),
+    # Update Library: fit the 174 px Main Menu edit row at 21 px (also shown on Home, Extras, Settings > Library and the Update Library page)
+    _f('sset_updatemusic', fr_FR='MàJ bibliothèque', ge_DE='Datenbank scannen', po_PL='Skanuj bibliotekę', ru_RU='Обновить базу', uk_UK='Оновити медіатеку'),
 ])
 
 

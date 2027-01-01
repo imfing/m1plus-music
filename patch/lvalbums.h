@@ -18,7 +18,7 @@ typedef struct {
 void lva_order(lva_t *v, void *albums, int src, int plain); /* by v's sort and rev */
 void lva_sections(lva_t *v, lvl_model *m, void *albums, int src, int plain); /* the model's headings and rail */
 int lva_shape(const lva_t *v, lvl_model *m, lvs_t *t, int fade); /* the model's shape and the tiles; 0 without memory */
-void lva_heading(const lva_t *v, int s, char out[32]);
+void lva_heading(const lva_t *v, int s, char out[LVL_HDR_MAX]);
 void lva_rail_text(const lva_t *v, const lvl_model *m, int i, char out[8]);
 void lva_swipe(lvl_swipe *out); /* a list row's: Play Next and Add to Playlist */
 void lva_free(lva_t *v);
