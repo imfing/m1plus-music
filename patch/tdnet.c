@@ -193,6 +193,8 @@ static int tdn_http_ex(const char *method, const char *url, const char *auth_hdr
     if (!url || !sink) return TD_NET;
     sbn_sink_reset(sink);
     memset(&req, 0, sizeof req);
+    /* Non-GET requests (POST/DELETE) use a one-shot handle so libcurl never retries a mutation on keep-alive EOF. */
+    req.conn = (!method && !post_body) ? sink->conn : (net_conn_t *)0;
     req.url = url;
     req.write = sbn_mem_write;
     req.wdata = sink;
@@ -524,7 +526,7 @@ static int tdn_audio_xfer(void *user, long long dltotal, long long dlnow, long l
 }
 
 int tdn_download_audio_prog(const char *url, const char *final_path, const char *dir, const m1_ctok_t *cancel,
-                            tdn_prog_fn prog, void *prog_user, tdn_part_t *part) {
+                            tdn_prog_fn prog, void *prog_user, tdn_part_t *part, net_conn_t *conn) {
     char tmp[160], range[32];
     td_dl_ctx_t ctx;
     net_req_t req;
@@ -555,6 +557,7 @@ int tdn_download_audio_prog(const char *url, const char *final_path, const char 
     ctx.prog_user = prog_user;
     ctx.last_pct = -1;
     memset(&req, 0, sizeof req);
+    req.conn = conn;
     req.url = url;
     req.write = tdn_audio_write, req.wdata = &ctx;
     req.header = tdn_audio_header, req.hdata = &ctx;
@@ -580,7 +583,7 @@ int tdn_download_audio_prog(const char *url, const char *final_path, const char 
     if (ctx.f.fd >= 0) close(ctx.f.fd);
     if (at && !aborted && (ctx.refused || req.http == 416)) { /* another file than the one begun: once more from 0 */
         unlink(tmp);
-        return tdn_download_audio_prog(url, final_path, dir, cancel, prog, prog_user, part);
+        return tdn_download_audio_prog(url, final_path, dir, cancel, prog, prog_user, part, conn);
     }
     if (!at) total = req.length;
     if (part && good && total > ctx.f.written) {
@@ -593,7 +596,8 @@ int tdn_download_audio_prog(const char *url, const char *final_path, const char 
 }
 
 int tdn_download_audio(const char *url, const char *final_path, const char *dir, const m1_ctok_t *cancel) {
-    return tdn_download_audio_prog(url, final_path, dir, cancel, (tdn_prog_fn)0, (void *)0, (tdn_part_t *)0);
+    return tdn_download_audio_prog(url, final_path, dir, cancel, (tdn_prog_fn)0, (void *)0, (tdn_part_t *)0,
+                                   (net_conn_t *)0);
 }
 
 static int tdn_dash_seg_url(const char *tmpl, unsigned num, char *out, unsigned cap) {
@@ -624,6 +628,7 @@ static int tdn_fetch_seg(const char *url, sbn_sink_t *sink, const m1_ctok_t *can
     memset(&ctx, 0, sizeof ctx);
     ctx.cancel = cancel;
     memset(&req, 0, sizeof req);
+    req.conn = sink->conn;
     req.url = url;
     req.write = sbn_mem_write, req.wdata = sink;
     req.xfer = tdn_audio_xfer, req.xdata = &ctx;
@@ -638,10 +643,11 @@ static int tdn_fetch_seg(const char *url, sbn_sink_t *sink, const m1_ctok_t *can
 }
 
 int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const char *dir, const m1_ctok_t *cancel,
-                           tdn_prog_fn prog, void *prog_user, tdn_part_t *part) {
+                           tdn_prog_fn prog, void *prog_user, tdn_part_t *part, net_conn_t *conn) {
     char tmp[160], url[TD_URL];
     unsigned char hdr[512];
     sbn_sink_t *seg;
+    net_conn_t local_conn;
     net_file_t f;
     long long at;
     unsigned i, first = part ? part->next_seg : 0, moff = 0, msz = 0;
@@ -653,6 +659,8 @@ int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const 
     if (net_room(dir, 16384u) != NET_W_NONE) return -1;
     seg = (sbn_sink_t *)calloc(1, sizeof *seg);
     if (!seg) return -1;
+    local_conn.h = (void *)0;
+    seg->conn = conn ? conn : &local_conn;
     snprintf(tmp, sizeof tmp, "%s.part", final_path);
     memset(&f, 0, sizeof f);
     f.fd = tdn_part_open(tmp, part, dash->seg_count, &at);
@@ -695,6 +703,7 @@ int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const 
         if (prog) prog((int)(((i + 1u) * 100u) / dash->seg_count), prog_user);
         sbn_sink_trim(seg, 65536u);
     }
+    net_conn_close(&local_conn);
     sbn_sink_free(seg);
     free(seg);
     if (ok) { /* (an abort after the last segment has nothing left to stop) */

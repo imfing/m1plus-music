@@ -5,6 +5,7 @@
  * own: it takes no slot and no place in the episode queue. The requests are pcnet.c's (pn_req over patch/net.h).
  */
 #pragma once
+#include "net.h"
 
 int pnw_busy(void); /* a job of any kind is running */
 /* UI thread: curl initialised, pn.busy and pn.kind set, then a detached thread running fn. PN_OK, or PN_MEM when there is no thread (nothing is busy then). */
@@ -22,6 +23,7 @@ typedef struct {
         gen; /* bytes of the file on the card and in the buffer, its size (0 unknown), the progress step, the generation that moves with a step and with a wait to retry */
     volatile int wait,
         stop; /* wait: the thread sleeps before a retry; stop: non-zero ends the transfer at once (0 runs) */
+    net_conn_t *conn; /* caller worker's reusable curl handle (non-owning), or 0 for one-shot */
 } pnw_dl_t;
 /* The file at path from url, to the end, the way an episode is downloaded (pn_dl_core: Range resume of path.part with If-Range, 512 KB chunks, the card's reserve, the stall limit, retries after 10, 20 and 40 s,
  * a text answer refused as PN_NOTAUDIO, the 2 GiB cap, the rename and the folder's sync). expect: the size the caller knows (0 = unknown; the server's length replaces it). PN_OK (also when path exists: a

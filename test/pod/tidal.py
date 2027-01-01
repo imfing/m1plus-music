@@ -356,7 +356,7 @@ def net_tests(ctx):
     conf = REGION + 0x2000
     out_url = REGION + 0x4000
     ref_flag = REGION + 0x5000
-    m.u.mem_write(sink, bytes(512))
+    m.u.mem_write(sink, bytes(1024))
     m.u.mem_write(sink + 80, struct.pack('<i', -1))  # sink.file.fd = -1 (reset clears it too)
 
     seen = []
@@ -425,11 +425,11 @@ def net_tests(ctx):
 
     # 5. Stock's loader takes three or four channels only: a black and white cover is saved again in colour
     m = R.RM(); m.dirs |= {'/tmp', '/mnt/mmc/.m1plus'}
-    sink, saved = m.alloc(512), {}
+    sink, saved = m.alloc(1024), {}
     for mode in ('L', 'RGB'):
         b = io.BytesIO(); Image.new(mode, (320, 320)).save(b, 'JPEG', progressive=True)
         m.curl_site = lambda url, opts, body=b.getvalue(): {'code': 200, 'body': body}
-        m.u.mem_write(sink, bytes(512)); m.u.mem_write(sink + 80, struct.pack('<i', -1))
+        m.u.mem_write(sink, bytes(1024)); m.u.mem_write(sink + 80, struct.pack('<i', -1))
         path = f'/mnt/mmc/.m1plus/{mode}.jpg'
         rc = m.call(PSYMS['tdn_download_cover'], a0=m.cstr('https://resources.tidal.com/images/x/320x320.jpg'), a1=m.cstr(path), a2=sink, count=BIG)
         got = m.fs.get(path, b'')

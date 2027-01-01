@@ -1851,10 +1851,13 @@ static int sba_search_newer(int i) {
     return 0;
 }
 
+static net_conn_t sba_conn __attribute__((section(".scratch")));
+
 static void *sba_main(void *arg) {
     sba_wk_t *w = calloc(1, sizeof *w);
     sbn_sink_t *sink = calloc(1, sizeof *sink);
     (void)arg;
+    if (sink) sink->conn = &sba_conn;
     for (;;) {
         int i = sba_pick(), trial;
         sba_slot_t *s;
@@ -1863,6 +1866,7 @@ static void *sba_main(void *arg) {
                 sbn_sink_trim(sink, SBA_KEEP_BODY);
                 continue; /* phase 2, with no request waiting */
             }
+            __sync_synchronize(); /* publish sba_conn writes before handing busy back */
             sba.busy = 0;
             __sync_synchronize();
             if ((sba_pick() >= 0 || sba.bg_want) && __sync_bool_compare_and_swap(&sba.busy, 0, 1)) continue;

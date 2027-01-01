@@ -581,7 +581,7 @@ static int bd_global(int code) {
 }
 
 /* The missing parts of b in manifest order, to the end or to the first that does not come. PN_OK, PN_CANCELLED (a pause), else the failure; *local 1 when the failure is this book's alone. */
-static int bd_fetch(bd_book_t *b, int *local) {
+static int bd_fetch(bd_book_t *b, int *local, net_conn_t *conn) {
     int i, code = PN_OK;
     for (i = 0; i < b->n && code == PN_OK; ++i) {
         char path[BD_PATH], url[BN_URL];
@@ -609,7 +609,7 @@ static int bd_fetch(bd_book_t *b, int *local) {
             }
             url[used] = 0;
         }
-        bd.dl.got = 0, bd.dl.total = b->parts[i].bytes;
+        bd.dl.got = 0, bd.dl.total = b->parts[i].bytes, bd.dl.conn = conn;
         __sync_synchronize();
         ++bd.dl.gen;
         code = pnw_download(&bd.dl, url, path, b->parts[i].bytes);
@@ -655,7 +655,9 @@ static void bd_release(m1_msg_t *raw, void *ctx) {
 static void bd_drain(void) { m1_job_drain(&bq.job, bd_apply, bd_release, (void *)0); }
 
 static void *bd_main(void *arg) {
+    net_conn_t conn;
     (void)arg;
+    conn.h = (void *)0;
     for (;;) {
         bd_book_t *b = (bd_book_t *)0;
         unsigned key = 0;
@@ -699,9 +701,10 @@ static void *bd_main(void *arg) {
             ++bd.dl.gen;
             bd_unlock();
             if (!m1_job_end(&bq.job)) continue;
+            net_conn_close(&conn);
             return (void *)0;
         }
-        code = bd_fetch(b, &local);
+        code = bd_fetch(b, &local, &conn);
         free(b);
         bd_drain();
         bd_lock();

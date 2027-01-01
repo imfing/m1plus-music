@@ -1028,7 +1028,7 @@ static int sbd_http_code(const sbn_sink_t *s, unsigned free_kb_known, unsigned f
 
 /* One track to the card. Returns SBA_OK, SBA_CANCELLED or the failure; *size the file's bytes. login: sbd.login when the track was taken. When it has moved, the login read here may
  * not be the one the track was asked for: SBD_AGAIN, and nothing was sent. */
-static int sbd_run(const sba_track_t *t, char *file, unsigned *size, unsigned login) {
+static int sbd_run(const sba_track_t *t, char *file, unsigned *size, unsigned login, net_conn_t *conn) {
     sbn_server_t srv;
     char base[SBA_URL], user[SBA_TEXT], auth[SBA_TEXT], url[SBA_URL + 128], part[SBD_PATH + 8], final[SBD_PATH],
         dir[SBD_PATH], owner[SBA_ID], identity[SBN_IDENTITY];
@@ -1077,6 +1077,7 @@ static int sbd_run(const sba_track_t *t, char *file, unsigned *size, unsigned lo
     sink = (sbn_sink_t *)calloc(1, sizeof *sink);
     if (!sink) return SBA_MEM;
     sbn_sink_reset(sink);
+    sink->conn = conn;
     sbd.sink = sink; /* (from here to the transfer's end the transfer-info hook takes the messages) */
     /* who the .part file is for: a resume record of another server, user or track is not followed */
     identity[0] = 0;
@@ -1110,8 +1111,10 @@ static void sbd_scan(char *dir) {
 static void *sbd_main(void *arg) {
     char scan[SBD_PATH], dir[SBD_PATH], file[SBD_FILE], id[SBA_ID];
     sba_track_t *t = (sba_track_t *)calloc(1, sizeof *t);
+    net_conn_t conn;
     int tidy = 0;
     (void)arg;
+    conn.h = (void *)0;
     scan[0] = 0;
     sbd_ensure();
     for (;;) {
@@ -1146,6 +1149,7 @@ static void *sbd_main(void *arg) {
         }
         if (best < 0) {
             if (!m1_job_end(&sbd.job)) continue;
+            net_conn_close(&conn);
             sbd_bump();
             free(t);
             return (void *)0;
@@ -1158,7 +1162,7 @@ static void *sbd_main(void *arg) {
         else {
             int row = sbd_q_row(id, t);
             if (row > 0)
-                code = sbd_run(t, file, &size, login);
+                code = sbd_run(t, file, &size, login, &conn);
             else if (sbd_login_moved(login))
                 code = SBD_AGAIN; /* (another server's cache clear takes dlq.idx too) */
             else

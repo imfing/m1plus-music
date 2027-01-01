@@ -52,11 +52,11 @@ void tdn_part_drop(tdn_part_t *part);
  * 1 ok, 0 aborted, -1 error. */
 int tdn_download_audio(const char *url, const char *final_path, const char *dir, const m1_ctok_t *cancel);
 int tdn_download_audio_prog(const char *url, const char *final_path, const char *dir, const m1_ctok_t *cancel,
-                            tdn_prog_fn prog, void *prog_user, tdn_part_t *part);
+                            tdn_prog_fn prog, void *prog_user, tdn_part_t *part, net_conn_t *conn);
 /* Download and remux a DASH FLAC stream (init.mp4 dfLa + .m4s mdat segments) into a standard .flac file, resuming at
  * a segment. 1 ok, 0 aborted, -1 error. */
 int tdn_download_dash_flac(const td_dash_t *dash, const char *final_path, const char *dir, const m1_ctok_t *cancel,
-                           tdn_prog_fn prog, void *prog_user, tdn_part_t *part);
+                           tdn_prog_fn prog, void *prog_user, tdn_part_t *part, net_conn_t *conn);
 
 /* Resolve a track's stream URL and audio specs via playbackinfopostpaywall (falls back from HI_RES_LOSSLESS to LOSSLESS if non-BTS,
  * unless cancel, which may be NULL, says stop). Nor is a request made again with a renewed token then: TD_CANCELLED. */

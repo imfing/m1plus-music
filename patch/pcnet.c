@@ -141,6 +141,7 @@ static struct {
     m1_run_t run; /* run header for parameterless pn_spawn jobs; pn_refresh uses j->run */
     m1_run_t *volatile cur; /* active run header (&j->run or &pn_slot.run), NULL when idle */
     m1_tid_t id;
+    net_conn_t conn; /* persistent curl handle reused across requests within one job */
 } pn_slot __attribute__((section(".scratch")));
 
 /* The life of a download: its slot's state. FREE: no download. WAIT: queued. ACTIVE: the thread fetches it. STOPPING: the page paused it (the transfer is to end, the .part stays for a later tap).
@@ -231,6 +232,7 @@ static int pn_slot_start(void *(*fn)(void *), m1_run_t *run, int kind) {
 
 static void pn_slot_end(int code, int bump) {
     m1_run_t *r = pn_slot.cur;
+    net_conn_close(&pn_slot.conn);
     pn.stopped = pn_cancelled();
     pn_slot.cur = (m1_run_t *)0;
     if (r) m1_task_finish(r, code);
@@ -318,6 +320,7 @@ static unsigned pn_write(char *d, unsigned size, unsigned nmemb, void *user) {
  * the server told the length; never moves back. */
 struct dx { /* one download attempt (the write callback's and the transfer-info callback's data) */
     net_req_t *req; /* the request while it runs */
+    net_conn_t *conn; /* worker's reusable curl handle, or 0 for one-shot */
     char *buf; /* PN_DL_BUF bytes waiting for their chunk write */
     int slot; /* the queue slot this download runs in (its state says pause and drop) */
     pnw_dl_t *
@@ -388,7 +391,7 @@ static int pn_dx_stopped(const struct dx *d) { return d->w ? d->w->stop != 0 : p
 static int pn_dx_dropped(const struct dx *d) { return !d->w && pn_dl_dropped(d->slot); }
 /* Where a download's progress goes: the queue's counters, or the caller's. */
 static void pn_dx_init(struct dx *d, pnw_dl_t *w, int slot) {
-    d->w = w, d->slot = slot;
+    d->w = w, d->slot = slot, d->conn = w ? w->conn : (net_conn_t *)0;
     if (w)
         d->got = &w->got, d->total = &w->total, d->step = &w->step, d->gen = &w->gen, d->wait = &w->wait;
     else
@@ -422,6 +425,7 @@ static int pn_xfer(void *user, long long dt, long long dn, long long ut, long lo
  * 120 s in all. The caller changes what its own request needs, then net_perform; a result of NET_NOHANDLE is PN_MEM. */
 static void pn_req(net_req_t *r, const char *url, net_write_fn write_cb, void *user, char *err, void *xdata) {
     memset(r, 0, sizeof *r);
+    if (!xdata) r->conn = &pn_slot.conn;
     r->url = url, r->write = write_cb, r->wdata = user, r->err = err;
     r->xfer = pn_xfer, r->xdata = xdata;
     r->flags = NET_FAIL;
@@ -897,6 +901,7 @@ static int pn_dl_attempt(struct dx *d, const char *url, int *retry, int *again) 
     d->misfit = d->halted = 0;
     memset(&d->head, 0, sizeof d->head);
     pn_req(&r, url, pn_dwrite, d, d->err, d);
+    r.conn = d->conn;
     r.low_limit = 1, r.low_time = PN_DL_STALL; /* a stall: under 1 byte a second for PN_DL_STALL seconds */
     r.total_s = 0; /* no limit on the whole transfer */
     r.flags |= NET_IDENTITY; /* audio is sent as it is: a range of an encoded body would not resume */
@@ -1038,10 +1043,11 @@ static int pn_dl_core(struct dx *d, const char *file, const char *url, unsigned 
 }
 
 /* The slot's episode, to the end: PN_OK when the file is in place, PN_CANCELLED for the page's say, else the failure. */
-static int pn_dl_run(struct dx *d, const char *show, const char *name, int slot) {
+static int pn_dl_run(struct dx *d, const char *show, const char *name, int slot, net_conn_t *conn) {
     char file[PN_PATH], url[PF_URL];
     unsigned length = 0;
     pn_dx_init(d, (pnw_dl_t *)0, slot);
+    d->conn = conn;
     if (!pn_join(d->dir, sizeof d->dir, pn.droot, show, (const char *)0) ||
         !pn_join(file, sizeof file, d->dir, name, (const char *)0) || strlen(file) + sizeof(".part") > PN_DL_PATH_MAX)
         return PN_STORAGE;
@@ -1060,9 +1066,11 @@ static int pn_dl_run(struct dx *d, const char *show, const char *name, int slot)
 /* The worker: the queued downloads in the order they were asked, one at a time, until none is left. It runs beside a job's thread (a refresh, a search, ...): the two share no field but the
  * generation counter. A download queued while the thread was ending is seen by the last look below (the page's pn_dl_start found the thread still there), so none is left waiting. */
 static void *pn_dmain(void *arg) {
+    net_conn_t conn;
     unsigned key = 0;
     int i;
     (void)arg;
+    conn.h = (void *)0;
     do {
         while ((i = pn_claim(&key)) >= 0) {
             struct dx *d;
@@ -1070,7 +1078,7 @@ static void *pn_dmain(void *arg) {
             pn.dkey = key, pn.dgot = pn.dtotal = 0, pn.dwait = 0;
             pn_bump();
             d = calloc(1, sizeof *d);
-            code = d ? pn_dl_run(d, pn.q[i].dir, pn.q[i].file, i) : PN_MEM;
+            code = d ? pn_dl_run(d, pn.q[i].dir, pn.q[i].file, i, &conn) : PN_MEM;
             free(d);
             if (code != PN_OK && code != PN_CANCELLED) pn_fail_set(key, code, pn.q[i].dir, pn.q[i].file);
             /* (the pause or the drop ends with the slot: nothing is left for the key's next download. A run stopped for a pause that was taken back before this hold waits again: the next look takes it up) */
@@ -1081,6 +1089,7 @@ static void *pn_dmain(void *arg) {
         pn.dbusy = 0;
         __sync_synchronize();
     } while (pn_next_slot() >= 0 && __sync_bool_compare_and_swap(&pn.dbusy, 0, 1));
+    net_conn_close(&conn);
     pn_bump();
     return (void *)0;
 }

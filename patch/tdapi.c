@@ -724,7 +724,7 @@ static int td_fetch_audio_file(td_conf_t *c, sbn_sink_t *sink, const char *tid, 
             if (r == 2) {
                 if (!known) td.dl_dash_when = part ? (unsigned)time_now_ms() : td.dl_dash_when;
                 snprintf(path, sizeof path, "%s/%s_q%d.flac", dir, tid, q);
-                r = tdn_download_dash_flac(dash, path, dir, cancel, prog, prog_user, part);
+                r = tdn_download_dash_flac(dash, path, dir, cancel, prog, prog_user, part, sink->conn);
                 if (part && r == 0)
                     td.dl_dash = dash, td_str_copy(td.dl_dash_id, sizeof td.dl_dash_id, tid);
                 else
@@ -740,7 +740,7 @@ static int td_fetch_audio_file(td_conf_t *c, sbn_sink_t *sink, const char *tid, 
                 td_ucache_put(tid, q, url, &info);
                 ext = !strcmp(info.codec, "AAC") ? "m4a" : "flac";
                 snprintf(path, sizeof path, "%s/%s_q%d.%s", dir, tid, q, ext);
-                r = tdn_download_audio_prog(url, path, dir, cancel, prog, prog_user, part);
+                r = tdn_download_audio_prog(url, path, dir, cancel, prog, prog_user, part, sink->conn);
                 if (r < 0) td_ucache_drop(tid);
                 if (r == 1 && fname_out && fname_cap) snprintf(fname_out, fname_cap, "%s_q%d.%s", tid, q, ext);
                 return r;
@@ -761,7 +761,7 @@ static int td_fetch_audio_file(td_conf_t *c, sbn_sink_t *sink, const char *tid, 
     ext = (!strcmp(info.codec, "AAC") || q < TD_Q_LOSSLESS) ? "m4a" : "flac";
     if (!info.codec[0] && (strstr(url, ".mp4") || strstr(url, ".m4a"))) ext = "m4a";
     snprintf(path, sizeof path, "%s/%s_q%d.%s", dir, tid, q, ext);
-    r = tdn_download_audio_prog(url, path, dir, cancel, prog, prog_user, part);
+    r = tdn_download_audio_prog(url, path, dir, cancel, prog, prog_user, part, sink->conn);
     if (r < 0) td_ucache_drop(tid); /* (it may be the address: the next try asks for a new one) */
     if (r == 1 && fname_out && fname_cap) snprintf(fname_out, fname_cap, "%s_q%d.%s", tid, q, ext);
     return r;
@@ -3419,6 +3419,7 @@ static void td_run_job(const td_slot_t *s, sbn_sink_t *sink) {
         break;
     case TD_J_LOGOUT:
         r = tdn_logout(&c, sink);
+        net_conn_close(sink->conn);
         if (r != 0) {
             td_stat_set(TD_K_LOGOUT, "", TD_ST_FAIL, TD_NET);
         } else {
@@ -3836,6 +3837,8 @@ static int td_prio(int job) {
     return 2;
 }
 
+static net_conn_t td_conn __attribute__((section(".scratch")));
+
 static void *td_worker(void *arg) {
     sbn_sink_t *sink = (sbn_sink_t *)calloc(1, sizeof *sink);
     (void)arg;
@@ -3843,6 +3846,7 @@ static void *td_worker(void *arg) {
         td.busy = 0;
         return (void *)0;
     }
+    sink->conn = &td_conn;
     for (;;) {
         int pick = -1, best_p = 99, i;
         unsigned best_seq = 0xffffffffu;
@@ -3859,6 +3863,7 @@ static void *td_worker(void *arg) {
                 continue;
             }
             td_dlq_save();
+            __sync_synchronize(); /* publish td_conn writes before handing busy back */
             td.busy = 0;
             __sync_synchronize();
             /* Re-check in case a slot or a change of the download queue arrived right before busy cleared. */

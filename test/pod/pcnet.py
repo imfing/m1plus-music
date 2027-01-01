@@ -386,14 +386,14 @@ def run(ctx):
         return {'body': WSJ, 'filetime': LM1}
     m2.curl_site = racy
     r, th = start(m2, ['N']); work(m2, th)
-    expect(len(hits) == 2 and hits[0].get(33) == 1 and 33 not in hits[1] and f'{ROOT_DIR}/N/.episodes' in m2.fs and status(m2, F_WSJ) == (PN['OK'], 3), 'a 304 with the cache gone: one unconditional retry, the feed is read in full')
+    expect(len(hits) == 2 and hits[0].get(33) == 1 and not hits[1].get(33) and f'{ROOT_DIR}/N/.episodes' in m2.fs and status(m2, F_WSJ) == (PN['OK'], 3), 'a 304 with the cache gone: one unconditional retry, the feed is read in full')
     # a 304 for a show with no cover still fetches it; the cover request carries no condition
     seen.clear()
     m3 = machine(site=lambda url, o: (seen.append(dict(o)), {'code': 304} if url == F_WSJ else {'body': b'x'})[1])
     sub(m3, 'C', F_WSJ, checked=1799990000, image='https://image.simplecastcdn.com/c.jpg', modified=LM1)
     m3.put(f'{ROOT_DIR}/C/.episodes', b'M1PLUS-EPISODES 1\n'); seen.clear()
     r, th = start(m3, ['C']); work(m3, th)
-    expect(len(seen) == 2 and seen[0].get(33) == 1 and 33 not in seen[1] and status(m3, F_WSJ) == (PN['OK'], 0), 'a 304 with no cover: the cover is requested, without a condition')
+    expect(len(seen) == 2 and seen[0].get(33) == 1 and not seen[1].get(33) and status(m3, F_WSJ) == (PN['OK'], 0), 'a 304 with no cover: the cover is requested, without a condition')
     m.curl_site = lambda url, o: (seen.append(dict(o)), {'body': WSJ})[1]
     # a downloaded file stays the episode's; an entry outside the window with its file is carried
     dl =f'{ROOT_DIR}/WSJ Minute Briefing/' + lines[2]['f']

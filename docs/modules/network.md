@@ -2,10 +2,11 @@
 
 **Sources:** `patch/net.c`, `patch/net.h`, `patch/netfile.c`, `patch/netfile.h`.
 
-`patch/net.c` runs one HTTP request: `net_perform` makes, sets up, runs and frees a libcurl easy handle.
-Podcasts and its worker's jobs (`patch/pcnet.c`), the radio (`patch/radio.c`) and Subsonic (`patch/sbnet.c`)
-fill a `net_req_t` and call it on their own thread. The one other curl user is the scrobble upload
-(`su_http`, `patch/scrobup.c`), which makes its own handle and sets the verify options itself.
+`patch/net.c` runs one HTTP request: `net_perform` sets up and runs a libcurl easy handle (one-shot when
+`net_req_t.conn` is NULL, or persistent in a caller-owned `net_conn_t` released by `net_conn_close`).
+Podcasts and its worker's jobs (`patch/pcnet.c`), the radio (`patch/radio.c`), Subsonic (`patch/sbnet.c`) and
+TIDAL (`patch/tdnet.c`) fill a `net_req_t` and call it on their own thread. The one other curl user is the
+scrobble upload (`su_http`, `patch/scrobup.c`), which makes its own handle and sets the verify options itself.
 
 The firmware imports libcurl's easy interface only (no multi handle), so a request blocks its thread and two
 requests at once mean two threads.
@@ -13,7 +14,13 @@ requests at once mean two threads.
 ## What the layer owns
 
 - **The handle** never reaches a caller; `net_status` and `net_type` read status and Content-Type from a
-  callback.
+  callback. `demo` does not export `curl_easy_reset`, so when `net_req_t.conn` reuses a handle, `net_perform`
+  explicitly resets every mutable option before applying the new request and drops the handle on transport
+  failures or retryable server statuses (`5xx`, `408`, `429`) so retries re-resolve DNS. Non-idempotent
+  requests (TIDAL non-GET mutations, Subsonic `scrobble`) use a one-shot handle so libcurl cannot auto-retry
+  them on a keep-alive EOF. Long-lived workers (`td_worker`, `sba_main`, `rd_logo_worker`) keep a `net_conn_t`
+  across runs; job/download workers (`pcnet`, `sbd_main`, `bd_main`) close theirs at worker exit;
+  `rd_fetch_worker` stays one-shot so round-robin DNS can pick another mirror on retry.
 - **Every request:** no signals, http(s) only (a redirect to `file://` or `ftp://` is refused), the app's user
   agent, the CA bundle `M1_CA`. Verification is on: `net.c` sets no `SSL_VERIFYPEER` / `SSL_VERIFYHOST` option,
   so libcurl's defaults check peer and host name.

@@ -461,16 +461,24 @@ int sbn_url(char *out, unsigned cap, sbn_server_t srv, const char *method, const
 
 int sbn_get(sbn_server_t srv, const char *view, const char *id, const char *extra, sbn_sink_t *sink) {
     char url[1024];
+    net_conn_t *saved = sink->conn;
+    int rc;
     sbn_sink_reset(sink);
     if (sbn_url(url, sizeof url, srv, view, id, extra)) return SBN_E_URL;
-    return sbn_http(url, sink, 180L, (const char *)0);
+    /* scrobble is non-idempotent: use a one-shot handle so libcurl cannot resend on keep-alive EOF. */
+    if (view && !strcmp(view, "scrobble")) sink->conn = (net_conn_t *)0;
+    rc = sbn_http(url, sink, 180L, (const char *)0);
+    sink->conn = saved;
+    return rc;
 }
 
 void sbn_sink_reset(sbn_sink_t *sink) {
     char *data = sink->data;
     unsigned cap = sink->cap;
+    net_conn_t *conn = sink->conn;
     memset(sink, 0, sizeof *sink);
     sink->data = data, sink->cap = data ? cap : 0;
+    sink->conn = conn;
     sink->file.fd = -1;
 }
 
@@ -582,6 +590,7 @@ int sbn_http(const char *url, sbn_sink_t *sink, long timeout, const char *range)
     if (sink->file.fd < 0 && !sink->data && !sbn_room(sink, 1))
         return SBN_E_INIT; /* (an answer with no body still leaves data a string) */
     memset(&r, 0, sizeof r);
+    r.conn = sink->conn;
     r.url = url, r.write = sbn_write, r.wdata = sink, r.header = sbn_header, r.hdata = sink;
     r.xfer = sbn_st.xfer, r.xdata = sink;
     r.type = sink->content_type, r.type_size = sizeof sink->content_type;

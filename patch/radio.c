@@ -1483,6 +1483,7 @@ static struct {
     volatile int cancel, done;
     unsigned hash, n, failed[16], nfailed, refused; /* refused: the card took no marker, so no more downloads */
     char url[RD_FAV_MAX + 1];
+    net_conn_t conn; /* reused across consecutive logo downloads (worker joined before next start) */
 } lg __attribute__((section(".scratch")));
 
 unsigned rd_logo_hash(const char *url) {
@@ -1557,6 +1558,7 @@ static void *rd_logo_worker(void *unused) {
     lg.fd = open(RD_LOGO_SRC, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (lg.fd >= 0) {
         memset(&r, 0, sizeof r);
+        r.conn = &lg.conn;
         r.url = lg.url, r.write = rd_logo_write, r.xfer = rd_logo_xfer;
         r.flags = NET_FAIL;
         r.redirs = 3, r.connect_s = 5, r.total_s = 10;
@@ -1616,6 +1618,7 @@ int rd_logo_running(void) {
 void rd_logo_cancel(void) {
     if (lg.running) lg.cancel = 1;
     rd_logo_poll();
+    if (!lg.running) net_conn_close(&lg.conn);
 }
 
 int rd_logo_start(const char *url) {

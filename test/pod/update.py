@@ -613,7 +613,7 @@ def notes_check_tests(ctx):
     expect(site.order == [LATEST, NOTES + '1.0.1'], f'two requests in order: the redirect, then the release JSON of that tag ({site.order})')
     url, o = site.nreqs[0]
     expect(url == NOTES + '1.0.1' and 'latest' not in url and url.startswith(f'https://api.github.com/repos/{build.REPO}/releases/tags/'), f'the address is built from the repository and the tag the check found: {url}')
-    expect(o[10018].startswith('M1PlusMusic/') and o[10018].strip() and o[181] == 2 and o[182] == 2 and o[10065] == PCN.CA and 64 not in o and 81 not in o and o[52] == 1 and 44 not in o,
+    expect(o[10018].startswith('M1PlusMusic/') and o[10018].strip() and o[181] == 2 and o[182] == 2 and o[10065] == PCN.CA and 64 not in o and 81 not in o and o[52] == 1 and not o.get(44),
            'a User-Agent (GitHub\'s API needs one), https only, the firmware CA bundle, verification never switched off, a GET')
     expect(fn(m, 'pn_job_busy') == 0, 'the slot is free after the check')
     # the offer stands, without notes, on every failure of the notes request

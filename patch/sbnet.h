@@ -62,6 +62,7 @@ typedef struct {
     char resume_etag[128]; /* the strong ETag saved with the .part file (the response's is head.etag) */
     const char *validator_path,
         *identity; /* the resume record's file; who the .part belongs to (server, user, track): borrowed from sbn_download's caller */
+    net_conn_t *conn; /* worker's reusable curl handle (non-owning, preserved across reset), or 0 for one-shot */
 } sbn_sink_t;
 
 /* The progress hook (libcurl's transfer-info callback; ctx is the sink; non-zero aborts) and the
