@@ -148,5 +148,5 @@ SHOTS = {'home-shelf': home_shelf, 'home-pins': home_pins, 'control-center': con
          'cc-page2-podcast': cc_page2_podcast, 'cc-page2-radio': cc_page2_radio, 'lock-large': lock_large, 'lock-mini': lock_mini,
          'now-playing': now_playing, 'lyrics': lyrics, 'np-details': np_details, 'cover-lookup': cover_lookup,
          'volume-page': volume_page, 'queue': queue, 'queue-history': queue_history,
-         'home-pins-light': F.lit(home_pins), 'control-center-light': F.lit(control_center), 'now-playing-light': F.lit(now_playing),
+         'home-shelf-light': F.lit(home_shelf), 'home-pins-light': F.lit(home_pins), 'control-center-light': F.lit(control_center), 'now-playing-light': F.lit(now_playing),
          'queue-light': F.lit(queue)}

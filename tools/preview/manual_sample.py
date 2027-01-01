@@ -59,7 +59,7 @@ PLAYLISTS = [('Road Trip', ('Evolve', 'Loud', 'Doo-Wops & Hooligans', 'Hotel Cal
              ('Sunday Morning', ('Golden Hour', 'Rumours', "Harry's House", 'Pet Sounds'))]
 
 # What plays in a shot, (album, track) and the (album, track) pairs queued after it: another artist on every page, with a colourful cover; the other shots play NOW
-PLAYS = {'home-shelf': ("Harry's House", 'As It Was'), 'home-pins': ('Rumours', 'Dreams'), 'home-pins-light': ('Pet Sounds', "Wouldn't It Be Nice"),
+PLAYS = {'home-shelf': ("Harry's House", 'As It Was'), 'home-shelf-light': ("Harry's House", 'As It Was'), 'home-pins': ('Rumours', 'Dreams'), 'home-pins-light': ('Pet Sounds', "Wouldn't It Be Nice"),
          'daily-mix-home': ('Doo-Wops & Hooligans', 'Just the Way You Are'), 'stats-home': ('Evolve', 'Believer'),
          'cc-music': ('Currents', 'Let It Happen'), 'lock-large': ('Lover', 'Cruel Summer'), 'lock-mini': ('÷', 'Shape of You'),
          'now-playing-light': ('Golden Hour', 'Slow Burn'), 'np-details': ('Life in Cartoon Motion', 'Grace Kelly'), 'cover-lookup': ('Thriller', 'Billie Jean'),
