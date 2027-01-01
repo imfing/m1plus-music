@@ -588,479 +588,9 @@ def track_switch_shrink_tests(ctx):
     m.destroy()
 
 
-def instant_cover_tests(ctx):
-    """Two-stage local track switch: instant 168 px cache preview (turn + ambient), then silent in-place 264/320 px upgrade."""
-    expect = ctx.expect
-    I = sibling('lvidle')
-    green = L.rgba(10, 200, 30)
-    red = L.rgba(210, 30, 30)
-    blue = L.rgba(25, 60, 220)
-    cy = O['NP_ART_Y'] + 100
-
-    def cover_ptr(m):
-        return m.word(m.word(PSYMS['now']) + 12)
-
-    def stock_finish(m, rec, pixels, w=None, h=None):
-        w = w or m.art
-        h = h or m.art
-        m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_FOLDER'])
-        m.u.mem_write(pod.DATA['COVER_PARSED'][0], m.read_cstr(m.word(rec + O['REC_PATH'])).encode() + b'\0')
-        m.files[m.COVER] = 5000 + (sum(pixels[:64]) & 0xfff)
-        m.present.add(m.COVER)
-        m.images['file://' + m.COVER] = (w, h, pixels)
-
-    def cache_art(m, album_name, rgb):
-        rec = m.album_tracks[album_name][0]
-        art = m.read_cstr(m.word(rec + O['REC_ARTIST']))
-        p = L.art_file(L.album_key(art, album_name))
-        m.present.add(p)
-        m.files[p] = 4096
-        m.images['file://' + p] = (168, 168, bytes((*rgb, 255)) * (168 * 168))
-        return p
-
-    # 1. Stage 1 -> Stage 2: switching to another cached album while COVER_SRC_BUSY immediately turns cover & fades ambient,
-    #    then stock's 264 px cover upgrades in-place without a second slide-in turn animation.
-    m = L.playing(lines=())
-    cache_art(m, 'E04', (210, 30, 30))
-    cache_art(m, 'F05', (25, 60, 220))
-    tr_a = m.album_tracks['D03'][1]
-    tr_b1, tr_b2 = m.album_tracks['E04'][0], m.album_tracks['E04'][1]
-    tr_c = m.album_tracks['F05'][0]
-    queue = [tr_a, tr_b1, tr_b2, tr_c]
-    m.play(queue, 0)
-    stock_finish(m, tr_a, bytes((10, 200, 30, 255)) * (m.art * m.art))
-    m.tick(40); m.settle()
-    ptr_a = cover_ptr(m)
-    amb_a = m.call(PSYMS['lvn_top'], count=10000)
-    expect(m.px(160, cy) == green and (amb_a >> 8 & 255) > (amb_a >> 16 & 255),
-           f'settled on Album A green ({m.px(160, cy):#x}, amb={amb_a:#x})')
-
-    # Switch to Album B while stock is still BUSY (no /tmp cover yet for track B)
-    m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m.play(queue, 1); m.pt = (0, 200, 1)
-    frames = L.way_of(m, limit=100)
-    both = [(L.box(f, green), L.box(f, red)) for f in frames]
-    both = [b for b in both if b[0] and b[1]]
-    m.settle()
-    ptr_b1 = cover_ptr(m)
-    amb_b1 = m.call(PSYMS['lvn_top'], count=10000)
-    expect(len(both) >= 4 and all(g[2] < r[0] for g, r in both),
-           f'Stage 1: 168 px cache starts cover slide-in immediately while COVER_SRC_BUSY ({len(both)}, {both[:1]})')
-    expect(ptr_b1 != ptr_a and m.px(160, cy) == red and (amb_b1 >> 16 & 255) > (amb_b1 >> 8 & 255),
-           f'Stage 1: shows red preview and red ambient before stock finishes (px={m.px(160, cy):#x}, amb={amb_b1:#x})')
-
-    # Stock finishes Track B with sharp patterned 264x264 art -> upgrades in-place with ZERO turn animation
-    pat_b = I.pattern_rgba(m.art, m.art)
-    pat_px = lambda x, y: struct.unpack_from('<I', pat_b, (y * m.art + x) * 4)[0]
-    stock_finish(m, tr_b1, pat_b)
-    # Check every frame over the next ticks: no horizontal slide (cover stays full width at NP_ART_X)
-    moved_ptr = False
-    for _ in range(40):
-        m.tick()
-        if cover_ptr(m) != ptr_b1:
-            moved_ptr = True
-    m.settle()
-    expect(not moved_ptr and cover_ptr(m) == ptr_b1,
-           f'Stage 2: stock cover upgrades in-place into same buffer ({cover_ptr(m):#x} vs {ptr_b1:#x})')
-    expect(m.px(160, cy) == pat_px(160 - O['NP_ART_X'], cy - O['NP_ART_Y']) and m.px(160, cy) != red,
-           f'Stage 2: pixels upgraded to sharp stock cover ({m.px(160, cy):#x})')
-
-    # 2. Same-album skip (tr_b1 -> tr_b2, both E04) while BUSY keeps sharp stock cover (no downgrade to 168 px, no turn)
-    m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m.play(queue, 2); m.pt = (0, 200, 1)
-    m.tick(40); m.settle()
-    expect(cover_ptr(m) == ptr_b1 and m.px(160, cy) == pat_px(160 - O['NP_ART_X'], cy - O['NP_ART_Y']),
-           f'same-album skip keeps sharp 264 px cover without downgrading to 168 px cache ({m.px(160, cy):#x})')
-
-    # 3. Previous track direction (back=1) + bounce-back before stock finishes (C preview -> B preview -> B stock)
-    m.tap_at(94, 420)   # Prev button sets lvp.back
-    m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m.play(queue, 3); m.pt = (0, 200, 1)
-    frames_prev = L.way_of(m, limit=100)
-    # New blue cover enters from the left while old cover moves right
-    blue_boxes = [L.box(f, blue) for f in frames_prev if L.box(f, blue)]
-    expect(len(blue_boxes) >= 4 and blue_boxes[0][0] == 0 and blue_boxes[-1][0] == O['NP_ART_X'],
-           f'Prev to cached album slides preview in from the left ({blue_boxes[:2]}, {blue_boxes[-1:]})')
-    m.settle()
-    expect(m.px(160, cy) == blue, f'Prev preview settled on blue ({m.px(160, cy):#x})')
-
-    # Bounce back to tr_b1 (whose cover_of was previously set!) before stock finishes tr_c
-    m.play(queue, 1); m.pt = (0, 200, 1)
-    m.tick(60); m.settle()
-    ptr_back = cover_ptr(m)
-    expect(m.px(160, cy) == red, f'bouncing back to Album B previews Album B red ({m.px(160, cy):#x})')
-    stock_finish(m, tr_b1, pat_b)
-    m.tick(40); m.settle()
-    expect(cover_ptr(m) == ptr_back and m.px(160, cy) == pat_px(160 - O['NP_ART_X'], cy - O['NP_ART_Y']),
-           'bounced-back track still upgrades in-place once stock finishes')
-    m.destroy()
-    expect(list(m.owned.values()) == [65536] and not m.bitmaps, f'stage 1/2 clean destroy ({list(m.owned.values())})')
-
-    # 4. Full 3-tier pipeline with Status Bar off (bare=True, 280 px): 168 px preview -> 264 px stock -> 320 px hi-res
-    mw = I.open_np_w(choice=0, bare=True)
-    cache_art(mw, 'E04', (210, 30, 30))
-    tr_w0 = mw.album_tracks['D03'][1]
-    tr_w1 = mw.album_tracks['E04'][0]
-    mw.play([tr_w0, tr_w1], 0)
-    stock_finish(mw, tr_w0, bytes((10, 200, 30, 255)) * (264 * 264), 264, 264)
-    mw.tick(40); mw.settle()
-    jobs_before = len(mw.w_jobs)
-    # Switch to E04 while stock is BUSY -> Stage 1 preview shows red, 320 px worker does NOT start yet
-    mw.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    mw.play([tr_w0, tr_w1], 1); mw.pt = (0, 200, 1)
-    mw.tick(60); mw.settle()
-    ptr_w1 = cover_ptr(mw)
-    expect(mw.px(160, 140) == red and len(mw.w_jobs) == jobs_before,
-           f'bare=True Stage 1 shows red preview without starting 320 px worker early (px={mw.px(160, 140):#x}, jobs={len(mw.w_jobs)})')
-    # Stage 2: stock 264 px arrives -> upgrades in-place AND queues 320 px worker
-    stock_finish(mw, tr_w1, bytes((210, 35, 35, 255)) * (264 * 264), 264, 264)
-    mw.tick(40); mw.settle()
-    expect(cover_ptr(mw) == ptr_w1 and len(mw.w_jobs) == jobs_before + 1,
-           f'bare=True Stage 2 upgrades in-place and starts 320 px worker (ptr={cover_ptr(mw):#x}, jobs={len(mw.w_jobs)})')
-    # Stage 3: 320 px hi-res finishes -> upgrades in-place AGAIN with same buffer pointer
-    pat320 = I.pattern_rgba(320, 320)
-    mw.finish_hi(320, 320, pat320)
-    mw.tick(10); mw.settle()
-    expect(cover_ptr(mw) == ptr_w1 and mw.px(160, 140) != red and mw.px(80, 90) != mw.px(200, 200),
-           f'bare=True Stage 3 upgrades in-place to 320 px pattern (ptr={cover_ptr(mw):#x})')
-    mw.destroy()
-    expect(list(mw.owned.values()) == [65536] and not mw.bitmaps, 'bare=True 3-tier clean destroy')
-
-    # 5. Unlock while COVER_SRC_BUSY onto a different cached album snaps Stage 1 preview on frame 0,
-    #    then Stage 2 upgrades in-place without a turn animation.
-    m2 = L.playing(lines=())
-    cache_art(m2, 'E04', (210, 30, 30))
-    win2 = m2.top_main
-    m2.top_main = m2.alloc(0x80)
-    m2.tick(1)
-    tr_u = m2.album_tracks['E04'][0]
-    m2.play([tr_u], 0)
-    m2.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m2.top_main = win2
-    cb = m2.bound.get((win2, O['EVT_WINDOW_TO_FG']))
-    m2.call(cb[0], a0=cb[1], a1=0, count=BIG)
-    ptr_u = cover_ptr(m2)
-    expect(m2.px(160, cy) == red and m2.call(PSYMS['lvn_holding'], count=2000) == 0,
-           f'unlock while BUSY snaps cached album preview on frame 0 (px={m2.px(160, cy):#x}, hold={m2.call(PSYMS["lvn_holding"], count=2000)})')
-    stock_finish(m2, tr_u, bytes((25, 60, 220, 255)) * (m2.art * m2.art))
-    m2.tick(40); m2.settle()
-    expect(cover_ptr(m2) == ptr_u and m2.px(160, cy) == blue,
-           f'unlock Stage 2 upgrades preview in-place without turn (px={m2.px(160, cy):#x})')
-    m2.destroy()
-    expect(list(m2.owned.values()) == [65536] and not m2.bitmaps, 'unlock instant cover clean destroy')
-
-    # 6. Light Mode two-stage switch + coverless stock fallback + uncached album fallback
-    m3 = L.LVN()
-    m3.fs['/mnt/data/m1plus/appearance-background'] = b'2\n'
-    L.named(m3)
-    m3.album()
-    m3.tap_at(120, L.NP_ROW); m3.settle()
-    cache_art(m3, 'E04', (210, 30, 30))
-    tr3_a = m3.album_tracks['D03'][1]
-    tr3_b = m3.album_tracks['E04'][0]
-    tr3_nocache = m3.album_tracks['G06'][0]
-    # Remove G06's cache file to test uncached album fallback
-    g06_art = m3.read_cstr(m3.word(tr3_nocache + O['REC_ARTIST']))
-    g06_cache = L.art_file(L.album_key(g06_art, 'G06'))
-    m3.present.discard(g06_cache); m3.files.pop(g06_cache, None)
-    q3 = [tr3_a, tr3_b, tr3_nocache]
-    m3.play(q3, 0)
-    stock_finish(m3, tr3_a, bytes((10, 200, 30, 255)) * (m3.art * m3.art))
-    m3.tick(40); m3.settle()
-    # Switch to E04 while BUSY in Light Mode -> immediate red preview + pale red frosted ambient
-    m3.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m3.play(q3, 1); m3.pt = (0, 200, 1)
-    m3.tick(60); m3.settle()
-    ptr3_b = cover_ptr(m3)
-    amb3_b = m3.call(PSYMS['lvn_top'], count=10000)
-    r3, g3, b3 = amb3_b >> 16 & 255, amb3_b >> 8 & 255, amb3_b & 255
-    expect(m3.px(160, cy) == red and r3 > g3 and min(r3, g3, b3) >= 140,
-           f'Light Mode Stage 1 shows red preview and light frosted red ambient (px={m3.px(160, cy):#x}, amb=({r3},{g3},{b3}))')
-    # Stock finishes E04 with NO cover (COVER_SRC == 0) -> cleanly settles to placeholder in-place
-    m3.setword(pod.DATA['COVER_SRC'][0], 0)
-    m3.u.mem_write(pod.DATA['COVER_PARSED'][0], m3.read_cstr(m3.word(tr3_b + O['REC_PATH'])).encode() + b'\0')
-    m3.tick(40); m3.settle()
-    expect(cover_ptr(m3) == ptr3_b and m3.px(160, cy) != red,
-           f'coverless stock result replaces Stage 1 preview in-place with placeholder (px={m3.px(160, cy):#x})')
-    # Uncached album G06 while BUSY stays on previous cover, then slides in once stock finishes
-    snap_before_g06 = m3.px(160, cy)
-    m3.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m3.play(q3, 2); m3.pt = (0, 200, 1)
-    m3.tick(40); m3.settle()
-    expect(cover_ptr(m3) == ptr3_b and m3.px(160, cy) == snap_before_g06,
-           'uncached album keeps previous cover while stock is BUSY')
-    stock_finish(m3, tr3_nocache, bytes((25, 60, 220, 255)) * (m3.art * m3.art))
-    m3.tick(60); m3.settle()
-    expect(cover_ptr(m3) != ptr3_b and m3.px(160, cy) == blue,
-           f'uncached album slides in stock cover once ready (px={m3.px(160, cy):#x})')
-    m3.destroy()
-    expect(list(m3.owned.values()) == [65536] and not m3.bitmaps, 'Light Mode / fallback clean destroy')
-
-    # 7. P2 regression: B (cached preview -> stock) -> A (stock already ready) -> back to B (BUSY) must preview B again.
-    m4 = L.playing(lines=())
-    cache_art(m4, 'E04', (210, 30, 30))
-    tr4_a = m4.album_tracks['D03'][1]
-    tr4_b = m4.album_tracks['E04'][0]
-    tr4_c = m4.album_tracks['G06'][0]
-    g06_art4 = m4.read_cstr(m4.word(tr4_c + O['REC_ARTIST']))
-    g06_cache4 = L.art_file(L.album_key(g06_art4, 'G06'))
-    m4.present.discard(g06_cache4); m4.files.pop(g06_cache4, None)
-    q4 = [tr4_a, tr4_b, tr4_c]
-    m4.play(q4, 0)
-    stock_finish(m4, tr4_a, bytes((10, 200, 30, 255)) * (m4.art * m4.art))
-    m4.tick(40); m4.settle()
-    # B hits cache preview, then upgrades to stock high-res
-    m4.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m4.play(q4, 1); m4.pt = (0, 200, 1)
-    m4.tick(60); m4.settle()
-    stock_finish(m4, tr4_b, bytes((210, 40, 40, 255)) * (m4.art * m4.art))
-    m4.tick(40); m4.settle()
-    # Switch to A with stock cover ALREADY ready (skips lvp_preview)
-    stock_finish(m4, tr4_a, bytes((10, 200, 30, 255)) * (m4.art * m4.art))
-    m4.play(q4, 0); m4.pt = (0, 200, 1)
-    m4.tick(60); m4.settle()
-    expect(m4.px(160, cy) == green, f'switched to A with ready stock cover ({m4.px(160, cy):#x})')
-    # Switch back to B while stock is BUSY -> preview_tried was reset in lvp_track, so B previews red immediately
-    m4.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m4.play(q4, 1); m4.pt = (0, 200, 1)
-    m4.tick(60); m4.settle()
-    ptr4_b = cover_ptr(m4)
-    expect(m4.px(160, cy) == red,
-           f'returning to B after ready A still previews B immediately (px={m4.px(160, cy):#x})')
-
-    # 8. P2 regression: while B shows preview, switch to uncached C (BUSY) -> when C's stock arrives, it must slide in
-    #    (not overwrite B in-place) and update cover_album to C so a subsequent return to B previews B again.
-    m4.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m4.play(q4, 2); m4.pt = (0, 200, 1)
-    m4.tick(40); m4.settle()
-    expect(cover_ptr(m4) == ptr4_b and m4.px(160, cy) == red, 'uncached C stays on B preview while BUSY')
-    stock_finish(m4, tr4_c, bytes((25, 60, 220, 255)) * (m4.art * m4.art))
-    frames_c = L.way_of(m4, limit=100)
-    both_c = [(L.box(f, red), L.box(f, blue)) for f in frames_c]
-    both_c = [b for b in both_c if b[0] and b[1]]
-    m4.settle()
-    expect(len(both_c) >= 4 and cover_ptr(m4) != ptr4_b and m4.px(160, cy) == blue,
-           f'uncached C after B preview slides in over B instead of overwriting in-place ({len(both_c)}, ptr={cover_ptr(m4):#x})')
-    # Switching back to B while BUSY confirms cover_album moved off B to C
-    m4.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m4.play(q4, 1); m4.pt = (0, 200, 1)
-    m4.tick(60); m4.settle()
-    expect(m4.px(160, cy) == red,
-           f'cover_album updated to C so returning to B previews B again (px={m4.px(160, cy):#x})')
-
-    # 9. P3 regression: missing stock cover file after preview must drop back to 200 ms polling after LVP_NONE_MS.
-    m4.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_FOLDER'])
-    m4.u.mem_write(pod.DATA['COVER_PARSED'][0], m4.read_cstr(m4.word(tr4_b + O['REC_PATH'])).encode() + b'\0')
-    m4.present.discard(m4.COVER); m4.files.pop(m4.COVER, None)
-    for _ in range(40):
-        m4.tick(1, us=200_000)   # advance 8 s past LVP_NONE_MS (2 s)
-    before_opens = len([p for p in m4.fopens if p == m4.COVER])
-    for _ in range(40):
-        m4.tick(1, us=50_000)    # 2 s at 50 ms step: 200 ms polling does ~10 opens, 50 ms would do 40
-    after_opens = len([p for p in m4.fopens if p == m4.COVER]) - before_opens
-    expect(after_opens <= 12,
-           f'missing stock cover after preview drops back to 200 ms polling (opens in 2 s={after_opens})')
-    m4.destroy()
-    expect(list(m4.owned.values()) == [65536] and not m4.bitmaps, 'review regressions clean destroy')
-
-    # 10. P2 regression: open on A (only small cover, m.cover == NULL), switch to already-ready B before A's stock
-    #     arrives, then switch back to A while BUSY -> cover_album must reflect B so returning to A previews A.
-    m5 = L.LVN()
-    m5.album()
-    cache_art(m5, 'D03', (10, 200, 30))
-    cache_art(m5, 'E04', (210, 30, 30))
-    tr5_a = m5.album_tracks['D03'][1]
-    tr5_b = m5.album_tracks['E04'][0]
-    m5.tap_at(120, L.NP_ROW); m5.settle()
-    expect(cover_ptr(m5) == 0, 'opened on A with small cover only (m.cover == NULL)')
-    stock_finish(m5, tr5_b, bytes((25, 60, 220, 255)) * (m5.art * m5.art))
-    m5.play([tr5_a, tr5_b], 1); m5.pt = (0, 200, 1)
-    m5.tick(60); m5.settle()
-    expect(cover_ptr(m5) != 0 and m5.px(160, cy) == blue,
-           f'first high-res cover is ready B blue ({m5.px(160, cy):#x})')
-    m5.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m5.play([tr5_a, tr5_b], 0); m5.pt = (0, 200, 1)
-    m5.tick(60); m5.settle()
-    expect(m5.px(160, cy) == green,
-           f'returning to A after ready B previews A green instead of keeping B ({m5.px(160, cy):#x})')
-    m5.destroy()
-    expect(list(m5.owned.values()) == [65536] and not m5.bitmaps, 'first-cover album key clean destroy')
-
-    # 11. P2 regression: compilation / guest-artist track with ready stock -> main-artist track on same album while
-    #     BUSY must keep the sharp stock cover instead of downgrading to the 168 px cache.
-    m6 = L.playing(lines=())
-    cache_art(m6, 'E04', (210, 30, 30))
-    tr6_main = m6.album_tracks['E04'][0]
-    tr6_guest = m6.record(album='E04', artist='Guest Artist; Artist 95',
-                          path='/mnt/mmc/m/4/guest.flac', title='Guest Cut', rid=9901)
-    m6.present.add('/mnt/mmc/m/4/guest.flac')
-    pat_comp = I.pattern_rgba(m6.art, m6.art)
-    comp_px = lambda x, y: struct.unpack_from('<I', pat_comp, (y * m6.art + x) * 4)[0]
-    # Switch from D03 to guest track on E04 with stock cover ALREADY ready
-    stock_finish(m6, tr6_guest, pat_comp)
-    m6.play([tr6_guest, tr6_main], 0); m6.pt = (0, 200, 1)
-    m6.tick(60); m6.settle()
-    ptr6 = cover_ptr(m6)
-    expect(m6.px(160, cy) == comp_px(160 - O['NP_ART_X'], cy - O['NP_ART_Y']),
-           f'guest track settled on sharp stock cover ({m6.px(160, cy):#x})')
-    # Switch to main-artist track on the SAME album E04 while BUSY -> must NOT downgrade to 168 px red cache or turn
-    m6.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m6.play([tr6_guest, tr6_main], 1); m6.pt = (0, 200, 1)
-    m6.tick(60); m6.settle()
-    expect(cover_ptr(m6) == ptr6 and m6.px(160, cy) == comp_px(160 - O['NP_ART_X'], cy - O['NP_ART_Y']),
-           f'guest -> main track in same compilation keeps sharp cover without downgrade (px={m6.px(160, cy):#x})')
-    m6.destroy()
-    expect(list(m6.owned.values()) == [65536] and not m6.bitmaps, 'compilation guest->main clean destroy')
-
-    # 12. P2 regression: different albums sharing identical stock cover bytes take the same_file fast path;
-    #     cover_album must still update to B so skipping to B's next track while BUSY does not downgrade to 168 px.
-    m7 = L.playing(lines=())
-    cache_art(m7, 'E04', (210, 30, 30))
-    tr7_a = m7.album_tracks['D03'][0]
-    tr7_b1, tr7_b2 = m7.album_tracks['E04'][0], m7.album_tracks['E04'][1]
-    tr7_c = m7.album_tracks['G06'][0]
-    g06_art7 = m7.read_cstr(m7.word(tr7_c + O['REC_ARTIST']))
-    g06_cache7 = L.art_file(L.album_key(g06_art7, 'G06'))
-    m7.present.discard(g06_cache7); m7.files.pop(g06_cache7, None)
-    pat_shared = I.pattern_rgba(m7.art, m7.art)
-    sh_px = lambda x, y: struct.unpack_from('<I', pat_shared, (y * m7.art + x) * 4)[0]
-    m7.fs[m7.COVER] = b'shared-stock-cover-bytes'
-    m7.play([tr7_a, tr7_b1, tr7_b2, tr7_c], 0)
-    stock_finish(m7, tr7_a, pat_shared)
-    m7.tick(60); m7.settle()
-    ptr7 = cover_ptr(m7)
-    expect(m7.px(160, cy) == sh_px(160 - O['NP_ART_X'], cy - O['NP_ART_Y']),
-           f'Album A settled on shared stock cover ({m7.px(160, cy):#x})')
-    # Switch to Album B track 1 with identical cover bytes (already ready -> same_file fast path)
-    stock_finish(m7, tr7_b1, pat_shared)
-    m7.play([tr7_a, tr7_b1, tr7_b2, tr7_c], 1); m7.pt = (0, 200, 1)
-    m7.tick(40); m7.settle()
-    expect(cover_ptr(m7) == ptr7 and m7.px(160, cy) == sh_px(160 - O['NP_ART_X'], cy - O['NP_ART_Y']),
-           'Album B track 1 reuses identical cover via same_file')
-    # Skip to Album B track 2 while BUSY -> must stay on sharp shared cover (NOT downgrade to E04 red 168 px cache)
-    m7.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m7.play([tr7_a, tr7_b1, tr7_b2, tr7_c], 2); m7.pt = (0, 200, 1)
-    m7.tick(40); m7.settle()
-    expect(cover_ptr(m7) == ptr7 and m7.px(160, cy) == sh_px(160 - O['NP_ART_X'], cy - O['NP_ART_Y']),
-           f'Album B track 2 keeps sharp shared cover after same_file update (px={m7.px(160, cy):#x})')
-
-    # 13. P3 regression: uncached album BUSY -> ready does at most 1 SQL query and 1 cache file probe across
-    #     normal track change, first open (lvp_now), and unlock onto another album (EVT_WINDOW_TO_FG).
-    def path_probes(m, path):
-        return sum(p == path for p in getattr(m, 'xstats', ())) + sum(p == path for p in getattr(m, 'fopens', ()))
-
-    def album_sql(calls):
-        return sum(1 for c in calls if c[0] == 'toolsQueryDbTable' and "where album='" in c[2])
-
-    # 13a. Normal track change
-    sql_cnt = 0
-    probes_before = path_probes(m7, g06_cache7)
-    m7.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m7.play([tr7_a, tr7_b1, tr7_b2, tr7_c], 3); m7.pt = (0, 200, 1)
-    for _ in range(40):
-        m7.tick(1)
-        sql_cnt += album_sql(m7.calls)
-    m7.fs[m7.COVER] = b'uncached-g06-stock-cover-bytes'
-    stock_finish(m7, tr7_c, bytes((25, 60, 220, 255)) * (m7.art * m7.art))
-    for _ in range(60):
-        m7.tick(1)
-        sql_cnt += album_sql(m7.calls)
-    m7.settle()
-    cache_probes = path_probes(m7, g06_cache7) - probes_before
-    expect(m7.px(160, cy) == blue and sql_cnt == 1 and cache_probes == 1,
-           f'uncached album switch BUSY -> ready does 1 album SQL query and 1 cache probe (sql={sql_cnt}, probes={cache_probes})')
-
-    # 13b. Unlock onto uncached album while BUSY -> ready
-    tr7_h = m7.album_tracks['H07'][0]
-    h07_art7 = m7.read_cstr(m7.word(tr7_h + O['REC_ARTIST']))
-    h07_cache7 = L.art_file(L.album_key(h07_art7, 'H07'))
-    m7.present.discard(h07_cache7); m7.files.pop(h07_cache7, None)
-    win7 = m7.top_main
-    m7.top_main = m7.alloc(0x80); m7.tick(1)
-    sql_u = 0
-    probes_u0 = path_probes(m7, h07_cache7)
-    m7.play([tr7_h], 0); m7.pt = (0, 200, 1)
-    m7.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m7.top_main = win7
-    m7.calls = []
-    cb7 = m7.bound.get((win7, O['EVT_WINDOW_TO_FG']))
-    m7.call(cb7[0], a0=cb7[1], a1=0, count=BIG)
-    sql_u += album_sql(m7.calls)
-    for _ in range(20):
-        m7.tick(1)
-        sql_u += album_sql(m7.calls)
-    m7.fs[m7.COVER] = b'uncached-h07-stock-cover-bytes'
-    stock_finish(m7, tr7_h, bytes((10, 200, 30, 255)) * (m7.art * m7.art))
-    for _ in range(40):
-        m7.tick(1)
-        sql_u += album_sql(m7.calls)
-    m7.settle()
-    probes_u = path_probes(m7, h07_cache7) - probes_u0
-    expect(m7.px(160, cy) == green and sql_u == 1 and probes_u == 1,
-           f'unlock onto uncached album BUSY -> ready does 1 album SQL query and 1 cache probe (sql={sql_u}, probes={probes_u})')
-    m7.destroy()
-    expect(list(m7.owned.values()) == [65536] and not m7.bitmaps, 'same_file & unlock probe budget clean destroy')
-
-    # 13c. First open (lvp_now) on uncached album while BUSY -> ready
-    m8 = L.LVN()
-    m8.open(); m8.settle(); m8.tick(60)
-    tr8 = m8.album_tracks['G06'][0]
-    g06_art8 = m8.read_cstr(m8.word(tr8 + O['REC_ARTIST']))
-    g06_cache8 = L.art_file(L.album_key(g06_art8, 'G06'))
-    m8.present.discard(g06_cache8); m8.files.pop(g06_cache8, None)
-    m8.play([tr8], 0); m8.pt = (0, 200, 1)
-    m8.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    sql_o = 0
-    probes_o0 = path_probes(m8, g06_cache8)
-    m8.calls = []
-    m8.call(PSYMS['lvp_now'], a0=m8.window, a1=0xffffffff, count=BIG)
-    sql_o += album_sql(m8.calls)
-    for _ in range(30):
-        m8.tick(1)
-        sql_o += album_sql(m8.calls)
-    stock_finish(m8, tr8, bytes((25, 60, 220, 255)) * (m8.art * m8.art))
-    for _ in range(40):
-        m8.tick(1)
-        sql_o += album_sql(m8.calls)
-    m8.settle()
-    probes_o = path_probes(m8, g06_cache8) - probes_o0
-    expect(m8.px(160, cy) == blue and sql_o == 1 and probes_o == 1,
-           f'first open on uncached album BUSY -> ready does 1 album SQL query and 1 cache probe (sql={sql_o}, probes={probes_o})')
-    m8.destroy()
-    expect(list(m8.owned.values()) == [65536] and not m8.bitmaps, 'first-open probe budget clean destroy')
-
-    # 13d. P3 regression: opening a guest-artist track from its compilation album page (lvp_first borrows lvt_cover)
-    #      must reuse the resolved representative album key so lvp_preview skips with zero extra SQL or probes.
-    m9 = L.LVN()
-    d03_guest = m9.record(album='D03', artist='Guest Artist; Artist 96',
-                          path='/mnt/mmc/m/3/guest.flac', title='Guest Track', rid=9902)
-    m9.present.add('/mnt/mmc/m/3/guest.flac')
-    m9.album_tracks['D03'][1] = d03_guest
-    d03_rep_cache = L.art_file(L.album_key('Artist 96', 'D03'))
-    d03_guest_cache = L.art_file(L.album_key('Guest Artist; Artist 96', 'D03'))
-    m9.album()
-    sql_g = 0
-    g_probes0 = path_probes(m9, d03_guest_cache)
-    r_probes0 = path_probes(m9, d03_rep_cache)
-    m9.calls = []
-    sql_g += album_sql(m9.tap_at(120, L.NP_ROW))
-    m9.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
-    m9.play(m9.album_tracks['D03'], 1); m9.pt = (0, 200, 1)
-    for _ in range(40):
-        m9.tick(1)
-        sql_g += album_sql(m9.calls)
-    m9.settle()
-    g_probes = path_probes(m9, d03_guest_cache) - g_probes0
-    r_probes = path_probes(m9, d03_rep_cache) - r_probes0
-    expect(sql_g == 1 and g_probes == 1 and r_probes == 0,
-           f'guest track opened from album page does 1 SQL, 1 guest probe, 0 rep probes (sql={sql_g}, g={g_probes}, r={r_probes})')
-    m9.destroy()
-    expect(list(m9.owned.values()) == [65536] and not m9.bitmaps, 'guest album-page open clean destroy')
-
-
 def one_upgrade_tests(ctx):
-    """From the album's small picture (the preview of a track change, or the one the page opened with) straight to our 320 px cover: stock's
-    file is not shown between the two, and only when ours does not come (the worker busy, nothing extracted, too slow)."""
+    """Track switches keep the previous sharp cover while parseplaycover_thd is busy (never flashing a blurry 168 px
+    cache preview), then slide straight into hook 59's 320 px cover in one step without opening the shared worker."""
     expect = ctx.expect
     I = sibling('lvidle')
     red, blue, green = (210, 30, 30), (25, 60, 220), (10, 200, 30)
@@ -1068,16 +598,21 @@ def one_upgrade_tests(ctx):
     shown = lambda m: m.px(160, 140)
     SRC = pod.DATA['COVER_SRC'][0]
 
-    def stock_done(m, rec, rgb, src):
+    def cover_done(m, rec, dst_rgb, src, hi_rgb=None):
         m.COVER = '/tmp/coverpic.jpg' if src == O['COVER_SRC_EMBEDDED'] else '/tmp/externpic.jpg'
+        m.files[m.COVER] = 5000 + sum(dst_rgb); m.present.add(m.COVER)
+        m.images['file://' + m.COVER] = (264, 264, flat(dst_rgb, 264))
+        if hi_rgb is not None:
+            m.set_hi(rec, 320, 320, flat(hi_rgb, 320), raw=b'hi-' + bytes(hi_rgb))
+        else:
+            m.clear_hi()
         m.setword(SRC, src)
         m.u.mem_write(pod.DATA['COVER_PARSED'][0], m.read_cstr(m.word(rec + O['REC_PATH'])).encode() + b'\0')
-        m.files[m.COVER] = 5000 + sum(rgb); m.present.add(m.COVER)
-        m.images['file://' + m.COVER] = (264, 264, flat(rgb, 264))
 
-    def changed(bare=True, flac=False, busy=False):
-        """Another album's track, its preview up (red) while stock is at work; then stock's file, another picture (blue)."""
+    def switch_while_busy(bare=True, flac=False, hi_rgb=green):
+        """Settled on album A, then switched to album B (which has a 168 px red cache) while COVER_SRC_BUSY."""
         m = I.open_np_w(choice=0, bare=bare)
+        prev_px = shown(m)
         rec = m.album_tracks['E04'][0]
         p = L.art_file(L.album_key(m.read_cstr(m.word(rec + O['REC_ARTIST'])), 'E04'))
         m.present.add(p); m.files[p] = 4096; m.images['file://' + p] = (168, 168, flat(red, 168))
@@ -1086,10 +621,7 @@ def one_upgrade_tests(ctx):
         m.setword(SRC, O['COVER_SRC_BUSY'])
         m.play([rec], 0); m.pt = (0, 200, 1)
         m.tick(60); m.settle()
-        if m.w_held: m.w_held = False   # (the first track's job, dropped)
-        m.w_jobs.clear(); m.w_other = busy
-        stock_done(m, rec, blue, O['COVER_SRC_EMBEDDED'])
-        return m
+        return m, rec, prev_px
 
     def watch(m, ticks):
         seen = []
@@ -1098,106 +630,59 @@ def one_upgrade_tests(ctx):
             if shown(m) not in seen: seen.append(shown(m))
         return seen
 
-    for label, kw in (('Status Bar off', {}), ("Status Bar on, a FLAC file", {'bare': False, 'flac': True})):
-        m = changed(**kw)
-        expect(shown(m) == L.rgba(*red), f'{label}: the preview is up')
-        seen = watch(m, 40)
-        expect(seen == [L.rgba(*red)] and len(m.w_jobs) == 1, f"{label}: it stays while ours is made, stock's file is not shown ({[hex(c) for c in seen]}, {m.w_jobs})")
-        m.w_not_stock = True
-        m.finish_hi(320, 320, flat(green, 320))
-        seen = watch(m, 40)
-        expect(seen[-1] == L.rgba(*green) and set(seen) <= {L.rgba(*red), L.rgba(*green)} and not m.w_held,
-               f'{label}: then ours, in one step ({[hex(c) for c in seen]})')
-        expect(L.box(m.frame(), L.rgba(*green))[0] == (20 if kw == {} else O['NP_ART_X']), f'{label}: in its place, without a turn')
+    for label, kw in (('Status Bar off', {}), ('Status Bar on, a FLAC file', {'bare': False, 'flac': True})):
+        m, rec, prev_px = switch_while_busy(**kw)
+        expect(shown(m) == prev_px and shown(m) != L.rgba(*red),
+               f'{label}: while BUSY keeps previous cover instead of blurry 168 px cache ({shown(m):#x})')
+        cover_done(m, rec, blue, O['COVER_SRC_EMBEDDED'], hi_rgb=green)
         seen = watch(m, 60)
-        expect(seen == [L.rgba(*green)] and len(m.w_jobs) == 1, f'{label}: and it stays ({[hex(c) for c in seen]}, {len(m.w_jobs)})')
+        expect(seen[-1] == L.rgba(*green) and L.rgba(*red) not in seen and L.rgba(*blue) not in seen and m.w_opens == 0,
+               f'{label}: slides straight to 320 px cover in one step ({[hex(c) for c in seen]}, opens={m.w_opens})')
+        expect(L.box(m.frame(), L.rgba(*green))[0] == (20 if kw == {} else O['NP_ART_X']),
+               f'{label}: settled in place')
         m.destroy()
         expect(list(m.owned.values()) == [65536] and not m.bitmaps, f'{label}: clean destroy')
 
-    m = changed(bare=False)
-    seen = watch(m, 40)
-    expect(seen[-1] == L.rgba(*blue) and not m.w_jobs, f"Status Bar on, an MP3 file: no cover of ours is due, so stock's is shown ({[hex(c) for c in seen]})")
+    # Small original (no 320 px file written): slides straight to dst
+    m, rec, _ = switch_while_busy(hi_rgb=None)
+    cover_done(m, rec, blue, O['COVER_SRC_EMBEDDED'], hi_rgb=None)
+    seen = watch(m, 60)
+    expect(seen[-1] == L.rgba(*blue) and L.rgba(*red) not in seen and m.w_opens == 0,
+           f'no 320 px file: slides straight to dst ({[hex(c) for c in seen]})')
     m.destroy()
 
-    m = changed(busy=True)
-    seen = watch(m, 20)
-    expect(seen[-1] == L.rgba(*blue) and not m.w_jobs, f"the worker busy: stock's file at once ({[hex(c) for c in seen]})")
+    # Unreadable 320 px file: falls back cleanly to dst, no placeholder tile
+    m, rec, _ = switch_while_busy(hi_rgb=None)
+    cover_done(m, rec, blue, O['COVER_SRC_EMBEDDED'], hi_rgb=None)
+    m.set_hi(rec, 0, 0, None, raw=b'corrupt-hi')
+    seen = watch(m, 60)
+    expect(seen[-1] == L.rgba(*blue) and L.rgba(*red) not in seen and m.w_opens == 0,
+           f'corrupt 320 px file: falls back to dst ({[hex(c) for c in seen]})')
     m.destroy()
 
-    m = changed()
-    watch(m, 20); m.w_done = 1
-    seen = watch(m, 30)
-    expect(seen[-1] == L.rgba(*blue), f"nothing extracted: stock's file ({[hex(c) for c in seen]})")
+    # Auto-advance (no button tap): polls at 50 ms while waiting for cover (not 200 ms), then drops back to 200 ms.
+    m = I.open_np_w(choice=0, bare=True)
+    m.tick(40, us=50_000)   # well past LVP_SOON_FOR (700 ms) so lvp.soon is expired
+    rec = m.album_tracks['E04'][0]
+    m.setword(SRC, O['COVER_SRC_BUSY'])
+    m.play([rec], 0); m.pt = (0, 200, 1)
+    m.tick(1, us=200_000)   # lvp_look notices the track change and enters 50 ms cover wait
+    cover_done(m, rec, blue, O['COVER_SRC_EMBEDDED'], hi_rgb=green)
+    m.tick(2, us=50_000)    # 100 ms (< LVP_LOOK_MS 200 ms) is enough to start the cover turn
+    expect(m.call(PSYMS['lvn_holding'], count=2000) == 1 or shown(m) == L.rgba(*green),
+           'auto-advance polls at 50 ms while waiting for cover and picks up hook 59 within 100 ms')
     m.destroy()
+    expect(list(m.owned.values()) == [65536] and not m.bitmaps, 'auto-advance fast poll clean destroy')
 
-    m = changed()
-    watch(m, 20); m.present.add(I.HI_TMP); m.files[I.HI_TMP] = 99; m.w_done = 1   # (a file no decoder reads)
-    seen = watch(m, 30)
-    expect(seen[-1] == L.rgba(*blue) and I.HI_TMP not in m.present, f"an extracted file that cannot be read: stock's file, no tile ({[hex(c) for c in seen]})")
-    m.destroy()
-
-    m = changed()
-    I.advance(m, 2000); early = shown(m)
-    I.advance(m, 2000); m.tick(20)
-    expect(early == L.rgba(*red) and shown(m) == L.rgba(*blue) and m.w_held, f"too slow: stock's file after 3 s, and the job goes on ({early:#x}, {shown(m):#x})")
-    m.finish_hi(320, 320, flat(green, 320)); m.tick(20); m.settle()
-    expect(shown(m) == L.rgba(*green), f'and ours replaces it once it is there ({shown(m):#x})')
-    m.destroy()
-
-    # Stock's file is shown after all, then ours: what the picture shows stays in its place. Both are reduced from the same 600 px one,
-    # stock's with the corners on the corners.
-    import io
-    from PIL import Image
-    saw = Image.new('L', (600, 1)); saw.putdata([int(255 * abs((i + 0.5) / 600 * 14 % 2 - 1) + 0.5) for i in range(600)])
-    saw = saw.resize((600, 600)).convert('RGB')
-    buf = io.BytesIO()
-    saw.transform((264, 264), Image.Transform.AFFINE, (599 / 263, 0, 0.5 - 599 / 263 / 2, 0, 1, 0), Image.Resampling.BILINEAR).save(buf, 'JPEG', quality=98, subsampling=0)
-    m = changed(busy=True)
-    m.contents = {m.COVER: buf.getvalue()}; m.fs[m.COVER] = buf.getvalue(); m.files[m.COVER] = len(buf.getvalue())
-    m.tick(40); m.settle()
-    before = [m.px(x, 140) & 255 for x in range(20, 300)]
-    m.w_other = False; m.tick(20)
-    m.finish_hi(320, 320, saw.resize((320, 320), Image.Resampling.BOX).convert('RGBA').tobytes()); m.tick(20); m.settle()
-    after = [m.px(x, 140) & 255 for x in range(20, 300)]
-    def moved(xs):
-        d = [((before[x] - after[x]), (after[x + 1] - after[x - 1]) / 2) for x in xs]
-        d = [e / k for e, k in d if abs(k) > 9]
-        return sum(d) / len(d)
-    left, right = moved(range(4, 60)), moved(range(220, 276))
-    expect(before != after and abs(left) < 0.12 and abs(right) < 0.12, f"from stock's file to ours the picture does not move ({left:+.2f} px at the left, {right:+.2f} at the right)")
-    m.destroy()
-
-    # The screen off over a small cover of an MP3 file (Status Bar on), and on again at the album's next track, whose cover is large:
-    # nothing of ours is due for that one.
-    def jpeg(side):
-        b = io.BytesIO(); Image.new('RGB', (side, side), blue).save(b, 'JPEG')
-        return b.getvalue()
-    m = changed(bare=False)
-    m.contents = {m.COVER: jpeg(90)}; m.fs[m.COVER] = jpeg(90)
-    m.tick(40); m.w_done = 1; m.tick(20); m.settle()
-    jobs, win, rec = len(m.w_jobs), m.top_main, m.album_tracks['E04'][1]
-    m.setword(rec + O['REC_PATH'], m.cstr('/mnt/mmc/m/e2.mp3')); m.present.add('/mnt/mmc/m/e2.mp3')
-    m.top_main = m.alloc(0x80); m.tick(1)
-    m.play([rec], 0); m.pt = (0, 200, 1); m.setword(SRC, O['COVER_SRC_BUSY'])
-    m.top_main = win; cb = m.bound[(win, O['EVT_WINDOW_TO_FG'])]
-    m.call(cb[0], a0=cb[1], a1=0, count=BIG)
-    stock_done(m, rec, green, O['COVER_SRC_EMBEDDED'])
-    m.contents = {m.COVER: jpeg(264)}; m.fs[m.COVER] = jpeg(264)
-    m.tick(40); m.settle()
-    expect(jobs == 1 and len(m.w_jobs) == 1, f'back on the next track: the last one\'s small cover starts no extraction ({m.w_jobs})')
-    m.destroy()
-
-    # A tap on an album's track: the page opens with the album page's cover, and that one stays until ours is there.
-    m = I.LVIW(bare=True); I.set_idle(m, 0); m.album()
+    # A tap on an album's track: the page opens with the album page's cover, then switches straight to 320 px in one step.
+    m = I.LVIW(bare=True); I.set_idle(m, 0); m.album(); m.w_opens = 0
     m.tap_at(120, L.NP_ROW); m.settle()
     m.play(m.songs, 1); m.status, m.pt = 2, (0, 200, 1)
     first = shown(m)
-    stock_done(m, m.songs[1], blue, O['COVER_SRC_FOLDER'])
+    cover_done(m, m.songs[1], blue, O['COVER_SRC_FOLDER'], hi_rgb=green)
     seen = watch(m, 40)
-    expect(seen == [first] and first != L.rgba(*blue) and len(m.w_jobs) == 1, f"opened by a tap: the album page's cover stays while ours is made ({[hex(c) for c in seen]}, {m.w_jobs})")
-    m.finish_hi(320, 320, flat(green, 320))
-    seen = watch(m, 40)
-    expect(seen[-1] == L.rgba(*green) and L.rgba(*blue) not in seen, f'opened by a tap: then ours, in one step ({[hex(c) for c in seen]})')
+    expect(seen[-1] == L.rgba(*green) and L.rgba(*blue) not in seen and first != L.rgba(*blue) and m.w_opens == 0,
+           f'opened by a tap: straight from album cover to 320 px in one step ({[hex(c) for c in seen]})')
     m.destroy()
     expect(list(m.owned.values()) == [65536] and not m.bitmaps, 'opened by a tap: clean destroy')
 
@@ -1253,5 +738,4 @@ def pull_start_tests(ctx):
 
 
 SECTIONS = [sleep_wake_lyrics_tests, sleep_wake_queue_tests, inplace_cover_tests, idle_lyrics_fallback_tests,
-            unlock_snap_tests, track_switch_shrink_tests, instant_cover_tests, one_upgrade_tests,
-            pull_start_tests]
+            unlock_snap_tests, track_switch_shrink_tests, one_upgrade_tests, pull_start_tests]

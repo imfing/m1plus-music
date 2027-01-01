@@ -91,10 +91,10 @@ Album art edge to edge under the menu's shadow. All pane work is on the page's t
 - Up to 8 random albums with a cached cover rotate, panning and cross-fading; the playing album's cover
   replaces them and stays still. No cached covers: the placeholder.
 - **Sharp sources:** the playing album uses stock's `/tmp/coverpic.jpg` or `externpic.jpg` as soon as
-  `COVER_PARSED` matches (or after the busy/timeout guard), except for a FLAC file's embedded picture, where stock's may
-  be the wrong one: that album, like the next rotation album, is extracted into one RAM
-  file `/tmp/m1plus-pane.jpg` by the shared builder's worker, never onto the card. Smaller cache files are
-  enlarged with `cc_smooth` ([covercache](covercache.md)).
+  `COVER_PARSED` matches (or after the busy/timeout guard). When hook 59 already extracted the playing track
+  (`cc_play_ours`, [covercache](covercache.md#playing-cover)), FLAC front covers are already right; only a
+  fallback FLAC embedded cover or the next rotation album is extracted into `/tmp/m1plus-pane.jpg` by the shared
+  builder's worker, never onto the card. Smaller cache files are enlarged with `cc_smooth` ([covercache](covercache.md)).
 - On the main menu's Podcasts row the pane shows `ipod_podcasts` (`No Podcasts` when no show has an episode
   file), after the selection rests there, so a fast turn past does not flash it.
 

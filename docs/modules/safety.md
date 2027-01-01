@@ -46,6 +46,10 @@ Adding a hook:
   - Pull-down hook: runs stock's init first (fallback when LVGL Control Center is unavailable or kill
     switch is on), after writing the "inside settings" flags (`syssetinto_flag`, `playsetinto_flag`)
     from the window stack.
+  - Playing cover hooks (`cc_play_embedded`, `cc_play_folder`, boot-reachable): pass straight to stock
+    before `home_ready()` or on kill switch; never lock `parse_cover_mutex` (stock already holds it),
+    use a private temp file and fall back to stock on unsupported or corrupt input
+    ([covercache](covercache.md)).
 
 ## Bluetooth and hciplayer
 

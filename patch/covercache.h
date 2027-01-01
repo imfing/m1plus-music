@@ -21,11 +21,8 @@ void cc_box(const unsigned char *data, unsigned w, unsigned h, unsigned stride, 
 /* Exact area average when shrinking or 1:1 (cc_box), separable Catmull-Rom bicubic when enlarging (size > min(w, h)). */
 void cc_smooth(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
                unsigned size, unsigned *out);
-/* cc_smooth of a picture stock has resized, given whole: what it shows lands where it does in one of ours (covercache.c cr_at). */
-void cc_smooth_stock(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
-                     unsigned size, unsigned *out);
 void cc_smooth_rect(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
-                    unsigned tw, unsigned th, unsigned *out, int stock);
+                    unsigned tw, unsigned th, unsigned *out);
 
 /* An exact area average, one source row at a time (cc_box and the cover extraction, patch/pccover.c, share it). A target pixel is the mean of the source
  * area it covers, a source pixel counting for the fraction of it inside: integer weights (the source and target sizes scaled by each other, so a target
@@ -103,17 +100,16 @@ void cc_cmap_free(cc_cmap_t *map);
 int fo_album_of(const char *path, int dir, char *out, unsigned n);
 /* box 0 nearest sampling, 1 the area average of the centred square, 2 the same square cut as an artist picture is (pv_square: landscape centred, portrait a third of the extra height from the top),
  * 3 the area average of the alpha alone, as a grey (a white glyph's coverage whatever colour Light Mode or the accent gave it),
- * 4 smooth resize of the centred square (area average down / 1:1, Catmull-Rom bicubic up), 5 the same of a picture stock has resized (cc_smooth_stock). */
+ * 4 smooth resize of the centred square (area average down / 1:1, Catmull-Rom bicubic up). */
 int cc_decode(void *w, const char *url, int unload, unsigned size, int box, unsigned *out);
 /* Now Playing: also report non-square art or art larger than size. With fit > 0, return the whole picture inside fit x fit
- * (caller frees pixels). A NULL square skips the centre crop on entry to Idle Display. stock: a file of stock's own resize (box 5). */
+ * (caller frees pixels). A NULL square skips the centre crop on entry to Idle Display. */
 typedef struct {
     unsigned *pixels, w, h;
 } cc_picture_t;
 void cc_fit_rgba(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
-                 unsigned size, cc_picture_t *pic, int stock);
-int cc_decode_cover(void *w, const char *url, int stock, unsigned size, unsigned *square, unsigned fit,
-                    cc_picture_t *pic);
+                 unsigned size, cc_picture_t *pic);
+int cc_decode_cover(void *w, const char *url, unsigned size, unsigned *square, unsigned fit, cc_picture_t *pic);
 void *cc_copy_list(void *list); /* a stock list copied into a deque of our own */
 void cc_drop_unknown_album(
     void *
@@ -241,9 +237,13 @@ int cc_build_add_file(
     const char *track, const char *dst,
     unsigned
         px); /* a transient job instead: the album's art fitted inside px x px (never upscaled; kept only when its longer side is px) into the file dst through dst.tmp, no cache file, no marker (the Pod's cover pane, docs/modules/ipod.md) */
-int cc_build_add_aspect(
-    const char *track, const char *dst, unsigned px,
-    int source); /* cc_build_add_file for Now Playing's 320 px art, from stock's cover source (2 embedded, 3 folder; any other: 0, nothing added; a tiny embedded picture under ART_SIZE or a FLAC icon falls back to a larger folder image): a picture whose longer side is exactly px keeps its aspect ratio and stock's resize is never the fallback */
+/* Hook 59 (cc_play_embedded / cc_play_folder): when parseplaycover_thd extracts a local track's cover, it writes
+ * stock's 264 px file and (when the original is larger) a 320 px JPEG at CC_PLAY_HI_TMP from one decode. */
+#define CC_PLAY_HI_TMP "/tmp/m1plus-npcover.jpg"
+#define CC_PLAY_HI_PX 320
+const char *
+cc_play_hi_file(const char *track); /* CC_PLAY_HI_TMP when written for track and COVER_PARSED matches, else NULL */
+int cc_play_ours(const char *track); /* 1 when hook 59 wrote the current playing cover for track (not stock fallback) */
 int cc_build_start(
     void); /* 1: the worker runs. 0: nothing to build, card full (MIN_FREE_MB), or no thread: the set is freed */
 int cc_build_done(void); /* albums finished so far (advances as files appear) */
@@ -258,11 +258,9 @@ int cc_build_orphan(
 void cc_clear_bad(void); /* removes every .bad under ART_DIR (the Rebuild Covers request) */
 int cc_build_truncated(
     void); /* the set's last cc_build_near_step could not queue an album (set full, or out of memory): some albums were not queued; kept like stalled, until the next cc_build_open */
-int cc_build_other(
-    void); /* the set's transient picture is not the one stock shows for the track (another picture of the FLAC file, or the folder's): two tracks with the same stock file may differ in it. Kept like stalled */
 int cc_flac_path(
     const char *
-        path); /* a .flac name. Stock shows such a file's first picture, which may not be the one the covers are made from (cc_build_other) */
+        path); /* a .flac name. Stock shows such a file's first picture, whereas our cover extraction picks the front cover */
 int cc_build_missed(
     void); /* an album of the set was left without a file although it may have art (the card refused a move, or the picture could not be copied): the cache is not complete. Kept like stalled */
 int cc_build_stalled(

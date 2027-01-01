@@ -123,6 +123,7 @@ COVER_CODE = bytes.fromhex('7cf5e5261800bc8ffe000724fe0006242520a002a0b8998f09f8
                            '02000224c8f3998f9cb8848f09f820030000c2aed9ff00101800bc8fa4b8998ffe000724fe000624'
                            '50f5052609f820032520a002')
 COVER_IMM = (0x4dfa48, 0x4dfa4c, 0x4dfa88, 0x4dfa8c)          # addiu a3 / a2, zero, size (x2)
+COVER_HOOKS = (0x4dfa58 - COVER_CODE_VA, 0x4dfa94 - COVER_CODE_VA)   # pod.py hook 59: jal cc_play_embedded / cc_play_folder
 COVER_GOT = {0xa03df0: 0x5eed2c, 0xa03df4: 0x5ef2d0}         # toolsGetAlbumCover, toolsGetExternCover
 
 def va_to_off(b, va):
@@ -137,7 +138,11 @@ def patch_cover_src(out, size):
     assert 66 <= size < 0x8000, size
     path = os.path.join(out, DEMO); b = bytearray(open(path, 'rb').read())
     off = va_to_off(b, COVER_CODE_VA)
-    if b[off:off + len(COVER_CODE)] != COVER_CODE: raise SystemExit(f'{DEMO}: parseplaycover_thd cover call site is not the stock code')
+    for i in range(0, len(COVER_CODE), 4):
+        got = struct.unpack_from('<I', b, off + i)[0]
+        want = struct.unpack_from('<I', COVER_CODE, i)[0]
+        if got != want and not (i in COVER_HOOKS and got >> 26 == 3):
+            raise SystemExit(f'{DEMO}: parseplaycover_thd cover call site is not the stock code')
     for va, want in COVER_GOT.items():
         got = struct.unpack_from('<I', b, va_to_off(b, va))[0]
         if got != want: raise SystemExit(f'{DEMO}: GOT {va:#x} = {got:#x}, expected {want:#x}')

@@ -262,6 +262,12 @@ int btavrcp_play_status(void); /* payload hook 56: sendBtHeadsetPlayStatus's pro
 /* patch/lvconfirm.c */
 int lvconfirm_init(void *dlg, void *info); /* payload hook 57: dialog_confirminfo_dialog_init's prologue */
 
+/* patch/covercache.c */
+int cc_play_embedded(const char *track, const char *dst, int w,
+                     int h); /* payload hook 59: parseplaycover_thd's toolsGetAlbumCover call */
+int cc_play_folder(const char *track, const char *dst, int w,
+                   int h); /* payload hook 59: parseplaycover_thd's toolsGetExternCover call */
+
 /* patch/lineout.c */
 int lo_link_show(
     void *w, int on,

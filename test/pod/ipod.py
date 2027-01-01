@@ -2152,6 +2152,23 @@ def pane_sharp_tests(ctx):
                f'the playing FLAC album: its own picture from the worker, once, never demo\'s ({started}, {seen})')
         expect((0x0a0ac8 in [center(m, x) for x in s]) == made and m.call(PSYMS['cc_build_busy']) == 0 and not [p for p in m.present if p.startswith(TMP)], f'{"and it fades in" if made else "a small one: the 168 px file stays"}')
 
+    # when hook 59 already extracted the playing FLAC cover (play_cov), Pod uses /tmp/coverpic.jpg directly with no worker
+    m = with_covers(worker=True); m.clock = 100000
+    m.images['file:///tmp/coverpic.jpg'] = solid((10, 10, 220)); m.present.add('/tmp/coverpic.jpg'); m.files['/tmp/coverpic.jpg'] = 5000
+    m.setword(COVER_SRC, 2)
+    m.first()
+    for _ in range(4): tick(m)
+    flac = '/mnt/mmc/m/Album 3.flac'; m.present.add(flac); m.u.mem_write(COVER_PARSED, flac.encode() + b'\0')
+    b = PSYMS['play_cov']
+    m.setword(b, 2); m.setword(b + 4, 1); m.setword(b + 8, 1); m.u.mem_write(b + 12, flac.encode() + b'\0')
+    m.play([m.song('T', artist='Artist 3', album='Album 3', path=flac)], 0)
+    seen, started = [], 0
+    for _ in range(20):
+        c = tick(m); seen += [x[1] for x in c if x[0] == 'widget_load_image']
+        if ('pthread_create',) in c: started += 1
+    expect(started == 0 and 'file:///tmp/coverpic.jpg' in seen,
+           f'hook 59 FLAC cover (cc_play_ours): Pod uses /tmp/coverpic.jpg directly without worker ({started}, {seen})')
+
 
 def row_px(m, blits, row=0, x=10, y=10):
     """The pixel at x, y of the cover drawn in cover row `row` (the row's own bitmap or the shared placeholder), or None when none is drawn."""

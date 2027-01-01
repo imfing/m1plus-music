@@ -1227,10 +1227,12 @@ static int ip_pane_sharp_ready(void) {
     return ip.pane.busy_seen || time_now_ms() - ip.pane.trk_ms >= IP_PANE_SHARP_MS;
 }
 
-/* demo's file is the first picture of the playing FLAC file (ip_pane_sharp_ready said the source is settled). */
+/* demo's file is the first picture of the playing FLAC file (ip_pane_sharp_ready said the source is settled), unless
+ * hook 59 (cc_play_embedded) already wrote our chosen front cover there. */
 static int ip_pane_flac(void) {
     void *t = cc_playing();
-    return t && *(volatile int *)COVER_SRC == COVER_SRC_EMBEDDED && cc_flac_path(cc_str(t, REC_PATH));
+    const char *p = t ? cc_str(t, REC_PATH) : "";
+    return t && *(volatile int *)COVER_SRC == COVER_SRC_EMBEDDED && !cc_play_ours(p) && cc_flac_path(p);
 }
 
 /* Stop the transient extraction (cc_build_stop: never waits) and drop its file. Safe at any time. */

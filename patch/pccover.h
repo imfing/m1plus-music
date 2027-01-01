@@ -19,8 +19,10 @@
  * CV_QUALITY, by the exact area average. Returns 1; -1 when stock keeps the picture as it is (smaller than size) or it is an interlaced PNG; PV_REFUSED for a progressive JPEG over PV_COVER_PROGRESSIVE_PX or 8192 on a side; 0 on any other failure (not a picture this
  * takes, too large, an error): nothing is left at dst, and the caller falls back to stock's own extraction. Worker thread only. */
 int pv_cover(const char *src, const char *dst, unsigned size);
-/* pv_cover for a picture shown on its own (Now Playing's 320 px cover): the same, except that a picture whose longer side is exactly size keeps its aspect ratio (320 x 240 stays 320 x 240) instead of being stretched to size x size as stock does. */
+/* pv_cover for a picture shown on its own (playing cover's 264 / 320 px files): the same, except that a picture whose longer side is exactly size keeps its aspect ratio (320 x 240 stays 320 x 240) instead of being stretched to size x size as stock does. */
 int pv_cover_aspect(const char *src, const char *dst, unsigned size);
+/* pv_cover_aspect with an explicit JPEG quality (used when a 264 px playing cover at CV_QUALITY exceeds SyncLink's byte cap). */
+int pv_cover_q(const char *src, const char *dst, unsigned size, int quality);
 /* Same as pv_cover / pv_cover_aspect using an already-opened FILE* whose header was inspected with pc_pic_info_fp. */
 int pv_cover_fp(void *fin, int kind, unsigned w, unsigned h, unsigned sof, const char *dst, unsigned size, int aspect);
 

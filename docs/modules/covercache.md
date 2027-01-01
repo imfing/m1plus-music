@@ -3,7 +3,7 @@
 **Sources:** `patch/covercache.c`, `patch/covercache.h`, `patch/pccover.c` (shrink), `patch/pcpng.c` (PNG);
 `COVER_PINS` in `tools/pod_pins.py`.
 
-The shared album-cover thumbnail cache and the one worker that builds it. No hook.
+The shared album-cover thumbnail cache, the one worker that builds it, and hook 59 for the playing cover.
 
 ## Files
 
@@ -15,13 +15,25 @@ The shared album-cover thumbnail cache and the one worker that builds it. No hoo
 - Every file is written to `.tmp` and renamed. Nothing is written outside the card. Clear Cover Cache
   ([homecover](homecover.md)) or deleting the folder from a computer clears it.
 - Stock's `/mnt/mmc/.downpic` is keyed by an MD5 we cannot reproduce and holds 90 px images, so it is never read.
-- One size only. The [Pod](ipod.md)'s larger pane uses `demo`'s full-size file for the playing track and a
-  transient extraction to `/tmp` (`cc_build_add_file`: no cache file, no marker). [Now Playing](lvgl-player.md)'s
-  is `cc_build_add_aspect`: stock's cover source (falling back to a folder image `>= 168 px` when embedded art is a
-  tiny icon under `168 px`), and no stock fallback, which stretches a picture whose longer side is exactly the size
-  asked for.
+- One size only. The [Pod](ipod.md)'s larger pane uses `demo`'s playing-cover file for the playing track and a
+  transient extraction to `/tmp` (`cc_build_add_file`: no cache file, no marker).
 - A song whose own key has no file takes the library album's of that name (`cc_page_cover`; misses are
   remembered for the last `CC_RECENT_ALBUMS` names, and the files are checked again each time).
+
+## Playing cover
+
+Hook 59 (`cc_play_embedded`, `cc_play_folder`; `PLAYCOVER_PINS`) replaces the two local cover calls inside stock's
+`parseplaycover_thd`, keeping stock's queue, `.downpic` lookup, streaming branches and `parse_cover_mutex` intact.
+
+- One decode of the chosen source (FLAC front cover via `flac_scan_ex`, tiny embedded art `< 168 px` or FLAC icon
+  falling back to a folder image `>= 168 px`, or folder scan via `art_folder_find`) writes up to `CC_PLAY_HI_PX`
+  (320 px) into `CC_PLAY_HI_TMP` (`/tmp/m1plus-npcover.jpg`) and shrinks it to stock's destination (`dst`, capped
+  below 92,161 bytes for SyncLink). Pictures no larger than `dst` write native size to `dst` only.
+- Uses a private temp file (`/tmp/.m1plus_play_art`), never locks `parse_cover_mutex` (stock already holds it), and
+  never touches the builder's state. A seqlock-protected slot publishes the path to [Now Playing](lvgl-player.md)
+  (`cc_play_hi_file`) and [Pod](ipod.md) (`cc_play_ours`).
+- Falls back to stock before `home_ready()`, on `/mnt/mmc/m1plus-off`, or on unsupported, oversize progressive JPEG, or
+  corrupt input.
 
 ## The builder
 

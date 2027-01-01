@@ -272,6 +272,7 @@ def rows_tests(expect):
     allowed.add(pod.fileoff(built, pod.VOLKEY_SITE)); allowed.update(pod.fileoff(built, a) for a in pod.VOLKEY_NOPS)   # on_wm_keyup_fun's navigator_to_with_context call and the three loads of a0 before it (patch/volume.c vol_key_open)
     allowed.add(pod.fileoff(built, pod.VOLUME_SITE))                                                   # on_wm_tsup_fun's navigator_to_with_context call (patch/volume.c vol_tap_open)
     allowed.update(pod.fileoff(built, a) for a in (pod.SORTTAGS_SITE, pod.SORTTAGS_CLOSE_SITE))        # the scan's toolsGetMusicInfo call and the taglib_file_free in it (patch/sorttags.c)
+    allowed.update(pod.fileoff(built, a) for a in (pod.PLAY_EMB_SITE, pod.PLAY_EXT_SITE))              # parseplaycover_thd's embedded and folder cover calls (patch/covercache.c, hook 59)
     allowed.add(pod.fileoff(built, pod.LIBUPDATE_BATCH_SITE))                                              # toolsInsertDbTable's batch COMMIT call (patch/libupdate.c lu_batch_exec)
     allowed.update(pod.fileoff(built, a) for a in pod.LIBUPDATE_COMMIT_SITES)                              # both scan functions' toolsDatabaseCommit call (patch/libupdate.c lu_commit)
     allowed.add(pod.fileoff(built, pod.LIBUPDATE_PATH_SITE))                                           # the scan dialog refresh's folder line call (patch/libupdate.c lu_scan_path)

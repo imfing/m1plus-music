@@ -647,6 +647,36 @@ COVER_PINS = (   # (address, stock word, what it proves): stock's cover extracti
     (0x75d2f0, 0x646c6f66, '"folder.png"'), (0x75d2f4, 0x702e7265, '"folder.png"'), (0x75d2f8, 0x0000676e, '"folder.png"'),
     (0x75d8f0, 0x65766f63, '"cover.png"'), (0x75d8f4, 0x6e702e72, '"cover.png"'), (0x75d8f8, 0x00000067, '"cover.png"'),
 )
+# Playing-cover extraction (patch/covercache.c cc_play_embedded / cc_play_folder, docs/modules/payload.md hook 59):
+# parseplaycover_thd's local toolsGetAlbumCover / toolsGetExternCover calls. Stock already holds parse_cover_mutex
+# (0x4dfa38) across both calls and unlocks it at 0x4dfa74 after storing COVER_SRC; mod_lockscreen.py patches the four
+# size immediates (0x4dfa48/4c/88/8c) from 254 to 264, so those words are pinned there.
+PLAY_EMB_SITE = 0x4dfa58        # parseplaycover_thd: jalr toolsGetAlbumCover -> jal cc_play_embedded
+PLAY_EXT_SITE = 0x4dfa94        # parseplaycover_thd: jalr toolsGetExternCover -> jal cc_play_folder
+PLAYCOVER_PINS = (   # (address, stock word, what it proves)
+    (0x4dfa30, 0x8f99f940, 'parseplaycover_thd: lw t9, GOT pthread_mutex_lock'),
+    (0x4dfa34, 0x8f84b89c, 'parseplaycover_thd: lw a0, GOT parse_cover_mutex (0xa08ca8)'),
+    (0x4dfa38, 0x0320f809, 'parseplaycover_thd: jalr pthread_mutex_lock (lock is held across both sites)'),
+    (0x4dfa40, 0x26e5f57c, 'parseplaycover_thd: a1 = "/tmp/coverpic.jpg"'),
+    (0x4dfa50, 0x02a02025, 'parseplaycover_thd: a0 = s5 (track path)'),
+    (0x4dfa54, 0x8f99b8a0, 'parseplaycover_thd: lw t9, GOT toolsGetAlbumCover'),
+    (PLAY_EMB_SITE, 0x0320f809, 'parseplaycover_thd: jalr toolsGetAlbumCover (the embedded hook site)'),
+    (PLAY_EMB_SITE + 4, 0x24170001, 'its delay slot: s7 = 1 (unchanged)'),
+    (0x4dfa60, 0x14570008, 'parseplaycover_thd: bne v0, s7, folder fallback (0x4dfa84)'),
+    (0x4dfa64, 0x8fbc0018, 'parseplaycover_thd: lw gp, 0x18(sp)'),
+    (0x4dfa68, 0x24020002, 'parseplaycover_thd: v0 = 2 (COVER_SRC_EMBEDDED)'),
+    (0x4dfa74, 0x0320f809, 'parseplaycover_thd: jalr pthread_mutex_unlock'),
+    (0x4dfa78, 0xaec20000, 'its delay slot: *COVER_SRC = v0'),
+    (0x4dfa84, 0x8f99b8a4, 'parseplaycover_thd: lw t9, GOT toolsGetExternCover'),
+    (0x4dfa90, 0x2605f550, 'parseplaycover_thd: a1 = "/tmp/externpic.jpg"'),
+    (PLAY_EXT_SITE, 0x0320f809, 'parseplaycover_thd: jalr toolsGetExternCover (the folder hook site)'),
+    (PLAY_EXT_SITE + 4, 0x02a02025, 'its delay slot: a0 = s5 (track path, unchanged)'),
+    (0x4dfa9c, 0x14570003, 'parseplaycover_thd: bne v0, s7, no cover (0x4dfaac)'),
+    (0x4dfaa0, 0x8fbc0018, 'parseplaycover_thd: lw gp, 0x18(sp)'),
+    (0x4dfaa8, 0x24020003, 'parseplaycover_thd: v0 = 3 (COVER_SRC_FOLDER)'),
+    (0x5eed2c, 0x3c1c0042, 'toolsGetAlbumCover prologue'), (0x5eed30, 0x279c9824, 'toolsGetAlbumCover prologue'), (0x5eed34, 0x0399e021, 'toolsGetAlbumCover prologue'),
+    (0x5ef2d0, 0x3c1c0042, 'toolsGetExternCover prologue'), (0x5ef2d4, 0x279c9280, 'toolsGetExternCover prologue'), (0x5ef2d8, 0x0399e021, 'toolsGetExternCover prologue'),
+)
 TAPE_PINS = (   # (address, stock word, what it proves): the Tape page invalidates a rectangle of its view (patch/tape.c tp_flush)
     (0x66d3f0, 0x1000feea, 'widget_invalidate_force: b widget_invalidate (0x66cf9c) with the rectangle it was given (a1 untouched)'),
     (0x66cfe4, 0x14a00011, 'widget_invalidate: bnez a1: a rectangle that is given is used as it is, in the widget\'s own coordinates (NULL: 0, 0, w, h)'),

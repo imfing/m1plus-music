@@ -128,6 +128,7 @@ def main():
     allow(va_to_off(s, LIBUPDATE_SITE[0]), LIBUPDATE_SITE[1], 'scan dialog finish hook')
     for a in LIBUPDATE_COMMIT_SITES + (LIBUPDATE_BATCH_SITE,): allow(va_to_off(s, a), 4, 'scan commit hook')
     for a in (pod.SORTTAGS_SITE, pod.SORTTAGS_CLOSE_SITE): allow(va_to_off(s, a), 4, 'sort tag hook')
+    for a in (pod.PLAY_EMB_SITE, pod.PLAY_EXT_SITE): allow(va_to_off(s, a), 4, 'play cover hook')
     allow(va_to_off(s, LIBUPDATE_PATH_SITE), 4, 'scan dialog folder line hook')
     allow(va_to_off(s, VOLUME_SITE[0]), VOLUME_SITE[1], 'Volume page hook (the status bar tap)')
     allow(va_to_off(s, VOLKEY_SITE[0]), VOLKEY_SITE[1], 'Key HUD hook (the volume keys)')
@@ -272,6 +273,11 @@ def main():
     good = sw == 0x0411111d and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))
     print(f'Volume page hook {VOLUME_SITE[0]:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
     ok = ok and good
+    for name, site in (('embedded', pod.PLAY_EMB_SITE), ('folder', pod.PLAY_EXT_SITE)):
+        o = va_to_off(s, site); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
+        good = sw == 0x0320f809 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s))
+        print(f'play cover {name} hook {site:#x}: {sw:#010x} -> {mw:#010x}', 'ok' if good else 'WRONG')
+        ok = ok and good
     o = va_to_off(s, VOLKEY_SITE[0]); sw = struct.unpack_from('<I', s, o)[0]; mw = struct.unpack_from('<I', m, o)[0]
     good = sw == 0x04111066 and mw >> 26 == 3 and 0xb00000 <= (mw & 0x3ffffff) << 2 < 0xb00000 + (len(m) - len(s)) and all(struct.unpack_from('<I', m, va_to_off(s, a))[0] == 0 and struct.unpack_from('<I', s, va_to_off(s, a))[0] != 0 for a in pod.VOLKEY_NOPS)
     print(f'Key HUD hook {VOLKEY_SITE[0]:#x}: {sw:#010x} -> {mw:#010x}, three loads of a0 nopped', 'ok' if good else 'WRONG')
