@@ -27,7 +27,7 @@ def hash_of(n): return sum(key_of(i) for i in range(n)) & 0xffffffff
 
 def stamp_text(n, covers=True, tracks=True, h=None, artists=True):
     h = hash_of(n) if h is None else h
-    return (f'covers {n} {h:08x}\n' if covers else '') + (f'tracks {n} {h:08x}\n' if tracks else '') + (f'artists {n} {h:08x}\n' if artists else '')
+    return (f'covers {n} {h:08x} s\n' if covers else '') + (f'tracks {n} {h:08x}\n' if tracks else '') + (f'artists {n} {h:08x}\n' if artists else '')
 
 
 def home_machine(n=8, missing=(), empty=(), rebuild=False, stamp='stale', start=True, songs=False):
@@ -407,10 +407,10 @@ def clear_tests(ctx):
         m = Machine()
         m.confirm_yes = yes
         if loc: m.set_language(loc)
-        names = ['album'] + [f'r{i:08x}-168.jpg' for i in range(n)] + ['r000000aa-168.jpg.tmp', f'{0x1234:08x}-168.jpg', f'f{0x1234:08x}-168.jpg', 'r000000bb-168.jpg']
+        names = ['album'] + [f's{i:08x}-168.jpg' for i in range(n)] + ['s000000aa-168.jpg.tmp', f'{0x1234:08x}-168.jpg', f'r{0x1234:08x}-168.jpg', 's000000bb-168.jpg']
         m.listing[ART] = [('.', 4), ('..', 4)] + [(nm, 8) for nm in names]
         for nm in names:
-            m.present.add(ART + '/' + nm); m.files[ART + '/' + nm] = 0 if nm == 'r000000bb-168.jpg' else 4096   # (the last is a no-art marker)
+            m.present.add(ART + '/' + nm); m.files[ART + '/' + nm] = 0 if nm == 's000000bb-168.jpg' else 4096   # (the last is a no-art marker)
         m.fs[REQ] = b'1\n'
         return m, [ART + '/' + nm for nm in names]
 
@@ -426,7 +426,7 @@ def clear_tests(ctx):
         seen.append(len(unlinks(m)))
         if not [c for c in m.calls if c[0] == 'timer_add' and c[1] == PSYMS['cl_tick']]: break
     gone = [p for p in paths if p not in m.present]
-    expect(set(gone) == set(paths), 'every file is deleted (pictures, markers, .tmp, unprefixed and f files, the old Cover Flow position file album)')
+    expect(set(gone) == set(paths), 'every file is deleted (pictures, markers, .tmp, unprefixed and r files, the old Cover Flow position file album)')
     expect(ticks >= 4 and all(n <= 32 for n in seen), f'bounded: {ticks} ticks of at most 32 unlinks ({seen})')
     expect(toasts(m) == [DONE] and not [c for c in m.calls if c[0] == 'unlink' and c[1] in ('.', '..')], 'the toast reads Cover cache cleared at the end')
     expect(m.open_dirs == {} , 'the directory handle is closed')
@@ -479,13 +479,13 @@ def cache_tests(ctx):
     def values(m): return [stat(m, i) for i in range(7)]
 
     def machine(pictures=3, markers=2, old=3, albums=8, folder=True, big=0):
-        """A Home machine (n albums, none with a cache file of the album's own name) plus a mixed cache folder: `pictures` r<key> files (400000 bytes; the keys of albums 0..),
-        `markers` empty r files (the last is no album's), `old` stale files (unprefixed, f-prefixed, .tmp: 100000 bytes), `big` tiny pictures."""
+        """A Home machine (n albums, none with a cache file of the album's own name) plus a mixed cache folder: `pictures` s<key> files (400000 bytes; the keys of albums 0..),
+        `markers` empty s files (the last is no album's), `old` stale files (unprefixed, r-prefixed, .tmp: 100000 bytes), `big` tiny pictures."""
         m = home_machine(albums, missing=set(range(albums)))
-        names = [(f'r{key_of(i):08x}-168.jpg', 400000) for i in range(pictures)]
-        names += [(f'r{key_of(pictures + i):08x}-168.jpg', 0) for i in range(markers - 1)] + [('r000000aa-168.jpg', 0)]
-        names += [(f'{0x1234:08x}-168.jpg', 100000), (f'f{0x1234:08x}-168.jpg', 100000), (f'r{key_of(0):08x}-168.jpg.tmp', 100000)][:old]
-        names += [(f'r{0x7000 + i:08x}-168.jpg', 10) for i in range(big)]
+        names = [(f's{key_of(i):08x}-168.jpg', 400000) for i in range(pictures)]
+        names += [(f's{key_of(pictures + i):08x}-168.jpg', 0) for i in range(markers - 1)] + [('s000000aa-168.jpg', 0)]
+        names += [(f'{0x1234:08x}-168.jpg', 100000), (f'r{0x1234:08x}-168.jpg', 100000), (f's{key_of(0):08x}-168.jpg.tmp', 100000)][:old]
+        names += [(f's{0x7000 + i:08x}-168.jpg', 10) for i in range(big)]
         for nm, size in names if folder else ():
             m.present.add(f'{ART}/{nm}'); m.files[f'{ART}/{nm}'] = size
         if folder: m.listing[ART] = [('.', 4), ('..', 4)] + [(nm, 8) for nm, _ in names]
@@ -501,7 +501,7 @@ def cache_tests(ctx):
         per = []
         for _ in range(limit):
             new = fired(m, 'cp_tick', 40000000)
-            per.append(max(len([c for c in new if c[0] == 'fopen']), len([c for c in new if c[0] == 'access' and '/r' in str(c[1]) and not str(c[1]).endswith('.bad')])))
+            per.append(max(len([c for c in new if c[0] == 'fopen']), len([c for c in new if c[0] == 'access' and '/covers/s' in str(c[1]) and not str(c[1]).endswith('.bad')])))
             if not [c for c in new if c[0] == 'timer_add' and c[1] == TICK]: return per
         raise AssertionError('the count did not end')
 
@@ -621,7 +621,7 @@ def covlist_tests(ctx):
         """A Home machine with `albums` albums; albums in `have` have a picture, those in `marker` an empty marker; the rest are missing. Traps lvcovlist_open to inspect arguments."""
         m = home_machine(albums, missing=set(range(albums)))
         if sort: m.fs[SORT_FILE] = sort
-        files = [(f'r{key_of(i):08x}-168.jpg', 4096) for i in have] + [(f'r{key_of(i):08x}-168.jpg', 0) for i in marker]
+        files = [(f's{key_of(i):08x}-168.jpg', 4096) for i in have] + [(f's{key_of(i):08x}-168.jpg', 0) for i in marker]
         for nm, size in files:
             m.present.add(f'{ART}/{nm}'); m.files[f'{ART}/{nm}'] = size
         if folder: m.listing[ART] = [('.', 4), ('..', 4)] + [(nm, 8) for nm, _ in files]
@@ -881,6 +881,9 @@ def check_tests(ctx):
     expect(pill_up(m) and texts(m, waiting=True) == [WAIT_R], 'a pending Rebuild Covers request: "Rebuilding covers…", the pill is up at once, whatever the stamp says')
 
     # 2. A scan that finds nothing missing: the stamp is written and the pill hidden.
+    # a stamp of the last cover letter: every cover is to be made again, so the covers part is stale although the library is the same
+    m = home_machine(6, missing={1}, stamp=stamp_text(6).replace(' s\n', '\n')); new = scan(m)
+    expect(pill_up(m) and build_state(m)['total'] == 1, f'a covers line without the letter does not count ({texts(m, new)})')
     m = home_machine(6, stamp=stamp_text(6, covers=False))
     expect(pill_up(m), 'waiting')
     new = scan(m)
@@ -955,6 +958,31 @@ def check_tests(ctx):
     finish_worker(m, [cap, cap + 1])
     fired(m, 'hc_on_poll', 400000000)
     expect(m.fs[STAMP].decode().startswith(f'covers {cap + 2} ') and f'artists {cap + 2} ' in m.fs[STAMP].decode(), 'the pass that ends untruncated writes the covers line and the artists line')
+
+    # 7b2. The card refuses to move a picked cover to the new letter: no covers line, and the next foreground tries again; also when it was in an earlier chunk.
+    def picked(m, i):
+        old = art_file(key_of(i)).replace('/s', '/r'); m.fs[old] = b'mine'; m.fs[old + '.pick'] = b''; m.fail.add(('rename', art_file(key_of(i))))
+        return old
+    m = home_machine(3, stamp=None, missing={1}, songs=True); old = picked(m, 1); scan(m)
+    m.call(PSYMS['cc_worker'], count=5000000); fired(m, 'hc_on_poll', 40000000)
+    expect(m.fs.get(old) == b'mine' and 'covers' not in m.fs.get(STAMP, b'').decode() and 'artists 3 ' in m.fs[STAMP].decode(), f'a refused move: the artists line but no covers line ({m.fs.get(STAMP)})')
+    fired(m, 'hc_on_dscan'); m.fail.clear()
+    hook(m, 'hc_on_background'); hook(m, 'hc_on_foreground'); scan(m)
+    expect(build_state(m)['total'] == 1, 'the next foreground queues it again')
+    m.call(PSYMS['cc_worker'], count=5000000); fired(m, 'hc_on_poll', 40000000)
+    expect(m.fs.get(art_file(key_of(1))) == b'mine' and old not in m.fs and 'covers 3 ' in m.fs[STAMP].decode(), 'the cover moved, the covers line is written')
+    # Rebuild Covers with a current stamp: a missed album takes the covers line away, so the next foreground looks for it
+    m = home_machine(3, stamp=stamp_text(3), rebuild=True, missing={1}, songs=True); old = picked(m, 1); scan(m)
+    m.setword(PSYMS['cb'] + 4 * 5, 1); m.setword(PSYMS['cb'] + 4 * 6, 2); m.call(PSYMS['cc_worker'], count=5000000); fired(m, 'hc_on_poll', 40000000)   # (only album 1 is left to do)
+    expect(REQ not in m.fs and m.fs.get(old) == b'mine' and m.fs[STAMP].decode() == stamp_text(3, covers=False), f'a rebuild that missed an album drops the covers line ({m.fs.get(STAMP)})')
+    for rest in ([cap, cap + 1], []):   # the last chunk builds two covers, or finds nothing missing
+        m = home_machine(cap + 2, stamp=None, missing=range(cap + 2)); picked(m, cap - 1); scan(m, 200)
+        m.setword(PSYMS['cb'] + 4 * 5, cap - 1); m.call(PSYMS['cc_worker'], count=5000000)   # (the set's last album is the refused one; the others are taken as made)
+        for i in range(cap + 2):
+            if i != cap - 1 and i not in rest: m.present.add(art_file(key_of(i))); m.files[art_file(key_of(i))] = 4096
+        fired(m, 'hc_on_poll', 400000000); scan(m, 200)
+        if rest: finish_worker(m, rest); fired(m, 'hc_on_poll', 400000000)
+        expect('covers' not in m.fs.get(STAMP, b'').decode() and 'artists' in m.fs[STAMP].decode(), f'an album missed in the first chunk: no covers line after the last one ({m.fs.get(STAMP)})')
 
     # 7c. A failed copy is not an empty library: no line, the pill hides. Stock answers empty to a failed query too, so empty is made safe instead (7e).
     m = home_machine(3, stamp=None); m.deque_fail = True
@@ -1058,7 +1086,7 @@ def check_tests(ctx):
 
     # 7e. An empty album list may be a failed query (stock cannot tell): stamped as 0 albums (no real library matches it) and asked again, silently, at every foreground.
     m = home_machine(0, stamp=None); scan(m)
-    expect(m.fs[STAMP].decode() == 'covers 0 00000000\ntracks 0 00000000\nartists 0 00000000\n' and not pill_up(m), 'an empty library is stamped 0/0 (all three lines) and the pill hides')
+    expect(m.fs[STAMP].decode() == 'covers 0 00000000 s\ntracks 0 00000000\nartists 0 00000000\n' and not pill_up(m), 'an empty library is stamped 0/0 (all three lines) and the pill hides')
     for _ in range(2):
         hook(m, 'hc_on_background'); new = hook(m, 'hc_on_foreground')
         expect(not pill_up(m) and adds(new) == [('timer_add', START, START_MS)], 'the next foreground asks again, without the pill')

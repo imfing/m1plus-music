@@ -1185,7 +1185,7 @@ def album_cover_tests(ctx):
                 return None
             if name == 'cc_build_add':
                 self.built = u.reg_read(UC_MIPS_REG_A1)
-                p = f'/mnt/mmc/.m1plus/covers/r{self.built:08x}-168.jpg'; self.present.add(p); self.files[p] = 4096
+                p = f'/mnt/mmc/.m1plus/covers/s{self.built:08x}-168.jpg'; self.present.add(p); self.files[p] = 4096
                 self.images['file://' + p] = (168, 168, bytes((10, 200, 30, 255)) * (168 * 168))
                 u.reg_write(UC_MIPS_REG_V0, 1); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
                 return None
@@ -1195,7 +1195,7 @@ def album_cover_tests(ctx):
     m.refuse_open = 0; m.tick(60); expect(m.built and m.px(160, 150) == green, f'once the worker is free, the cover retries and shows ({m.built:x})')
     # returning from another window refreshes a changed cover
     red = struct.unpack('<I', bytes((220, 30, 30, 255)))[0]
-    m.images[f'file:///mnt/mmc/.m1plus/covers/r{m.built:08x}-168.jpg'] = (168, 168, bytes((220, 30, 30, 255)) * (168 * 168))
+    m.images[f'file:///mnt/mmc/.m1plus/covers/s{m.built:08x}-168.jpg'] = (168, 168, bytes((220, 30, 30, 255)) * (168 * 168))
     m.top_main = 0x20001000; m.tick(2); m.top_main = WIN; m.tick(10)
     expect(m.px(160, 150) == red, 'in front again after another window, a replaced cover is read again')
 

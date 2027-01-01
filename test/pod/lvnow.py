@@ -422,6 +422,33 @@ def unlock_snap_tests(ctx):
     m5.tick(20); m5.settle()
     expect(m5.px(160, cy) == green,
            f'cached server track cover decodes immediately without 2 s wait (px={m5.px(160, cy):#x})')
+    # 8. The server's larger file of the playing track lands (sba_cover_gen moves): it replaces the picture in place, without a turn;
+    #    while nothing is fetched the file is not looked for again, and a fetch of another cover changes nothing.
+    asks, gen = [], [0]
+    m5.handlers[PSYMS['sba_cover_gen']] = 'cover_gen_test'
+    def gen_hook(u, address, size, user_data):
+        name = m5.handlers.get(address, '')
+        if name == 'cover_gen_test':
+            u.reg_write(UC_MIPS_REG_V0, gen[0]); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+        if name == 'sba_now_cover_test': asks.append(1)
+        return srv_hook(u, address, size, user_data)
+    m5._hook = gen_hook
+    shown = lambda: m5.word(m5.word(PSYMS['now']) + 12)
+    gen[0] = 1; m5.tick(4, us=250_000); m5.settle()
+    buf, n = shown(), len(asks)
+    m5.tick(20, us=250_000)
+    expect(n and len(asks) == n and m5.px(160, cy) == green, f'another cover fetched: looked for once, the picture stays ({n}, {len(asks)})')
+    srv_path = '/mnt/mmc/.m1plus/sb/cover/srv-large.jpg'
+    m5.fs[srv_path] = b'\xff\xd8' + b'L' * 1800
+    m5.images['file://' + srv_path] = (320, 320, bytes((20, 20, 230, 255)) * (320 * 320))
+    gen[0] = 2; m5.tick(1, us=250_000); m5.tick(1, us=16_000)
+    expect(m5.px(160, cy) == blue and m5.px(40, cy) == blue and m5.px(280, cy) == blue and shown() == buf, f'the larger file is shown at once, in place ({m5.px(160, cy):#x})')
+    # a larger file of just as many bytes
+    srv_path = '/mnt/mmc/.m1plus/sb/cover/srv-same.jpg'
+    m5.fs[srv_path] = b'\xff\xd8' + b'M' * 1800
+    m5.images['file://' + srv_path] = (320, 320, bytes((30, 200, 20, 255)) * (320 * 320))
+    gen[0] = 3; m5.tick(10, us=250_000); m5.settle()   # (a settled page looks about once a second)
+    expect(m5.px(160, cy) == green and shown() == buf, f'also when it has the same length as the one shown ({m5.px(160, cy):#x})')
     m5.destroy()
 
 

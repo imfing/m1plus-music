@@ -27,7 +27,7 @@
     "/mnt/mmc/.m1plus/subsonic" /* the cache: albums.idx, artists.idx, playlists.idx, starred.idx (tracks), songs.idx, search.idx, search-al.idx, search-ar.idx, al/<id>.idx, ar/<id>.idx, pl/<id>.idx, nd/dir/<key>.idx (Folders levels), covers/, sync.txt, bg.txt, songs.part; dl.idx is the download manifest (sbdl.c), not cache */
 #define SBA_COVER_DIR \
     SBA_DIR \
-    "/covers" /* Navidrome covers only (never Cover Flow's own folder): <hash of the coverArt id>-168.jpg, the Cover Flow cache file format; an empty file = the server has no art */
+    "/covers" /* Navidrome covers only (never Cover Flow's own folder): <hash of the coverArt id>-320.jpg, the Cover Flow cache file format; an empty file = the server has no art */
 #define SBA_CONF \
     "/mnt/mmc/.m1plus/subsonic.conf" /* one line "url|user|secret" (no newline): the secret is the salt and the token md5(password + salt) as 48 hex digits (patch/sbnet.h sbn_auth_make), never the password; mode 0600 where the card allows */
 #define SBA_SYNC_MAX_AGE 900u /* seconds: Sync is "due" when the last one is older than this (15 minutes) */
@@ -272,10 +272,13 @@ int sba_album_artist(
  * file is there (SBA_OK at once; a cover the server does not have is an empty file: SBA_NOTFOUND at once); the answer is checked (JPEG or PNG signature, SBA_COVER_MAX; a WebP answer is Navidrome's stand-in for an artist or album with no art: an empty file, SBA_NOTFOUND); a request already
  * queued is not repeated. One at a time on the metadata worker, behind lists, and never more than SBA_QMAX - 2 at once. sba_state(SBA_K_COVER, cover). */
 #define SBA_COVER_MAX (2u << 20)
-#define SBA_COVER_PX 168
+#define SBA_COVER_PX 320
+#define SBA_COVER_OLD_PX \
+    168 /* temporary: the size up to 1.14. Such a file is shown until the one of SBA_COVER_PX is there, which removes it */
 int sba_cover(const char *cover);
-int sba_cover_path(char *out, unsigned cap,
-                   const char *cover); /* the file's path (0), -1 for an empty id or a small buffer */
+int sba_cover_path(
+    char *out, unsigned cap,
+    const char *cover); /* the path of the file at SBA_COVER_PX (0), -1 for an empty id or a small buffer */
 int sba_cover_have(
     const char *
         cover); /* 1 the file is there with a picture, -1 an empty marker file (the server has no art), 0 nothing yet */

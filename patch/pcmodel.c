@@ -1135,20 +1135,20 @@ static unsigned pm_be32(const unsigned char *b) {
     return (unsigned)b[0] << 24 | (unsigned)b[1] << 16 | (unsigned)b[2] << 8 | b[3];
 }
 
-int pc_pic_info_fp(void *f, unsigned *pw, unsigned *ph, unsigned *psof) {
+int pc_pic_info_at(void *f, unsigned base, unsigned size, unsigned *pw, unsigned *ph, unsigned *psof) {
     unsigned char b[32];
     unsigned w = 0, h = 0, sofm = 0;
     int kind = 0, steps = 0;
     *pw = *ph = *psof = 0;
-    if (!f || fread(b, 1, 24, f) != 24) return 0;
+    if (!f || size < 24 || fseek(f, (long)base, 0) || fread(b, 1, 24, f) != 24) return 0;
     if (b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') { /* PNG: IHDR's width and height at 16 and 20 */
         w = pm_be32(b + 16), h = pm_be32(b + 20), kind = 2;
     } else if (b[0] == 0xff && b[1] == 0xd8) { /* JPEG: the segments up to a start-of-frame */
-        long at = 2;
+        unsigned at = 2;
         kind = 1;
-        while (steps++ < 64) {
+        while (steps++ < 64 && at + 4 <= size) {
             unsigned len, marker;
-            if (fseek(f, at, 0) || fread(b, 1, 4, f) != 4) break;
+            if (fseek(f, (long)(base + at), 0) || fread(b, 1, 4, f) != 4) break;
             if (b[0] != 0xff) break;
             marker = b[1];
             if (marker == 0xff) { /* fill byte */
@@ -1160,10 +1160,10 @@ int pc_pic_info_fp(void *f, unsigned *pw, unsigned *ph, unsigned *psof) {
                 continue;
             }
             len = pm_be16(b + 2);
-            if (marker == 0xd9 || marker == 0xda || len < 2) break;
+            if (marker == 0xd9 || marker == 0xda || len < 2 || len > size - at - 2) break;
             if (marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc) {
                 unsigned char sof[5];
-                if (fseek(f, at + 5, 0) || fread(sof, 1, 4, f) != 4) break;
+                if (at + 9 > size || fseek(f, (long)(base + at + 5), 0) || fread(sof, 1, 4, f) != 4) break;
                 h = pm_be16(sof), w = pm_be16(sof + 2), sofm = marker;
                 break;
             }
@@ -1172,6 +1172,10 @@ int pc_pic_info_fp(void *f, unsigned *pw, unsigned *ph, unsigned *psof) {
     }
     *pw = w, *ph = h, *psof = sofm;
     return kind;
+}
+
+int pc_pic_info_fp(void *f, unsigned *pw, unsigned *ph, unsigned *psof) {
+    return pc_pic_info_at(f, 0, 0x7fffffff, pw, ph, psof);
 }
 
 int pc_pic_info(const char *path, unsigned *pw, unsigned *ph, unsigned *psof) {

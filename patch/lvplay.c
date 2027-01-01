@@ -16,6 +16,7 @@
 #include "entries.h"
 #include "covercache.h"
 #include "favset.h"
+#include "fnv.h"
 #include "grid.h"
 #include "libsrc.h"
 #include "picker.h"
@@ -107,6 +108,11 @@ static struct {
     unsigned *fit,
         *last_fit; /* whole non-square or 320 px artwork for idle, including the outgoing track during a turn */
     int need_fit; /* uncropped or > m.art file, not yet requested by Idle Display */
+    int small_cover; /* stock's local cover file is smaller than NP_ART: extract ours even at that size */
+    unsigned
+        scope; /* lvp_scope of the track, when the cover shown is not stock's file or may be replaced by one that is not: only that album shares it. 0: any track with this file */
+    unsigned cgen; /* sba_cover_gen when a server track's cover file was last looked for */
+    int hi_alternate; /* cc_build_other of LVP_HI_TMP */
     int hi_st, hi_worker, hi_src; /* LVP_HI_*; owns the shared worker; COVER_SRC the 320 px job/file belongs to */
     unsigned hi_track, hi_at; /* track key the hi-res state belongs to; when waiting or extraction began */
     unsigned hi_own; /* lvp_hi_owner's number when LVP_HI_TMP became this page's, 0 never */
@@ -388,7 +394,11 @@ int lvp_shows(void *rec) {
             time_now_ms() - lvp.cover_at >= LVP_DRAWN_MS);
 }
 
-static int lvp_hi_want(void) { return lvp.m.art > NP_ART || lvn_idle_mode() == LVN_IDLE_COVER; }
+/* src: lvp_hi_src. A FLAC file's own picture is always made: stock's may be another one (a back cover, an icon). */
+static int lvp_hi_want(void *rec, int src) {
+    return lvp.m.art > NP_ART || lvp.small_cover || lvn_idle_mode() == LVN_IDLE_COVER ||
+           (src == COVER_SRC_EMBEDDED && cc_flac_path(cc_str(rec, REC_PATH)));
+}
 
 /* Stock's cover source for this exact local track: 2 embedded or 3 folder, else 0. */
 static int lvp_hi_src(void *rec) {
@@ -414,11 +424,24 @@ static int lvp_cover_live(void) {
     return lvp.m.cover && lvp.tile == COVER_REAL && (lvp.m.cover == lvp.art[0] || lvp.m.cover == lvp.art[1]);
 }
 
+/* What a track shares its cover with when the cover is not stock's own file: the album of that name, else the folder. Never 0. */
+static unsigned lvp_scope(void *rec) {
+    const char *s = cc_str(rec, REC_ALBUM);
+    unsigned h = FNV_SEED, dir = h;
+    if (*s) return cc_fnv(h, s) | 1;
+    for (s = cc_str(rec, REC_PATH); *s; ++s) {
+        h = (h ^ (unsigned char)*s) * FNV_PRIME;
+        if (*s == '/') dir = h;
+    }
+    return dir | 1;
+}
+
 static void lvp_hi_apply(void *rec) {
     cc_picture_t pic = {0};
-    int want_sq = lvp.m.art > NP_ART && lvp_cover_live();
+    int want_sq = (lvp.m.art > NP_ART || lvp.small_cover || lvp.hi_alternate) && lvp_cover_live();
     unsigned fit = lvn_idle_mode() == LVN_IDLE_COVER ? LVU_W : 0;
     unsigned *tmp = (unsigned *)0;
+    if (lvp.hi_alternate) lvp.scope = lvp_scope(rec);
     if (!want_sq && !fit) {
         if (lvp.fit) lvp_fit(pic);
         lvp.need_fit = 1;
@@ -443,6 +466,7 @@ static void lvp_hi_apply(void *rec) {
     }
     if (want_sq) {
         memcpy((unsigned *)lvp.m.cover, tmp, (unsigned)(lvp.m.art * lvp.m.art) * 4);
+        lvp.small_cover = 0;
         lvp.need_fit = pic.w && !fit;
         lvp_colour(lvh_tone(*cc_str(rec, REC_ALBUM) ? cc_album_key(rec) : 0, tmp, lvp.m.art * lvp.m.art));
         free(tmp);
@@ -458,7 +482,8 @@ static void lvp_hi_apply(void *rec) {
 }
 
 /* Extract a 320 px cover from the track's own art on the shared worker when displaying above stock's 264 px size
- * (Status Bar off at 280 px, or fullscreen Idle Cover at 320 px), then upgrade the shown artwork in place. */
+ * (Status Bar off at 280 px, or fullscreen Idle Cover at 320 px) or stock's picture may be the wrong one (lvp_hi_want), then
+ * upgrade the shown artwork in place. */
 static void lvp_hi_poll(void *rec) {
     unsigned now = time_now_ms();
     int src;
@@ -481,6 +506,7 @@ static void lvp_hi_poll(void *rec) {
         }
         if (cc_build_done() >= 1) {
             int late = cc_build_stalled(); /* (given up on, which reads as finished) */
+            lvp.hi_alternate = cc_build_other();
             cc_build_stop();
             lvp.hi_worker = 0;
             if (access(LVP_HI_TMP, F_OK) == 0)
@@ -495,7 +521,7 @@ static void lvp_hi_poll(void *rec) {
         }
         return;
     }
-    if (!lvp_hi_want() || !src || !lvp.m.cover || lvp.cover_of != lvp.track || lvp.tile != COVER_REAL) return;
+    if (!src || !lvp_hi_want(rec, src) || !lvp.m.cover || lvp.cover_of != lvp.track || lvp.tile != COVER_REAL) return;
     track = cc_str(rec, REC_PATH);
     if (access(track, F_OK)) return;
     if (!lvp.hi_track) lvp.hi_track = lvp.track, lvp.hi_at = now | 1;
@@ -613,7 +639,7 @@ static int lvp_preview(void *rec) {
     ++lvp.decodes, lvp.decode_sum += t;
     if (t > lvp.decode_max) lvp.decode_max = t;
     lvp_hi_drop();
-    lvp.sig = 0, lvp.fkey = 0, lvp.cover_of = 0, lvp.cover_src = -1, lvp.tile = COVER_REAL;
+    lvp.sig = 0, lvp.fkey = 0, lvp.cover_of = 0, lvp.cover_src = -1, lvp.small_cover = 0, lvp.tile = COVER_REAL;
     lvp.preview_track = lvp.track, lvp.cover_album = key;
     lvp.need_fit = pic.w && !fit;
     lvp_colour(lvh_tone(key, to, side * side));
@@ -634,15 +660,19 @@ static int lvp_cover(void *rec) {
     int busy = 0, k, side = lvp.m.art, same_file, inplace;
     int remote = lvp_server(rec);
     int cur_src = remote ? -2 : *(volatile int *)COVER_SRC;
+    int settled,
+        fresh = remote && lvp.cgen != sba_cover_gen(); /* a cover was fetched: a larger one of this track's, maybe */
+    if (fresh) lvp.cgen = sba_cover_gen();
     if (cur_src == COVER_SRC_BUSY) lvp.cover_src = -1;
     /* Settled with a confirmed real cover for this track and source: skip fopen/fseek/ftell on the 200 ms poll. */
-    if (lvp.cover_of == lvp.track && lvp.m.cover && lvp.tile == COVER_REAL && lvp.sig && lvp.cover_src == cur_src &&
-        cur_src != COVER_SRC_BUSY && !(lvp.need_fit && lvn_idle_mode() == LVN_IDLE_COVER))
-        return 1;
+    settled = lvp.cover_of == lvp.track && lvp.m.cover && lvp.tile == COVER_REAL && lvp.sig &&
+              lvp.cover_src == cur_src && cur_src != COVER_SRC_BUSY;
+    if (settled && !fresh && !(lvp.need_fit && lvn_idle_mode() == LVN_IDLE_COVER)) return 1;
     /* Until then a tile (or another file) only stands in for it. Asked before the file is looked for: it may land in between. */
     int ready = np_cover_ready(rec);
     int done = lvp.cover_of == lvp.track || ready || (!remote && (int)(time_now_ms() - lvp.since) >= LVP_STALE_MS);
     const char *server = remote ? ls_now_cover(rec) : (const char *)0;
+    if (settled && remote && !server) return 1; /* (its file went: the picture stays) */
     const char *path = server ? server : np_cover_resolve(&busy, (const char *)0);
     const char *hi = !server ? lvp_hi_file(rec) : (const char *)0;
     int confirmed = remote ? server != (const char *)0 : ready;
@@ -661,6 +691,8 @@ static int lvp_cover(void *rec) {
         fkey = np_file_key(path);
         same_file = fkey != 0 && fkey == lvp.fkey;
     }
+    if (same_file && lvp.tile == COVER_REAL && lvp.scope && lvp.scope != lvp_scope(rec))
+        same_file = 0; /* (two albums whose files start with the same small icon) */
     if (same_file && !cover_place_stale(lvp.tile)) {
         if (sig != lvp.sig) {
             int src = lvp_hi_src(rec);
@@ -688,10 +720,12 @@ static int lvp_cover(void *rec) {
         }
         return 1;
     }
-    inplace = lvp.preview_track && lvp_cover_live() &&
-              (lvp.preview_track == lvp.track ||
-               (lvp.cover_album && !remote && lvp.m.kind == LVN_MUSIC && !qp_stream() && *cc_str(rec, REC_ALBUM) &&
-                lvp_track_album_key(rec, (char *)0) == lvp.cover_album));
+    inplace =
+        lvp_cover_live() &&
+        ((settled && remote) || /* (a server track's larger file) */
+         (lvp.preview_track && (lvp.preview_track == lvp.track ||
+                                (lvp.cover_album && !remote && lvp.m.kind == LVN_MUSIC && !qp_stream() &&
+                                 *cc_str(rec, REC_ALBUM) && lvp_track_album_key(rec, (char *)0) == lvp.cover_album))));
     if (lvp.sig) lvp_hi_drop(), hi = (const char *)0;
     k = lvp.art[0] && lvp.m.cover == lvp.art[0]; /* (not the one on the screen) */
     if (!lvp.art[k]) lvp.art[k] = calloc(NP_ART_TALL * NP_ART_TALL, 4);
@@ -702,7 +736,11 @@ static int lvp_cover(void *rec) {
     if (hi || path) snprintf(url, sizeof url, "file://%s", hi ? hi : path);
     fit = lvn_idle_mode() == LVN_IDLE_COVER ? LVU_W : 0;
     if ((hi || path) && cc_decode_cover(lvp.win, url, (unsigned)side, to, fit, &pic)) {
+        unsigned iw = 0, ih = 0, sof = 0;
         lvp.fkey = path ? (fkey ? fkey : np_file_key(path)) : 0;
+        lvp.small_cover =
+            !server && !hi && path && pc_pic_info(path, &iw, &ih, &sof) && iw && ih && (iw > ih ? iw : ih) < NP_ART;
+        lvp.scope = lvp.small_cover || (hi && lvp.hi_alternate) ? lvp_scope(rec) : 0;
         lvp_colour(lvh_tone(*cc_str(rec, REC_ALBUM) ? cc_album_key(rec) : 0, to, side * side));
         if (!inplace)
             lvp.cover_album = !remote && lvp.m.kind == LVN_MUSIC && !qp_stream() && *cc_str(rec, REC_ALBUM)
@@ -712,6 +750,7 @@ static int lvp_cover(void *rec) {
         cc_decode(lvp.win, GRID_PLACEHOLDER, 0, (unsigned)side, 1, to);
         lvp.tile = cover_place_kind();
         lvp.fkey = 0;
+        lvp.small_cover = 0, lvp.scope = 0;
         lvp.cover_album = 0;
         lvp_colour(NP_NEUTRAL);
     }

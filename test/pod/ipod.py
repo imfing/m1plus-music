@@ -2094,7 +2094,7 @@ def pane_sharp_tests(ctx):
     m.first()
     for _ in range(4): tick(m)
     m.setword(COVER_SRC, 1)   # demo makes the new cover
-    m.play([m.song('T', artist='Artist 3', album='Album 3')], 0)
+    m.play([m.song('T', artist='Artist 3', album='Album 3', path='/mnt/mmc/m/Album 3.mp3')], 0)
     seen = []
     for _ in range(14): seen += [x[1] for x in tick(m) if x[0] == 'widget_load_image']
     expect(any(u in m.urls for u in seen) and 'file:///tmp/coverpic.jpg' not in seen, f'a new track while demo is still making the picture: the 168 px file ({seen})')
@@ -2113,7 +2113,7 @@ def pane_sharp_tests(ctx):
     m.setword(COVER_SRC, 2)
     m.first()
     for _ in range(4): tick(m)
-    m.play([m.song('T', artist='Artist 3', album='Album 3')], 0)
+    m.play([m.song('T', artist='Artist 3', album='Album 3', path='/mnt/mmc/m/Album 3.mp3')], 0)
     seen = []
     for _ in range(14): seen += [x[1] for x in tick(m) if x[0] == 'widget_load_image']
     expect('file:///tmp/coverpic.jpg' not in seen, 'no busy state seen after the track change: the file may be the last track\'s, it is not used yet')
@@ -2126,12 +2126,31 @@ def pane_sharp_tests(ctx):
     m.setword(COVER_SRC, 2)
     m.first()
     for _ in range(4): tick(m)
-    trk_path = '/mnt/mmc/m/Album 3.flac'
+    trk_path = '/mnt/mmc/m/Album 3.mp3'
     m.u.mem_write(COVER_PARSED, trk_path.encode() + b'\0')
     m.play([m.song('T', artist='Artist 3', album='Album 3', path=trk_path)], 0)
     seen = []
     for _ in range(6): seen += [x[1] for x in tick(m) if x[0] == 'widget_load_image']
     expect('file:///tmp/coverpic.jpg' in seen, f'COVER_PARSED match upgrades the cover pane immediately without 4 s wait ({seen})')
+
+    # a FLAC file's embedded picture: demo's file is the first one in it, maybe a back cover. The 168 px file, then our own extraction; demo's never
+    for made in (True, False):
+        m = with_covers(worker=True); m.clock = 100000; m.album_cover, m.art_px = 1, ART if made else 200
+        m.images['file:///tmp/coverpic.jpg'] = solid((10, 10, 220)); m.present.add('/tmp/coverpic.jpg'); m.files['/tmp/coverpic.jpg'] = 5000
+        m.images['file://' + TMP] = solid((200, 10, 10))
+        m.setword(COVER_SRC, 2)
+        m.first()
+        for _ in range(4): tick(m)
+        flac = '/mnt/mmc/m/Album 3.flac'; m.present.add(flac); m.u.mem_write(COVER_PARSED, flac.encode() + b'\0')
+        m.play([m.song('T', artist='Artist 3', album='Album 3', path=flac)], 0)
+        seen, started = [], 0
+        for _ in range(60):
+            c = tick(m); seen += [x[1] for x in c if x[0] == 'widget_load_image']
+            if ('pthread_create',) in c: started += 1; m.call(PSYMS['cc_worker'], count=5000000)
+        s = slots(m)
+        expect(started == 1 and 'file:///tmp/coverpic.jpg' not in seen and seen.count('file://' + TMP) == int(made) and any(u in m.urls for u in seen),
+               f'the playing FLAC album: its own picture from the worker, once, never demo\'s ({started}, {seen})')
+        expect((0x0a0ac8 in [center(m, x) for x in s]) == made and m.call(PSYMS['cc_build_busy']) == 0 and not [p for p in m.present if p.startswith(TMP)], f'{"and it fades in" if made else "a small one: the 168 px file stays"}')
 
 
 def row_px(m, blits, row=0, x=10, y=10):

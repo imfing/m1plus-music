@@ -1090,7 +1090,7 @@ def library_tests(ctx, on_row):
 
     def rebuild_machine(language=None, yes=False, bad=None):
         m = cover_machine(albums=3)
-        if bad: m.fs[bad] = b''; m.present.add(bad); m.listing[bad.rsplit('/', 1)[0]] = [('.', 4), ('r00000001-168.jpg', 8), (bad.rsplit('/', 1)[1], 8)]
+        if bad: m.fs[bad] = b''; m.present.add(bad); m.listing[bad.rsplit('/', 1)[0]] = [('.', 4), ('s00000001-168.jpg', 8), (bad.rsplit('/', 1)[1], 8)]
         if language: m.set_language(language)
         m.confirm_yes = yes
         m.call(PSYMS['pod_row_exec'], a0=P.LIBRARY_PAGE_INDEX, a1=rb_i, count=6000000)
@@ -1104,7 +1104,7 @@ def library_tests(ctx, on_row):
     REQ = '/mnt/data/m1plus/covers-rebuild'
     expect(not any(n in m.names() for n in ('window_open', 'pthread_create', 'mkdir', 'rename', 'unlink', 'fopen', 'toast')) and build_state(m)['jobs'] == 0 and REQ not in m.fs,
            'No (or the dialog closed): nothing happens at all, no page, no thread, no file, no toast')
-    BAD = '/mnt/mmc/.m1plus/covers/r00000001-168.jpg.bad'
+    BAD = '/mnt/mmc/.m1plus/covers/s00000001-168.jpg.bad'
     m = rebuild_machine(yes=True, bad=BAD)
     expect(('unlink', BAD) in m.calls and [c for c in m.calls if c[0] == 'unlink'] == [('unlink', BAD)] and ('opendir', '/mnt/mmc/.m1plus/covers') in m.calls, 'Yes clears the .bad markers: each album gets one retry')
     m = rebuild_machine(yes=True)

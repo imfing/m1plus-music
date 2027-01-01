@@ -575,7 +575,7 @@ def cover_save_tests(ctx):
     m.thread = saved_th
     m.work()
     key0 = album_key('Radiohead', 'OK Computer')
-    cache = f'{OA.COVERS}/r{key0:08x}-168.jpg'
+    cache = f'{OA.COVERS}/s{key0:08x}-168.jpg'
     expect(len(site.reqs) == n1 and cache in m.fs and cache + '.pick' in m.fs
            and m.fs.get(FOLDER + '/cover.jpg') == OA.JPG,
            'save reused fetched image and wrote cache JPEG, .pick marker, and folder cover.jpg')
@@ -628,7 +628,7 @@ def cover_save_tests(ctx):
     m.work()
     k_tr, k_row = album_key('Various', 'OK Computer'), album_key('Radiohead', 'ok computer')
     caches = sorted(p for p in m.fs if p.startswith(OA.COVERS) and p.endswith('.jpg'))
-    expect(k_tr != k_row and caches == sorted([f'{OA.COVERS}/r{k_tr:08x}-168.jpg', f'{OA.COVERS}/r{k_row:08x}-168.jpg']),
+    expect(k_tr != k_row and caches == sorted([f'{OA.COVERS}/s{k_tr:08x}-168.jpg', f'{OA.COVERS}/s{k_row:08x}-168.jpg']),
            f'compilation saves both cache keys ({caches})')
     m.destroy()
 
@@ -682,7 +682,7 @@ def cover_save_tests(ctx):
     m.work()
     m.poll()
     key0 = album_key('Radiohead', 'OK Computer')
-    m.fail = {('rename', f'{OA.COVERS}/r{key0:08x}-168.jpg')}
+    m.fail = {('rename', f'{OA.COVERS}/s{key0:08x}-168.jpg')}
     m.tap_pill()
     m.work()
     m.poll()
@@ -693,7 +693,7 @@ def cover_save_tests(ctx):
     m.tap_pill()
     m.work()
     m.poll()
-    expect(m.mword(M_HEAD) == LVL_COMPACT and f'{OA.COVERS}/r{key0:08x}-168.jpg' in m.fs,
+    expect(m.mword(M_HEAD) == LVL_COMPACT and f'{OA.COVERS}/s{key0:08x}-168.jpg' in m.fs,
            'retrying save after clearing failure succeeds')
     m.destroy()
 

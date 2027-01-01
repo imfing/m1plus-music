@@ -25,13 +25,14 @@ Whether Home has work is decided before anything is queried or scanned (`hc_expe
 
 `/mnt/mmc/.m1plus/cache-stamp` has one line per part: `covers <albums> <hash>`, `tracks <albums> <hash>`,
 `artists <albums> <hash>` (decimal count, 8 hex digits: the stock Albums count and the order-independent sum of
-`cc_album_key`). A line is written (atomically) only when its part ran to the end; otherwise it stays as it was.
+`cc_album_key`; the covers line ends with `ART_LETTER`). A line is written (atomically) only when its part ran to the end; otherwise it stays as it was.
 
 | Case | Line written |
 |---|---|
 | covers: every album has a file or marker (also an empty library) | covers |
 | covers: set ended by a stall (the hung album has its `.bad`) | none; the next foreground scans again and skips it |
 | covers: truncated (more missing than `CC_MAX_JOBS`, or a path copy failed) | none; the next chunk is chained |
+| covers: an album left without a file although it may have art (`cc_build_missed`, in any chunk) | none, and one that was there goes; the next foreground tries it again |
 | failed list copy | none; Home asks again |
 | tracks: table complete (also no songs) | tracks |
 | no songs although there are albums (stock reports a failed query as empty) | none; Home asks again |

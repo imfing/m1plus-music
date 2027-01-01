@@ -58,7 +58,7 @@ All HTTPS with `/etc/m1plus-cacert.pem`; verification is never off. User agent
 
 ## Where things are saved
 
-- **Cover** (`pn_art_pick`, only from the pill): `r<key>-168.jpg` plus `r<key>-168.jpg.pick` in
+- **Cover** (`pn_art_pick`, only from the pill): `s<key>-168.jpg` plus `s<key>-168.jpg.pick` in
   `/mnt/mmc/.m1plus/covers`, for the track's album key and the library's Albums row of that name. Our pages read
   the cache first and it survives a rescan; Rebuild Covers leaves a `.pick` album alone.
 - **Folder picture:** the original JPEG also goes into the track's folder, replacing the first of `folder.jpg`,

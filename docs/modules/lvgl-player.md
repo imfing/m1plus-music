@@ -38,13 +38,15 @@ Both hooks resume stock through PIC-prologue trampolines.
   with Catmull-Rom upscaling so the cover turn and ambient fade start at once; when stock's file lands it replaces
   the preview in place without a second turn. Same-album skips keep the already-shown sharper cover. After
   `LVP_STALE_MS` the file is taken anyway, and `LVP_NONE_MS` decides "no cover". `np_cover_file` handles server,
-  `/tmp` and audiobook covers.
+  `/tmp` and audiobook covers. A server track looks again when a cover was fetched (`sba_cover_gen`) and swaps in place.
 - **Sharper cover:** where the page shows a local cover larger than stock's file (Status Bar off, Idle Display's Album
-  Cover), `lvp_hi_poll` extracts one as wide as the screen from the track's own source (`LVP_HI_TMP`) on the shared
-  [worker](covercache.md) and swaps it in place. Tracks with the same cover share it, or share that the source has
-  none; a track that did not get the worker in time, or whose extraction hung, keeps stock's, and the next asks
-  again. So a page that opens Now Playing lets go of the worker first. Of players over each other the last to extract
-  has the file (`lvp_hi_owner`); the one below extracts again when it is back.
+  Cover, or a stock file smaller than the cover slot), or stock's may be the wrong picture (a FLAC file's embedded
+  one), `lvp_hi_poll` extracts one as wide as the screen from the
+  track's own source (`LVP_HI_TMP`) on the shared [worker](covercache.md) and swaps it in place. Tracks with the same
+  cover share it, or share that the source has none (only within an album when it is not the picture stock shows:
+  albums may start with the same icon); a track that did not get the worker in time, or whose extraction
+  hung, keeps stock's, and the next asks again. So a page that opens Now Playing lets go of the worker first. Of players
+  over each other the last to extract has the file (`lvp_hi_owner`); the one below extracts again when it is back.
 - A new picture slides in (the other way after Previous) once it is decoded, not at the title change. The same
   pixels move nothing, so an album's next track is still. Nothing moves beside the lyrics or behind another window.
 - **Ground:** the cover blurred over the whole screen (`lvamb.c`), toned by theme so text and controls stay at 4.5:1

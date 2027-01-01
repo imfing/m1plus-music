@@ -223,6 +223,7 @@ static struct {
             trk; /* the playing track's key as the pane last saw it; * the album it is for; ms until the sharp picture of the playing album is looked for again; when the track last changed */
         int busy_seen,
             upgrade; /* demo was seen making a cover since the track changed; the next fade is the same album sharpened (same phase) */
+        unsigned own_trk; /* the playing track whose own picture was asked of the worker (ip_pane_flac), 0 none */
         int px; /* the shown slot's pan place the frame was built at, in 1/256 px (0 .. IP_PANE_R * 256) */
     } pane;
     /* the pane while the main menu's Podcasts row is the selection: the picture ipod_podcasts (IP_PANE_W x IP_PANE_H, loaded on the first look, kept while the page
@@ -1206,7 +1207,7 @@ static int ip_pane_pos(int s) {
  *   the playing album   demo's own full-resolution file for the playing track (np_cover_file: /tmp/coverpic.jpg embedded, /tmp/externpic.jpg folder, 264 px). It is used only
  *                       when demo is done with it and it is the playing track's: not busy, and either demo was seen making a cover since the track changed or IP_PANE_SHARP_MS
  *                       have passed (a stale file of the last track is never shown). Until then the 168 px file shows, and the sharp one replaces it once (a fade of the same album
- *                       at the same pan phase).
+ *                       at the same pan phase). Of a FLAC file's own pictures demo takes the first, which may not be the cover: that one is extracted as the rotation's are.
  *   the rotation        the next cover's album is extracted on demand into ONE transient RAM file (IP_PANE_TMP) by the shared builder's worker (cc_build_add_file) at
  *                       IP_PANE_NEXT_MS, decoded and deleted. Only while the job set is free; busy, failed or a source under 264 px: the 168 px file, as before. */
 #define IP_PANE_TMP "/tmp/m1plus-pane.jpg"
@@ -1226,11 +1227,18 @@ static int ip_pane_sharp_ready(void) {
     return ip.pane.busy_seen || time_now_ms() - ip.pane.trk_ms >= IP_PANE_SHARP_MS;
 }
 
+/* demo's file is the first picture of the playing FLAC file (ip_pane_sharp_ready said the source is settled). */
+static int ip_pane_flac(void) {
+    void *t = cc_playing();
+    return t && *(volatile int *)COVER_SRC == COVER_SRC_EMBEDDED && cc_flac_path(cc_str(t, REC_PATH));
+}
+
 /* Stop the transient extraction (cc_build_stop: never waits) and drop its file. Safe at any time. */
 static void ip_pane_xfer_stop(void) {
     if (ip.pane.worker) cc_build_stop();
     if (ip.pane.worker || ip.pane.xfer) unlink(IP_PANE_TMP), unlink(IP_PANE_TMP ".tmp");
     ip.pane.worker = ip.pane.xfer = 0;
+    ip.pane.own_trk = 0;
 }
 
 /* Start the extraction of the track's album art at IP_PANE_ART px into the transient file. 1: running; 0: not allowed or not possible (the 168 px file is used). */
@@ -1261,8 +1269,11 @@ static int ip_pane_decode(int s, unsigned key, int transient) {
     if (key && transient && !access(IP_PANE_TMP, F_OK)) {
         ok = cc_decode(ip.win, "file://" IP_PANE_TMP, 1, IP_PANE_ART, 4, px), lvl = 2;
     }
-    if (transient) unlink(IP_PANE_TMP);
-    if (!ok && key && key == ip.pane.pk && ip.pane.pk_art && ip_pane_sharp_ready()) {
+    if (transient)
+        unlink(IP_PANE_TMP);
+    else
+        ip.pane.own_trk = 0;
+    if (!ok && key && key == ip.pane.pk && ip.pane.pk_art && ip_pane_sharp_ready() && !ip_pane_flac()) {
         snprintf(url, sizeof url, "file://%s", np_cover_file(&busy));
         ok = cc_decode(ip.win, url, 1, IP_PANE_ART, 4, px), lvl = 1;
     }
@@ -1373,7 +1384,8 @@ static int ip_pane_advance(void) {
         }
         if (*(volatile int *)COVER_SRC == COVER_SRC_BUSY) ip.pane.busy_seen = 1;
     }
-    if (want && ip.pane.xfer) ip_pane_xfer_stop(); /* something plays now: the rotation's extraction is not needed */
+    if (want && ip.pane.xfer && ip.pane.xfer_key != want)
+        ip_pane_xfer_stop(); /* something else plays now: the extraction is not needed */
     if (ip.pane.xfer == 1 && ip.pane.worker &&
         cc_build_done() >= cc_build_total()) { /* the worker finished: join it, the file (if any) is decoded below */
         cc_build_stop();
@@ -1404,7 +1416,11 @@ static int ip_pane_advance(void) {
             ip.pane.up_wait -= step;
         else {
             ip.pane.up_wait = 200;
-            if (ip_pane_sharp_ready()) {
+            if (ip_pane_sharp_ready() && ip_pane_flac()) {
+                if (ip.pane.own_trk != ip.pane.trk && !ip.pane.xfer &&
+                    ip_pane_xfer_start(cc_str(cc_playing(), REC_PATH)))
+                    ip.pane.xfer = 1, ip.pane.xfer_key = want, ip.pane.own_trk = ip.pane.trk;
+            } else if (ip_pane_sharp_ready()) {
                 ip.pane.next_ready = ip_pane_decode(o, want, 0), ip.pane.upgrade = ip.pane.next_ready;
                 return 1;
             }
@@ -1412,7 +1428,10 @@ static int ip_pane_advance(void) {
     }
     if (ip.pane.xfer == 2) { /* the extraction is done: decode it into the other slot, on this tick */
         ip.pane.xfer = 0;
+        if (want && want == ip.pane.key[c] && access(IP_PANE_TMP, F_OK))
+            return 0; /* (the playing album's picture is small: the 168 px one stays) */
         ip.pane.next_ready = ip_pane_decode(o, ip.pane.xfer_key, 1);
+        ip.pane.upgrade = ip.pane.next_ready && want && want == ip.pane.key[c];
         return 1;
     }
     if (!want && !ip.pane.next_ready && !ip.pane.xfer && ip.pane.cycle >= IP_PANE_NEXT_MS && ip.pane.rot_n > 0) {

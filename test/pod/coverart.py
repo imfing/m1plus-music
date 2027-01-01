@@ -14,8 +14,10 @@ TMP = '/tmp/.tmp_picture'
 PRIV = '/tmp/.m1plus_art'
 INFLIGHT = '/mnt/mmc/.m1plus/covers/.inflight'
 DIR = '/mnt/mmc/Music/Album'
-TRACK = f'{DIR}/song.flac'
+TRACK = f'{DIR}/song.mp3'
+FLAC = f'{DIR}/song.flac'
 KEY = 0x1234abcd
+PANE = '/tmp/m1plus-pane.jpg'
 
 
 class CM(PCN.NM):
@@ -32,7 +34,8 @@ class CM(PCN.NM):
                 self.u.mem_write(self.dent, bytes(300)); self.u.mem_write(self.dent + 10, bytes([8 if nm in files else 4]) + nm.encode('latin-1') + b'\0'); ret = self.dent
             else: ret = 0
         elif name == 'fwrite' and a3 in self.fp:   # the bytes land in the card dict, so a test can read the record
-            path = self.fp[a3][0]; data = bytes(u.mem_read(a0, a1 * a2)); self.fs[path] = self.fs.get(path, b'') + data; self.calls.append(('fwrite', path, data)); ret = a2
+            path = self.fp[a3][0]; data = bytes(u.mem_read(a0, a1 * a2)); ret = 0
+            if ('fwrite', path) not in self.fail: self.fs[path] = self.fs.get(path, b'') + data; self.calls.append(('fwrite', path, data)); ret = a2
         elif name == 'ftell' and a0 in self.fp:
             ret = self.fp[a0][1]
         elif name == 'fopen' and 'w' in self.read_cstr(u.reg_read(UC_MIPS_REG_A1)) and self.read_cstr(a0).startswith('/tmp/'):   # the pane's file in RAM, written like the card's
@@ -78,10 +81,11 @@ def picture(w, h, mode='RGB', fmt='JPEG', **kw):
     return b.getvalue(), decoded(b.getvalue()).convert('RGB')   # (the reference is what the file holds, not the picture before its lossy save)
 
 
-def build(m, track=TRACK, key=KEY):
-    """The cache worker on one job, as the shared builder runs it; the cache file's bytes or None."""
+def build(m, track=None, key=KEY, mode=0):
+    """The cache worker on one job, as the shared builder runs it; the cache file's bytes or None. mode 1: CC_REBUILD."""
     m.thread = None
-    assert m.call(PSYMS['cc_build_open'], a0=4, a1=0, count=1 << 40) == 1
+    track = track or (FLAC if FLAC in m.fs else TRACK)
+    assert m.call(PSYMS['cc_build_open'], a0=4, a1=mode, count=1 << 40) == 1
     assert m.call(PSYMS['cc_build_add'], a0=m.cstr(track), a1=key, count=1 << 40) == 1
     assert m.call(PSYMS['cc_build_start'], count=1 << 40) == 1
     try:
@@ -160,10 +164,55 @@ class Worker:
         m.on_cb_unlock = m.on_cb_lock = None
 
 
+def make_flac(pics, id3=False):
+    """A FLAC file with these (type, MIME type, bytes) pictures."""
+    out = bytearray()
+    if id3:
+        body = b'\0' * 20
+        sz = len(body)
+        ss = bytes([(sz >> 21) & 0x7f, (sz >> 14) & 0x7f, (sz >> 7) & 0x7f, sz & 0x7f])
+        out += b'ID3\x03\x00\x00' + ss + body
+    out += b'fLaC'
+    blocks = [(0, bytes(34))]   # STREAMINFO
+    for ptype, mime, raw in pics:
+        mb = mime.encode('ascii')
+        blk = struct.pack('>II', ptype, len(mb)) + mb + struct.pack('>IIIIII', 0, 0, 0, 0, 0, len(raw)) + raw
+        blocks.append((6, blk))
+    for i, (btype, payload) in enumerate(blocks):
+        hdr = (0x80 if i == len(blocks) - 1 else 0) | (btype & 0x7f)
+        out += bytes([hdr, (len(payload) >> 16) & 0xff, (len(payload) >> 8) & 0xff, len(payload) & 0xff]) + payload
+    return bytes(out)
+
+
+def solid_pic(w, h, rgb, fmt='JPEG'):
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new('RGB', (w, h), rgb).save(b, fmt)
+    return b.getvalue()
+
+
+def progressive():
+    """A progressive JPEG over PV_COVER_PROGRESSIVE_PX."""
+    from PIL import Image
+    b = io.BytesIO(); Image.new('RGB', (2300, 1900), (90, 60, 30)).save(b, 'JPEG', progressive=True)
+    return b.getvalue()
+
+
+def aspect(m, src=2, px=320, track=TRACK):
+    """Now Playing's request (cc_build_add_aspect into PANE) on the machine m, which is returned; src 2 embedded, 3 folder."""
+    m.thread = None
+    assert m.call(PSYMS['cc_build_open'], a0=1, a1=0, count=1 << 40) == 1
+    assert m.call(PSYMS['cc_build_add_aspect'], a0=m.cstr(track), a1=m.cstr(PANE), a2=px, a3=src, count=1 << 40) == 1
+    assert m.call(PSYMS['cc_build_start'], count=1 << 40) == 1
+    m.call(m.thread[0], a0=m.thread[1], count=1 << 40); calls = m.calls
+    m.call(PSYMS['cc_build_stop'], count=1 << 40); m.calls = calls
+    return m
+
+
 def stock_calls(m): return [c[0] for c in m.calls if c[0] in ('toolsGetAlbumCover', 'toolsGetExternCover')]
 
 
-def run(ctx):
+def extraction_tests(ctx):
     expect = ctx.expect
     lock = pod.DATA['PARSE_COVER_MUTEX'][0]
 
@@ -179,7 +228,7 @@ def run(ctx):
     seq = [c[0] for c in m.calls if c[0] in ('lock', 'taglib_album_picture', 'unlink', 'rename', 'unlock')]
     expect(seq[:4] == ['lock', 'taglib_album_picture', 'rename', 'unlock'] and ('lock', lock) in m.calls and seq[-1] == 'rename',
            f'taglib and the move of /tmp/.tmp_picture happen under parse_cover_mutex, the decode after it ({seq})')
-    expect(TMP not in m.fs and art_file(KEY) in m.fs and art_file(KEY).replace('/r', '/') not in m.fs, 'the temporary picture is gone; the file has the r name, the old name is not written')
+    expect(TMP not in m.fs and art_file(KEY) in m.fs and art_file(KEY).replace('/s', '/r') not in m.fs, 'the temporary picture is gone; the file has the s name, the old name is not written')
     ok, why = close_to(decoded(out), im, 6.0)
     expect(ok, f'the cover is the area average of the picture, near PIL\'s box resize ({why})')
     expect(m.jlog.count('create_decompress') == m.jlog.count('destroy_decompress') == 1 and m.jlog.count('create_compress') == m.jlog.count('destroy_compress') == 1, 'every libjpeg object is destroyed')
@@ -299,7 +348,7 @@ def run(ctx):
     expect(decoded(out).size == (ART, ART) and not [c for c in m.calls if c[0] == 'opendir'], 'an album with embedded art does not look at its folder')
 
     # 8. The transient extraction of the Pod's cover pane (cc_build_add_file, 264 px): the same path at the larger size, kept only when the picture reaches it.
-    dst = '/tmp/m1plus-pane.jpg'
+    dst = PANE
 
     def pane(w, h, px=264):
         m = machine(); m.taglib_kind, m.taglib_data = 2, picture(w, h)[0]
@@ -328,16 +377,12 @@ def run(ctx):
     # 8b. Now Playing's 320 px request (cc_build_add_aspect, 320 px): an original whose longer side is exactly 320 keeps its shape (stock's fit, which the 168 px cache and the pane keep,
     #     stretches it to 320 x 320); a square one is a 1:1 copy; a larger one is the same fit as before; one under 320 makes no file; stock's resize is never the fallback.
     def aspect_job(w, h, px=320, embedded=True, src=None, emb_data=None, folder_data=None):
-        m = machine(); m.thread = None
+        m = machine()
         if emb_data is not None: m.taglib_kind, m.taglib_data = 2, emb_data
         elif embedded: m.taglib_kind, m.taglib_data = 2, picture(w, h)[0]
         if folder_data is not None: m.put(f'{DIR}/cover.jpg', folder_data)
         elif not embedded: m.put(f'{DIR}/cover.jpg', picture(w, h)[0])
-        assert m.call(PSYMS['cc_build_open'], a0=1, a1=0, count=1 << 40) == 1
-        assert m.call(PSYMS['cc_build_add_aspect'], a0=m.cstr(TRACK), a1=m.cstr(dst), a2=px, a3=src or (2 if embedded else 3), count=1 << 40) == 1
-        assert m.call(PSYMS['cc_build_start'], count=1 << 40) == 1
-        m.call(m.thread[0], a0=m.thread[1], count=1 << 40); calls = m.calls; m.call(PSYMS['cc_build_stop'], count=1 << 40); m.calls = calls
-        return m
+        return aspect(m, src or (2 if embedded else 3), px)
     for w, h in ((320, 240), (240, 320), (320, 100)):
         for emb in (True, False):
             m = aspect_job(w, h, embedded=emb)
@@ -374,7 +419,7 @@ def run(ctx):
 
     # 9. A progressive JPEG over 4 MP (libjpeg keeps all its coefficients) is refused: no art, and stock is not asked, embedded or in the folder.
     from PIL import Image
-    pb = io.BytesIO(); Image.new('RGB', (2300, 1900), (90, 60, 30)).save(pb, 'JPEG', progressive=True); prog = pb.getvalue()
+    prog = progressive()
     m = machine(); m.taglib_kind, m.taglib_data, m.album_cover = 2, prog, 1
     out = build(m)
     expect('toolsGetAlbumCover' not in stock_calls(m) and not m.jlog and out == b'', f'an embedded progressive 2300 x 1900 is refused: no stock embedded call, an empty marker ({stock_calls(m)})')
@@ -653,8 +698,8 @@ def run(ctx):
     expect(INFLIGHT not in m.fs and try_file(KEY) in m.fs, 'a huge .inflight is read to 1 KB only: bounded, and the cut track line has no end, so the strike is unknown')
 
     # Escapes: a backslash, a newline and a control byte in a path stay on one line; a long UTF-8 path is cut on a character boundary.
-    odd = f'{DIR}/a\\b\nc\x01.flac'
-    esc = f'{DIR}/a\\\\b\\nc\\x01.flac'
+    odd = f'{DIR}/a\\b\nc\x01.mp3'
+    esc = f'{DIR}/a\\\\b\\nc\\x01.mp3'
     m = machine(); m.put(odd, b'x'); m.taglib_kind, m.taglib_data = 2, data
     build(m, track=odd)
     wr = [c for c in m.calls if c[0] == 'fwrite']
@@ -713,7 +758,7 @@ def run(ctx):
     # TIDAL card/tmp, online art, and file browser photos)
     for label, mpath in (
         ('artist photo', '/mnt/mmc/.m1plus/artists/a1234abcd-168.jpg'),
-        ('subsonic cover', '/mnt/mmc/.m1plus/subsonic/covers/1234abcd-168.jpg'),
+        ('subsonic cover', '/mnt/mmc/.m1plus/subsonic/covers/1234abcd-320.jpg'),
         ('radio logo', '/mnt/mmc/Radio/.logos/1234abcd.jpg'),
         ('podcast cover', '/mnt/mmc/Podcasts/Show/cover.jpg'),
         ('audiobook cover', '/mnt/mmc/Audiobooks/Book/cover.jpg'),
@@ -821,3 +866,204 @@ def run(ctx):
         w_opens = [c for c in mw.calls if c[0] == 'fopen' and c[1] == wpath]
         expect(ok_w == 1 and ('scale', want_d, (sw // want_d, sh // want_d)) in mw.jlog and good_w and len(w_opens) == 1,
                f'pv_decode_rect_jpeg {sw}x{sh} -> 86x129 uses DCT 1/{want_d} with 1 fopen ({len(w_opens)} opens, {mw.jlog}, {msg_w})')
+
+
+def flac_tests(ctx):
+    """The choice among a FLAC file's pictures (METADATA_BLOCK_PICTURE), and the folder picture behind a tiny or refused embedded one."""
+    expect, prog = ctx.expect, progressive()
+
+    def run_aspect(track_bytes, src=2, folder_files=None, taglib=None):
+        mm = machine(); mm.put(FLAC, track_bytes)
+        if taglib is not None: mm.taglib_kind, mm.taglib_data = taglib
+        for fn, data in (folder_files or {}).items(): mm.put(f'{DIR}/{fn}', data)
+        return aspect(mm, src, track=FLAC)
+
+    icon32 = solid_pic(32, 32, (20, 20, 220), 'PNG')
+    front_wd, front_wd_im = picture(640, 480)
+    # FLAC with 32x32 PNG icon (type 1) first, 640x480 Front Cover (type 3) second: picks Front Cover, skips taglib
+    fl_two = make_flac([(1, 'image/png', icon32), (3, 'image/jpeg', front_wd)])
+    mm = machine(); mm.put(FLAC, fl_two)
+    out = build(mm)
+    expect(out is not None and decoded(out).size == fit(640, 480, ART)
+           and 'taglib_album_picture' not in [c[0] for c in mm.calls] and not stock_calls(mm),
+           f'FLAC icon-first + Front Cover: cache picks 640x480 Front Cover directly ({decoded(out).size if out else None})')
+    mm = run_aspect(fl_two)
+    expect(PANE in mm.fs and decoded(mm.fs[PANE]).size == (320, 240) and not stock_calls(mm),
+           f'FLAC icon-first + Front Cover: Now Playing 320 px picks Front Cover ({decoded(mm.fs[PANE]).size if PANE in mm.fs else None})')
+
+    # FLAC Back Cover (type 4, red 600x600) first, Front Cover (type 3, green 500x500) second: Front Cover wins
+    fl_fb = make_flac([(4, 'image/jpeg', solid_pic(600, 600, (220, 20, 20))),
+                       (3, 'image/jpeg', solid_pic(500, 500, (20, 210, 30)))])
+    mm = machine(); mm.put(FLAC, fl_fb)
+    out = build(mm)
+    px_fb = decoded(out).getpixel((84, 84)) if out else (0, 0, 0)
+    expect(out is not None and decoded(out).size == (ART, ART) and px_fb[1] > 180 and px_fb[0] < 50,
+           f'FLAC Back Cover first + Front Cover second: Front Cover (green) wins ({px_fb})')
+
+    # FLAC with leading ID3v2 header, 90x90 Other first and 600x600 Other second: larger picture wins
+    fl_id3 = make_flac([(0, 'image/jpeg', solid_pic(90, 90, (220, 20, 20))),
+                        (0, 'image/jpeg', solid_pic(600, 600, (20, 60, 220)))], id3=True)
+    mm = run_aspect(fl_id3)
+    px_id3 = decoded(mm.fs[PANE]).getpixel((160, 160)) if PANE in mm.fs else (0, 0, 0)
+    expect(PANE in mm.fs and decoded(mm.fs[PANE]).size == (320, 320) and px_id3[2] > 180 and px_id3[0] < 50,
+           f'FLAC with ID3v2 prefix, 90x90 + 600x600: larger picture (blue) wins ({px_id3})')
+
+    # FLAC icon (type 1, 32x32) first, 300x300 Front Cover (type 3) second: sub-320 replacement kept at 300x300
+    fl_sub = make_flac([(1, 'image/png', icon32), (3, 'image/jpeg', solid_pic(300, 300, (20, 200, 40)))])
+    mm = run_aspect(fl_sub)
+    expect(PANE in mm.fs and decoded(mm.fs[PANE]).size == (300, 300),
+           f'FLAC icon + 300x300 Front Cover: sub-320 replacement kept at 300x300 ({decoded(mm.fs[PANE]).size if PANE in mm.fs else None})')
+
+    # Tiny embedded picture (90x90) + larger folder.jpg (600x600): both cache and Now Playing prefer folder.jpg
+    tiny90 = solid_pic(90, 90, (220, 20, 20))
+    big_fld = solid_pic(600, 600, (20, 200, 40))
+    mm = machine(); mm.taglib_kind, mm.taglib_data = 2, tiny90; mm.put(f'{DIR}/folder.jpg', big_fld)
+    out = build(mm)
+    px_tf = decoded(out).getpixel((84, 84)) if out else (0, 0, 0)
+    expect(out is not None and decoded(out).size == (ART, ART) and px_tf[1] > 170 and not stock_calls(mm),
+           f'tiny 90x90 embedded + 600x600 folder.jpg: cache prefers folder.jpg ({px_tf}, {stock_calls(mm)})')
+    mm = run_aspect(b'x', src=2, folder_files={'folder.jpg': big_fld}, taglib=(2, tiny90))
+    expect(PANE in mm.fs and decoded(mm.fs[PANE]).size == (320, 320) and not stock_calls(mm),
+           f'tiny 90x90 embedded + 600x600 folder.jpg: Now Playing falls back to 320 px folder.jpg ({decoded(mm.fs[PANE]).size if PANE in mm.fs else None})')
+    # Sub-320 folder.jpg (280x280) still replaces a 90x90 embedded thumbnail in Now Playing
+    mm = run_aspect(b'x', src=2, folder_files={'folder.jpg': solid_pic(280, 280, (20, 200, 40))}, taglib=(2, tiny90))
+    expect(PANE in mm.fs and decoded(mm.fs[PANE]).size == (280, 280),
+           f'tiny 90x90 embedded + 280x280 folder.jpg: Now Playing keeps 280x280 folder.jpg ({decoded(mm.fs[PANE]).size if PANE in mm.fs else None})')
+    # Tiny embedded (90x90) + tiny folder.jpg (100x100): cache falls back to stock embedded (never loses cover)
+    mm = machine(); mm.taglib_kind, mm.taglib_data, mm.album_cover = 2, tiny90, 1; mm.put(f'{DIR}/folder.jpg', solid_pic(100, 100, (20, 200, 40)))
+    build(mm)
+    expect(stock_calls(mm) == ['toolsGetAlbumCover'],
+           f'tiny embedded + tiny folder: keeps embedded via stock ({stock_calls(mm)})')
+
+    # FLAC with only a >4 MP progressive JPEG: refused without asking stock
+    fl_prog = make_flac([(3, 'image/jpeg', prog)])
+    mm = machine(); mm.put(FLAC, fl_prog); mm.album_cover = 1
+    out = build(mm)
+    expect(out == b'' and 'toolsGetAlbumCover' not in stock_calls(mm) and 'taglib_album_picture' not in [c[0] for c in mm.calls],
+           f'FLAC >4 MP progressive JPEG only: refused without asking stock for it ({stock_calls(mm)})')
+    # a refused embedded picture leaves the folder's: in a FLAC file and through taglib
+    for label, data, taglib in (('FLAC', fl_prog, (0, None)), ('taglib', b'x', (2, prog))):
+        mm = machine(); mm.put(FLAC, data); mm.taglib_kind, mm.taglib_data = taglib; mm.put(f'{DIR}/folder.jpg', big_fld)
+        out = build(mm)
+        expect(out and decoded(out).size == (ART, ART) and decoded(out).getpixel((84, 84))[1] > 170 and not stock_calls(mm),
+               f'{label}: refused embedded picture + folder.jpg: the folder picture is the cover ({len(out or b"")} bytes)')
+
+    # A small Front Cover gives way to a larger Other or folder picture, never to a back cover, a booklet page or an artist photo
+    small_front, red, blue = solid_pic(150, 150, (20, 210, 30)), solid_pic(1000, 1000, (220, 20, 20)), solid_pic(1000, 1000, (20, 60, 220))
+    for ptype in (4, 5, 8):
+        mm = machine(); mm.put(FLAC, make_flac([(3, 'image/jpeg', small_front), (ptype, 'image/jpeg', red)])); mm.album_cover = 1
+        build(mm)
+        expect(stock_calls(mm) == ['toolsGetAlbumCover'], f'Front Cover 150 px + type {ptype} 1000 px: the front stays (stock keeps the small one: {stock_calls(mm)})')
+        mm = run_aspect(make_flac([(3, 'image/jpeg', small_front), (ptype, 'image/jpeg', red)]))
+        expect(PANE not in mm.fs, f'and Now Playing gets no type {ptype} picture instead')
+    mm = machine(); mm.put(FLAC, make_flac([(3, 'image/jpeg', small_front), (4, 'image/jpeg', red), (0, 'image/jpeg', blue)]))
+    out = build(mm)
+    expect(out and decoded(out).getpixel((84, 84))[2] > 180, 'Front Cover 150 px + back + Other 1000 px: the Other picture')
+    mm = machine(); mm.put(FLAC, make_flac([(3, 'image/jpeg', small_front), (4, 'image/jpeg', red)])); mm.put(f'{DIR}/folder.jpg', big_fld)
+    out = build(mm)
+    expect(out and decoded(out).getpixel((84, 84))[1] > 170 and decoded(out).size == (ART, ART), 'Front Cover 150 px + back + folder.jpg: the folder picture')
+
+    # cc_build_other: the picture is not the one stock shows
+    other = lambda mm: mm.call(PSYMS['cc_build_other'], count=1 << 20)
+    only = make_flac([(3, 'image/jpeg', front_wd)])
+    expect([other(run_aspect(d, **k)) for d, k in ((fl_two, {}), (only, {}), (b'x', dict(folder_files={'folder.jpg': big_fld}, taglib=(2, tiny90))),
+                                                  (b'x', dict(src=3, folder_files={'folder.jpg': big_fld})))] == [1, 0, 1, 0],
+           'cc_build_other: set for a later FLAC picture and the folder picture behind a tiny one, not for the first picture or stock\'s folder source')
+
+    # The journal covers the FLAC scan; a FLAC file without a picture waits for stock's lock as a job that has not begun
+    mm = machine(); mm.put(FLAC, only); seen, seeks, hook = [], [], mm._hook
+    def watch(u, address, size, d):
+        if mm.handlers.get(address) in ('open', 'fopen') and mm.read_cstr(u.reg_read(UC_MIPS_REG_A0)) == FLAC: seeks.append(INFLIGHT in mm.fs)
+        return hook(u, address, size, d)
+    mm._hook = watch
+    build(mm)
+    expect(seeks and seeks[0] and INFLIGHT not in mm.fs and not [c for c in mm.calls if c[0] == 'taglib_album_picture'], f'.inflight is there before the FLAC file is opened, and gone at the end ({seeks[:3]})')
+    mm = machine(); mm.put(FLAC, make_flac([(3, 'image/gif', b'GIF89a' + bytes(40))])); mm.on_lock = lambda: seen.append((INFLIGHT in mm.fs, cbf(mm, 'began')))
+    build(mm)
+    expect([c[0] for c in mm.calls].count('taglib_album_picture') == 1, 'a picture block we cannot use: taglib is still asked')
+    expect(seen and seen[0] == (False, 0) and INFLIGHT not in mm.fs, f'and the job has not begun while it waits for the lock ({seen[:1]})')
+    # every block read and none a picture: straight to the folder, with the one record; a cut file or an ID3v2 tag in front still asks taglib
+    def asked(data):
+        mm = machine(); mm.put(FLAC, data); mm.put(f'{DIR}/folder.jpg', big_fld)
+        out = build(mm)
+        return (bool(out) and decoded(out).getpixel((84, 84))[1] > 170, len([c for c in mm.calls if c[0] == 'taglib_album_picture']),
+                len([c for c in mm.calls if c[0] == 'fwrite' and c[1] == INFLIGHT]), INFLIGHT in mm.fs)
+    plain = make_flac([])
+    got = asked(plain), asked(plain[:4] + bytes([plain[4] & 0x7f]) + plain[5:])[:2], asked(make_flac([], id3=True))[:2]
+    expect(got == ((True, 0, 1, False), (True, 1), (True, 1)), f'a FLAC file without a picture: the folder picture, taglib not asked, .inflight written once ({got})')
+
+    # A picture other than the first one was chosen: stock's call, which reads the first one again, is never the fallback
+    for label, first, ptype in (('a refused progressive picture first', (3, 'image/jpeg', prog), 0), ('a back cover first', (4, 'image/jpeg', red), 3)):
+        mm = machine(); mm.put(FLAC, make_flac([first, (ptype, 'image/jpeg', small_front)])); mm.album_cover = 1
+        out = build(mm)
+        expect(not stock_calls(mm) and out and decoded(out).size == (150, 150) and decoded(out).getpixel((75, 75))[1] > 180 and PRIV not in mm.fs,
+               f'{label}, then a 150 px one: the small one is kept as it is ({stock_calls(mm)}, {decoded(out).size if out else None})')
+        mm.fs.pop(art_file(KEY), None); mm.put(f'{DIR}/folder.jpg', big_fld)
+        out = build(mm)
+        expect(not stock_calls(mm) and out and decoded(out).size == (ART, ART) and PRIV not in mm.fs, 'and a folder picture is still preferred to it')
+    mm = machine(); mm.put(FLAC, make_flac([(4, 'image/jpeg', prog), (3, 'image/jpeg', front_wd)])); mm.album_cover = 1; mm.jinit(); mm.jfail = {'start'}
+    build(mm)
+    expect('toolsGetAlbumCover' not in stock_calls(mm), f'nor when the chosen one cannot be decoded ({stock_calls(mm)})')
+
+    # the chosen picture cannot be copied: not the first one instead, but the folder's, and without one no marker, so the next open tries again
+    backs = make_flac([(4, 'image/jpeg', red), (3, 'image/jpeg', front_wd)])
+    missed = lambda mm: mm.call(PSYMS['cc_build_missed'], count=1 << 20)
+    def refused(data, **kw):
+        mm = machine(); mm.put(FLAC, data); mm.taglib_kind, mm.taglib_data, mm.album_cover = 2, red, 1; mm.fail = {('fwrite', PRIV)}
+        for k, v in kw.items(): mm.put(f'{DIR}/{k}.jpg', v)
+        return mm
+    mm = refused(backs); out = build(mm)
+    expect(out is None and 'toolsGetAlbumCover' not in stock_calls(mm) and 'taglib_album_picture' not in [c[0] for c in mm.calls] and INFLIGHT not in mm.fs and PRIV not in mm.fs and missed(mm) == 1,
+           f'the front cover behind a back cover cannot be copied: nothing is made and no marker ({len(out) if out is not None else None}, {stock_calls(mm)})')
+    mm.fail = set(); out = build(mm)
+    expect(out and decoded(out).size == fit(640, 480, ART) and missed(mm) == 0, 'and the next try makes it')
+    mm = refused(backs, folder=big_fld); out = build(mm)
+    expect(out and decoded(out).getpixel((84, 84))[1] > 170 and decoded(out).getpixel((84, 84))[0] < 60 and missed(mm) == 0, 'with a folder picture: that one')
+    mm = refused(only); build(mm)
+    expect([c[0] for c in mm.calls].count('taglib_album_picture') == 1, 'the first picture was chosen: taglib, which reads the same one, is still asked')
+
+    # a file icon gives way to the folder picture at every size, also when it is larger than the cover made
+    for size in (200, 600):
+        icon = make_flac([(2, 'image/png', solid_pic(size, size, (20, 20, 220), 'PNG'))])
+        mm = machine(); mm.put(FLAC, icon); mm.put(f'{DIR}/folder.jpg', big_fld); out = build(mm)
+        big = run_aspect(icon, folder_files={'folder.jpg': big_fld})
+        got = [decoded(d).getpixel((84, 84)) if d else None for d in (out, big.fs.get(PANE))]
+        expect(all(g and g[1] > 170 and g[2] < 80 for g in got) and PRIV not in mm.fs and PRIV not in big.fs, f'a {size} px icon and folder.jpg: the folder picture in the lists and on Now Playing ({got})')
+        mm = machine(); mm.put(FLAC, icon); out = build(mm)
+        expect(out and decoded(out).getpixel((84, 84))[2] > 180, f'a {size} px icon alone is the cover')
+    # the Pod's 264 px picture with a folder picture under that: the folder's at its own size and shape, not the icon
+    mm = machine(); mm.put(FLAC, icon); mm.put(f'{DIR}/folder.jpg', solid_pic(200, 180, (20, 200, 40))); mm.thread = None
+    assert mm.call(PSYMS['cc_build_open'], a0=1, a1=0, count=1 << 40) == 1
+    assert mm.call(PSYMS['cc_build_add_file'], a0=mm.cstr(FLAC), a1=mm.cstr(PANE), a2=264, count=1 << 40) == 1
+    assert mm.call(PSYMS['cc_build_start'], count=1 << 40) == 1
+    mm.call(mm.thread[0], a0=mm.thread[1], count=1 << 40)
+    got = decoded(mm.fs[PANE]) if PANE in mm.fs else None
+    expect(got and got.size == (200, 180) and got.getpixel((84, 84))[1] > 170, f'the Pod pane: a 600 px icon and a 200 px folder picture: the folder\'s ({got and (got.size, got.getpixel((84, 84)))})')
+
+
+def old_letter_tests(ctx):
+    """The files of the last cache letter (art_last_letter)."""
+    expect, only = ctx.expect, make_flac([(3, 'image/jpeg', picture(640, 480)[0])])
+    # The files of the last letter: a picked cover moves over with its marker, any other goes and is made again
+    old = f'/mnt/mmc/.m1plus/covers/r{KEY:08x}-168.jpg'
+    mine = solid_pic(168, 168, (200, 30, 200))
+    mm = machine(); mm.put(FLAC, only); mm.put(old, mine); mm.put(old + '.pick', b'')
+    expect(build(mm) == mine and art_file(KEY) + '.pick' in mm.fs and old not in mm.fs and old + '.pick' not in mm.fs, 'a picked cover keeps its picture and its marker under the new name')
+    mm = machine(); mm.put(FLAC, only); mm.put(old + '.pick', b'')
+    out = build(mm)
+    expect(out and decoded(out).size == fit(640, 480, ART) and art_file(KEY) + '.pick' not in mm.fs and old + '.pick' not in mm.fs, 'a marker without its picture goes: the cover made next is not a pick')
+    mm = machine(); mm.put(FLAC, only); mm.put(art_file(KEY), mine); mm.put(old + '.pick', b'')
+    expect(build(mm, mode=1) == mine and art_file(KEY) + '.pick' in mm.fs and old + '.pick' not in mm.fs, 'a move cut off between the picture and the marker is finished')
+    mm = machine(); mm.put(FLAC, only); mm.put(old, mine)
+    out = build(mm)
+    expect(out and out != mine and decoded(out).size == fit(640, 480, ART) and old not in mm.fs and art_file(KEY) + '.pick' not in mm.fs, 'a cover that was not picked is made again and the old file is removed')
+    # the card refuses the move of the picture, or of the marker after it: nothing is made in its place, and the next try moves both
+    for bad in (art_file(KEY), art_file(KEY) + '.pick'):
+        mm = machine(); mm.put(FLAC, only); mm.put(old, mine); mm.put(old + '.pick', b''); mm.fail = {('rename', bad)}
+        got = build(mm)
+        expect(got is None and mm.fs.get(old) == mine and old + '.pick' in mm.fs and INFLIGHT not in mm.fs and mm.call(PSYMS['cc_build_missed'], count=1 << 20) == 1, f'a move that fails at {bad[-9:]} leaves the picked cover and makes none')
+        mm.fail = set()
+        expect(build(mm) == mine and art_file(KEY) + '.pick' in mm.fs and old not in mm.fs and mm.call(PSYMS['cc_build_missed'], count=1 << 20) == 0, 'and the next try moves it')
+
+
+SECTIONS = [extraction_tests, flac_tests, old_letter_tests]

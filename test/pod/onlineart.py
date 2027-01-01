@@ -606,7 +606,7 @@ def pick_tests(ctx):
     PCN.work(m, m.thread)
     expect(len(site.reqs) == n1 and fn(m, 'pn_pick_state') == 2 and fn(m, 'pn_pick_code') == 0 and fn(m, 'pn_job_busy') == 0, f'the picture already held is used: no request ({len(site.reqs) - n1}), OK')
     for key in (key0, key1):
-        cache = f'{COVERS}/r{key:08x}-168.jpg'
+        cache = f'{COVERS}/s{key:08x}-168.jpg'
         expect(cache in m.fs and len(m.fs[cache]) > 100 and m.fs[cache][:2] == b'\xff\xd8' and f'{cache}.tmp' not in m.fs, f'the cover cache file of key {key:08x} is a JPEG, written through a temp file')
         expect(f'{cache}.pick' in m.fs, 'and the .pick marker beside it')
     expect(m.fs.get(f'{folder}/cover.jpg') == JPG and f'{folder}/.cover.tmp' not in m.fs, 'the original JPEG is the folder picture: cover.jpg next to the track, atomically')
@@ -629,12 +629,12 @@ def pick_tests(ctx):
     r, th = start(m); PCN.work(m, th)
     r = fn(m, 'pn_art_pick', 4, m.cstr(folder), key0, 0); PCN.work(m, m.thread)
     expect(site.urls()[-1] == site.urls()[8].replace('250x250-', '500x500-') and m.fs[f'{folder}/folder.jpg'] == JPG and m.fs[f'{folder}/cover.jpg'] == b'older', 'Deezer\'s cover: its 500 px picture; the existing folder.jpg (the one stock reads first) is replaced, cover.jpg untouched')
-    expect(f'{COVERS}/r{key0:08x}-168.jpg' in m.fs and f'{COVERS}/{0:08x}-168.jpg' not in m.fs, 'a zero key is no key: one cache file')
+    expect(f'{COVERS}/s{key0:08x}-168.jpg' in m.fs and f'{COVERS}/{0:08x}-168.jpg' not in m.fs, 'a zero key is no key: one cache file')
     # no folder: cache only; the card root is never made a folder
     site = Site(); m = machine(site=site); m.dirs.add(COVERS)
     r, th = start(m); PCN.work(m, th)
     fn(m, 'pn_art_pick', 1, 0, key0, 0); PCN.work(m, m.thread)
-    expect(fn(m, 'pn_pick_code') == 0 and f'{COVERS}/r{key0:08x}-168.jpg' in m.fs and not [p for p in m.fs if p.endswith(('cover.jpg', 'folder.jpg'))], 'no folder given: the cache only')
+    expect(fn(m, 'pn_pick_code') == 0 and f'{COVERS}/s{key0:08x}-168.jpg' in m.fs and not [p for p in m.fs if p.endswith(('cover.jpg', 'folder.jpg'))], 'no folder given: the cache only')
     # failures: download fails, not a picture, cache cannot be written
     for label, bad, code in (('a download that fails', {'rc': 22, 'code': 404}, PN['NET']), ('an answer that is not a picture', {'body': b'<html>x</html>'}, PN['NOTFEED'])):
         site = Site(**{'https://is1-ssl.mzstatic.com/image/thumb/Music115': lambda u, o, bad=bad: bad if '600x600bb' in u else {'body': JPG}})
@@ -648,9 +648,9 @@ def pick_tests(ctx):
                f'{label}: a fetch says {code} too and holds nothing')
     site = Site(); m = machine(site=site); m.dirs.update({folder, COVERS})
     r, th = start(m); PCN.work(m, th)
-    m.fail = {('rename', f'{COVERS}/r{key0:08x}-168.jpg')}
+    m.fail = {('rename', f'{COVERS}/s{key0:08x}-168.jpg')}
     fn(m, 'pn_art_pick', 0, m.cstr(folder), key0, 0); PCN.work(m, m.thread)
-    expect(fn(m, 'pn_pick_code') == PN['STORAGE'] and f'{COVERS}/r{key0:08x}-168.jpg.tmp' not in m.fs and f'{folder}/cover.jpg' not in m.fs, 'a cache file that cannot be published: PN_STORAGE, no temp file, no folder picture')
+    expect(fn(m, 'pn_pick_code') == PN['STORAGE'] and f'{COVERS}/s{key0:08x}-168.jpg.tmp' not in m.fs and f'{folder}/cover.jpg' not in m.fs, 'a cache file that cannot be published: PN_STORAGE, no temp file, no folder picture')
     # a PNG answer: the fetch keeps it as full.png, the pick shrinks it into the cache and writes no folder picture
     import zlib, struct
     def png(w, h):
@@ -666,7 +666,7 @@ def pick_tests(ctx):
     expect(fn(m, 'pn_pick_code') == 0 and m.fs.get(f'{ART_DIR}/full.png') == P and fn(m, 'pn_art_full_path', 0, buf, 200) == 1 and m.read_cstr(buf) == f'{ART_DIR}/full.png', 'a PNG answer is held as full.png')
     m.thread = None
     fn(m, 'pn_art_pick', 0, m.cstr(folder), key0, 0); PCN.work(m, m.thread)
-    expect(fn(m, 'pn_pick_code') == 0 and f'{COVERS}/r{key0:08x}-168.jpg' in m.fs and f'{folder}/cover.jpg' not in m.fs, 'and picked into the cache only (no folder picture of a PNG)')
+    expect(fn(m, 'pn_pick_code') == 0 and f'{COVERS}/s{key0:08x}-168.jpg' in m.fs and f'{folder}/cover.jpg' not in m.fs, 'and picked into the cache only (no folder picture of a PNG)')
     # a cancelled fetch holds nothing
     site = Site(); m = machine(site=site); m.dirs.update({folder, COVERS})
     r, th = start(m); PCN.work(m, th)

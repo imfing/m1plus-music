@@ -114,6 +114,8 @@ void pc_len_text(char *out, unsigned size, unsigned secs); /* "48m", "3h 40m": a
 int pc_cover_ok(const char *path);
 /* A picture file's kind and size from its header: 1 JPEG (*sof its start-of-frame marker: 0xc0 / 0xc1 baseline, 0xc2 progressive), 2 PNG (*sof 0), 0 anything else (then *w = *h = 0). */
 int pc_pic_info_fp(void *f, unsigned *w, unsigned *h, unsigned *sof);
+/* pc_pic_info_fp for a picture inside another file: the size bytes from base; nothing past them is read. */
+int pc_pic_info_at(void *f, unsigned base, unsigned size, unsigned *w, unsigned *h, unsigned *sof);
 int pc_pic_info(const char *path, unsigned *w, unsigned *h, unsigned *sof);
 
 /* The resume ring and the played marks. pc_state: PC_NEW (nothing saved), PC_PROGRESS (a place, *pos and *len set), PC_DONE (played). */

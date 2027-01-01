@@ -36,7 +36,7 @@ class Src(L.LVG):
             with Image.open(os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx', f'wf_spin{i}.png')) as im:
                 self.images[f'wf_spin{i}'] = (*im.size, im.convert('RGBA').tobytes())
 
-    def cover_path(self, i): return f"{sibling('sbapi').COVERS}/{i + 1:08x}-168.jpg"
+    def cover_path(self, i): return f"{sibling('sbapi').COVERS}/{i + 1:08x}-320.jpg"
 
     def rec(self, i, kind=8):
         if (i, kind) not in self.recs:

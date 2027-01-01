@@ -78,7 +78,7 @@ static struct {
 /* A chain of cover passes (the albums did not fit one set, CC_MAX_JOBS): where the next chunk's scan starts, kept while Home is in the background. Valid for the library signature (n, h)
  * and the mode (rebuild) it was taken for; oh is lib.oh then (the stored order: a reordered list shows there); rows / shelf make the rest of the order the chunk had. */
 static struct {
-    int valid, rebuild, shelf;
+    int valid, rebuild, shelf, missed; /* missed: hc_missed of the chunks before */
     unsigned n, h, cur, oh, rows[SH_TILES];
 } rs __attribute__((section(".scratch")));
 
@@ -87,8 +87,8 @@ static int hc_has(const char *p, const char *tag) {
     return !*tag;
 }
 
-/* One line "<tag> <decimal albums> <hex hash>"; 1 and the numbers when well formed. */
-static int hc_line(const char *p, const char *tag, unsigned *n, unsigned *h) {
+/* One line "<tag> <decimal albums> <hex hash><end>"; 1 and the numbers when well formed. */
+static int hc_line(const char *p, const char *tag, const char *end, unsigned *n, unsigned *h) {
     unsigned v = 0;
     int digits = 0;
     if (!hc_has(p, tag)) return 0;
@@ -98,7 +98,9 @@ static int hc_line(const char *p, const char *tag, unsigned *n, unsigned *h) {
     *n = v, v = 0, digits = 0;
     for (; (*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f'); ++p, ++digits)
         v = v * 16 + (unsigned)(*p <= '9' ? *p - '0' : *p - 'a' + 10);
-    if (!digits || (*p != '\n' && *p)) return 0;
+    if (!digits || !hc_has(p, end)) return 0;
+    for (; *end; ++end) ++p;
+    if (*p != '\n' && *p) return 0;
     *h = v;
     return 1;
 }
@@ -115,9 +117,9 @@ static void st_read(void) {
     if (n <= 0) return;
     buf[n] = 0;
     for (p = buf; *p;) {
-        if (!st.c && hc_line(p, "covers ", &st.cn, &st.ch)) st.c = 1;
-        if (!st.t && hc_line(p, "tracks ", &st.tn, &st.th)) st.t = 1;
-        if (!st.a && hc_line(p, "artists ", &st.an, &st.ah)) st.a = 1;
+        if (!st.c && hc_line(p, "covers ", " " ART_LETTER, &st.cn, &st.ch)) st.c = 1;
+        if (!st.t && hc_line(p, "tracks ", "", &st.tn, &st.th)) st.t = 1;
+        if (!st.a && hc_line(p, "artists ", "", &st.an, &st.ah)) st.a = 1;
         while (*p && *p != '\n') ++p;
         if (*p) ++p;
     }
@@ -127,7 +129,7 @@ static void st_read(void) {
 static int st_write(void) {
     char buf[96];
     unsigned o = 0;
-    if (st.c) o += (unsigned)snprintf(buf + o, sizeof buf - o, "covers %u %08x\n", st.cn, st.ch);
+    if (st.c) o += (unsigned)snprintf(buf + o, sizeof buf - o, "covers %u %08x " ART_LETTER "\n", st.cn, st.ch);
     if (st.t) o += (unsigned)snprintf(buf + o, sizeof buf - o, "tracks %u %08x\n", st.tn, st.th);
     if (st.a) o += (unsigned)snprintf(buf + o, sizeof buf - o, "artists %u %08x\n", st.an, st.ah);
     if (!o) {
@@ -444,6 +446,18 @@ static int hc_on_dscan(const void *unused) {
 
 static int hc_on_start(const void *unused);
 
+/* An album of this set, or of an earlier chunk of its chain, was left without a file: no covers line, so the next
+ * foreground looks for it again. */
+static int hc_missed(void) { return cc_build_missed() || (rs.valid && rs.missed); }
+
+/* The album pass ran to its end: every album has a file or a marker (covers line), and every artist a result (artists
+ * line, if all fitted). With an album missed a covers line that was there goes too (Rebuild Covers runs with a current one). */
+static void hc_stamp_pass(void) {
+    int covers = hc.need & 1, missed = covers && hc_missed();
+    if (missed) homecover_stamp_drop(1);
+    hc_stamp((covers && !missed ? 1 : 0) | (hc.aok ? 8 : 0));
+}
+
 static int hc_on_poll(const void *unused) {
     int done;
     (void)unused;
@@ -466,13 +480,10 @@ static int hc_on_poll(const void *unused) {
             if (hc.arebuild)
                 unlink(
                     AREBUILD_FILE); /* (an artist list too long for the set is done as far as it goes: the next pass makes the artists that have no result) */
-            hc_stamp(
-                (hc.need & 1 ? 1 : 0) |
-                (hc.aok
-                     ? 8
-                     : 0)); /* every album has a file or a marker now (covers line), and every artist a result (artists line, if all fitted); a stalled set stamps neither: the hung album has .bad but the rest may not have been looked at, and the next foreground scans again and skips it */
+            hc_stamp_pass(); /* (a stalled set stamps nothing: the hung album has .bad but the rest may not have been looked at, and the next foreground scans again and skips it) */
             rs.valid = 0;
         } else if (again) {
+            rs.missed = hc_missed();
             rs.valid = 1, rs.rebuild = hc.rebuild, rs.n = lib.n,
             rs.h =
                 lib.h; /* the chunk finished: the next one starts where this scan stopped (an unfinished chunk leaves the record at its own start) */
@@ -654,7 +665,7 @@ static int hc_on_start(const void *unused) {
     if (!cc_build_start()) { /* nothing missing, no card, no space, no thread: the set is already freed */
         hc.own = 0;
         if (nothing && !hc.trunc)
-            hc_stamp((hc.need & 1 ? 1 : 0) | (hc.aok ? 8 : 0)),
+            hc_stamp_pass(),
                 rs.valid =
                     0; /* nothing missing (not: nothing queued for want of memory): the cache is complete (the other refusals leave the line: Home asks again) */
         hc.need &= nothing && !hc.trunc ? 3 : 2;
@@ -763,7 +774,7 @@ void homecover_start(void *win) {
 }
 
 /* Settings > Developer > Clear Cover Cache (after its confirm): every file in ART_DIR is removed (Cover Flow's position is outside it):
- * the r<key>-168.jpg pictures, their empty no-art markers, the .bad markers and .inflight (dot files are listed too), .tmp leftovers and the stale old-format files. HC_CLEAR_N unlinks a tick on a
+ * the s<key>-168.jpg pictures, their empty no-art markers, the .bad markers and .inflight (dot files are listed too), .tmp leftovers and the stale old-format files. HC_CLEAR_N unlinks a tick on a
  * one-shot that re-arms itself (the directory handle is kept between ticks), so a big cache never blocks input; the timer needs no page, it
  * ends with the last file. A pending Rebuild Covers request goes too (every cover is missing now, the next Home build makes them all). */
 #define HC_CLEAR_N 32
@@ -855,10 +866,10 @@ static struct {
     char last[64]; /* the Status text the page shows now */
 } cp __attribute__((section(".scratch")));
 
-/* r<8 hex>-168.jpg exactly: the current cache name; anything else in the folder is an old or temporary file. */
+/* s<8 hex>-168.jpg exactly: the current cache name; anything else in the folder is an old or temporary file. */
 static int cp_is_pic(const char *name) {
     int i;
-    if (name[0] != 'r') return 0;
+    if (name[0] != ART_LETTER[0]) return 0;
     for (i = 1; i <= 8; ++i)
         if (!((name[i] >= '0' && name[i] <= '9') || (name[i] >= 'a' && name[i] <= 'f'))) return 0;
     return !strcmp(name + 9, "-168.jpg");

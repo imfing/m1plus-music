@@ -110,7 +110,7 @@ class LabelMachine(SelectMachine):
             p = art_file(a2)
             self.fake_calls.append(('cover', a2))
             if p in self.present:   # (the source's file: Navidrome's folder, named by the 8 hex digits of the key the page reads it back by)
-                n = '/mnt/mmc/.m1plus/subsonic/covers/%08x-168.jpg' % a2
+                n = '/mnt/mmc/.m1plus/subsonic/covers/%08x-320.jpg' % a2
                 self.present.add(n); self.files[n] = self.files.get(p, 4096)
                 if 'file://' + p in self.images: self.images['file://' + n] = self.images['file://' + p]
                 self.u.mem_write(a3, n.encode() + b'\0'); return 1

@@ -210,8 +210,8 @@ CF_FRAME_Y, CF_ALBUM_Y, CF_ALBUM_H, CF_ARTIST_Y, CF_ARTIST_H = pod_ui.cover_layo
 
 
 def art_file(key):
-    """The thumbnail cache file of an album key: r<key>-168.jpg (the size is in the name, the letter the sampling: patch/covercache.c cc_path)."""
-    return f'/mnt/mmc/.m1plus/covers/r{key:08x}-{O["ART_SIZE"]}.jpg'
+    """The thumbnail cache file of an album key: s<key>-168.jpg (the size is in the name, the letter says how it was made: patch/covercache.c cc_path)."""
+    return f'/mnt/mmc/.m1plus/covers/s{key:08x}-{O["ART_SIZE"]}.jpg'
 REC_SIZE = 0x58
 
 

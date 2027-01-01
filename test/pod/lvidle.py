@@ -347,7 +347,7 @@ def dispatch_tests(ctx):
 
 HI_TMP = '/tmp/m1plus-npcover.jpg'
 WORKER_SYMS = ('cc_build_open', 'cc_build_add_aspect', 'cc_build_add_dur', 'cc_build_dur', 'cc_build_start',
-               'cc_build_done', 'cc_build_total', 'cc_build_stop', 'cc_build_busy', 'cc_build_stalled')
+               'cc_build_done', 'cc_build_total', 'cc_build_stop', 'cc_build_busy', 'cc_build_stalled', 'cc_build_other')
 
 
 class LVIW(LVI):
@@ -356,7 +356,7 @@ class LVIW(LVI):
         super().__init__(**kw)
         for n in WORKER_SYMS:
             self.handlers[PSYMS[n]] = n
-        self.w_held = self.w_other = self.w_stalled = False
+        self.w_held = self.w_other = self.w_stalled = self.w_not_stock = False
         self.w_dur = dur
         if dur:
             self.handlers[PSYMS['dur_song']] = 'dur_song'
@@ -399,6 +399,8 @@ class LVIW(LVI):
             ret = self.w_done
         elif name == 'cc_build_total':
             ret = self.w_total
+        elif name == 'cc_build_other':
+            ret = int(self.w_not_stock)
         elif name == 'cc_build_stalled':
             ret = int(self.w_stalled)
         elif name == 'cc_build_stop':
@@ -637,6 +639,69 @@ def hires_cover_tests(ctx):
            f'failed mid-stream hi-res upgrade preserves live 280 px cover intact (rows={scan_rows[0]}, before={snap_before}, after={snap_after})')
     m.destroy()
     expect(list(m.owned.values()) == [65536] and not m.bitmaps, 'clean destroy after failed hi-res upgrade')
+
+    # 7. Status Bar ON (bare=False, 264 px) with a small stock cover file (90x90 < 264, e.g. FLAC icon or tiny
+    #    embedded art): starts 320 px worker during normal playback and upgrades the 264 px cover in place.
+    m = LVIW(bare=False)
+    set_idle(m, 0)
+    m.album()
+    m.w_stops = 0
+    m.tap_at(120, L.NP_ROW); m.settle()
+    m.play(m.songs, 1); m.status, m.pt = 2, (0, 200, 1)
+    buf90 = io.BytesIO()
+    Image.new('RGB', (90, 90), (10, 200, 30)).save(buf90, 'JPEG')
+    jpg90 = buf90.getvalue()
+    m.COVER = '/tmp/coverpic.jpg'
+    m.present.add(m.COVER); m.fs[m.COVER] = jpg90; m.files[m.COVER] = len(jpg90)
+    m.contents = {m.COVER: jpg90}
+    m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_EMBEDDED'])
+    m.parsed(1)
+    m.tick(40); m.settle()
+    expect(len(m.w_jobs) == 1 and m.w_jobs[0][1:] == (HI_TMP, 320, O['COVER_SRC_EMBEDDED']),
+           f'bare=False with 90x90 stock cover starts 320 px worker immediately ({m.w_jobs})')
+    m.finish_hi(320, 320, pat320)
+    m.tick(10); m.settle()
+    expect(not m.w_held and m.px(160, 140) != green and m.px(80, 90) != m.px(200, 200),
+           f'bare=False upgrades 264 px cover in place from 320 px replacement ({m.px(160, 140):#x})')
+    m.destroy()
+    expect(list(m.owned.values()) == [65536] and not m.bitmaps, 'clean destroy after small-cover Status Bar ON upgrade')
+
+    # 7b. Status Bar ON and a FLAC file whose cover stock took from the file: ours is made although stock's is as large, and shown when it is another picture;
+    #     an MP3 file's is not made.
+    for label, path, other in (('flac, another picture', '/mnt/mmc/m/2.flac', True), ("flac, stock's picture", '/mnt/mmc/m/2.flac', False), ('mp3', '/mnt/mmc/m/2.mp3', None)):
+        m = LVIW(bare=False); m.w_not_stock = bool(other)
+        set_idle(m, 0); m.album(); m.tap_at(120, L.NP_ROW); m.settle()
+        m.setword(m.songs[1] + O['REC_PATH'], m.cstr(path)); m.present.add(path)
+        buf = io.BytesIO(); Image.new('RGB', (264, 264), (10, 200, 30)).save(buf, 'JPEG')
+        m.COVER = '/tmp/coverpic.jpg'; m.contents = {m.COVER: buf.getvalue()}; m.fs[m.COVER] = buf.getvalue()
+        m.reports(1); m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_EMBEDDED']); m.tick(40); m.settle()
+        was = m.px(160, 140)
+        expect(len(m.w_jobs) == (other is not None), f'{label}: {"extracted" if other is not None else "not extracted"} with the Status Bar on ({m.w_jobs})')
+        if other is not None: m.finish_hi(320, 320, pat320); m.tick(10); m.settle()
+        expect((m.px(160, 140) != was) == bool(other), f'{label}: {"ours replaces it" if other else "it stays"} ({was:#x}, {m.px(160, 140):#x})')
+        m.destroy()
+
+    # 8. Two albums whose files start with the same small icon: stock's files are the same bytes, our 320 px covers are not. The next
+    #    album never keeps the last one's; a track of the same album does, and so does another album when stock's own picture is shown.
+    for label, not_stock, side, albums, want in (('another album, our own picture', True, 90, ('One', 'Two'), 2), ('the same album', True, 90, ('One', 'One'), 1),
+                                                 ("another album, stock's picture", False, 264, ('One', 'Two'), 1), ('another album, a large first picture that is not the cover', True, 264, ('One', 'Two'), 2)):
+        m = LVIW(bare=True); m.w_not_stock = not_stock
+        set_idle(m, 0); m.album(); m.w_stops = 0
+        m.tap_at(120, L.NP_ROW); m.settle()
+        m.COVER = '/tmp/coverpic.jpg'
+        buf = io.BytesIO(); Image.new('RGB', (side, side), (10, 200, 30)).save(buf, 'JPEG')
+        m.contents = {m.COVER: buf.getvalue()}
+        for i, album in enumerate(albums, 1):
+            m.setword(m.songs[i] + O['REC_ALBUM'], m.cstr(album))
+            m.fs[m.COVER] = buf.getvalue()
+            m.reports(i); m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_EMBEDDED'])
+            m.tick(40); m.settle()
+            if i == 1:
+                m.finish_hi(320, 320, pat320); m.tick(10); m.settle()
+                sharp = m.px(80, 90), m.px(160, 140)
+        kept = (m.px(80, 90), m.px(160, 140)) == sharp
+        expect(len(m.w_jobs) == want and kept == (want == 1) and sharp[1] != green, f'{label}: {"kept" if want == 1 else "extracted again"} (jobs {len(m.w_jobs)}, kept {kept})')
+        m.destroy()
 
 
 def same_cover(m, i):

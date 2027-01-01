@@ -254,7 +254,7 @@ def conf(ctx):
     expect(call(m3, 'sba_configured') == 1 and call(m3, 'sba_conf_user_set', 'u') == 0, 'a trailing newline is tolerated and the password is the rest of the line')
     # a changed server drops the cache, the manifest stays; Sign Out drops everything but the music manifest
     m = machine()
-    for p in ('albums.idx', 'songs.idx', 'al/x.idx', 'ar/y.idx', 'pl/z.idx', 'nd/dir/d1.idx', 'covers/00000001-168.jpg', 'sync.txt'):
+    for p in ('albums.idx', 'songs.idx', 'al/x.idx', 'ar/y.idx', 'pl/z.idx', 'nd/dir/d1.idx', 'covers/00000001-320.jpg', 'sync.txt'):
         m.put(f'{ND}/{p}', b'x')
     m.put(f'{ND}/dl.idx', b'manifest')
     call(m, 'sba_conf_password_set', 'other')
@@ -825,7 +825,7 @@ def star(ctx):
            'the worker ran both in order: star then unstar, the file is off, the overlay gone')
 
 
-def gray_cover(fmt, side=168):
+def gray_cover(fmt, side=320):
     b = io.BytesIO()
     Image.new('L', (side, side), 90).save(b, fmt)
     return b.getvalue()
@@ -843,10 +843,10 @@ def cover(ctx):
     site = Site(getCoverArt={'body': JPEG})
     m = machine(site=site)
     path = m.alloc(128)
-    expect(call(m, 'sba_cover_path', path, 128, 'al-a1_5f3a') == 0 and m.read_cstr(path) == f'{COVERS}/{fnv("al-a1_5f3a"):08x}-168.jpg', 'the cover file is in Navidrome\'s own folder, named by the cover id')
+    expect(call(m, 'sba_cover_path', path, 128, 'al-a1_5f3a') == 0 and m.read_cstr(path) == f'{COVERS}/{fnv("al-a1_5f3a"):08x}-320.jpg', 'the cover file is in Navidrome\'s own folder, named by the cover id')
     expect(not m.read_cstr(path).startswith('/mnt/mmc/.m1plus/covers/') and call(m, 'sba_cover_path', path, 16, 'x') == -1 and call(m, 'sba_cover_path', path, 128, '') == -1,
            'never Cover Flow\'s folder; a small buffer or an empty id is refused')
-    want = f'{COVERS}/{fnv("al-a1_5f3a"):08x}-168.jpg'
+    want = f'{COVERS}/{fnv("al-a1_5f3a"):08x}-320.jpg'
     expect(call(m, 'sba_cover_have', 'al-a1_5f3a') == 0, 'no file yet')
     r, th = ask(m, 'sba_cover', 'al-a1_5f3a')
     expect(r == 0 and th is not None and state(m, K['COVER'], 'al-a1_5f3a')[0] == ST['LOAD'], 'a missing cover is queued')
@@ -854,7 +854,7 @@ def cover(ctx):
     expect(r2 == 0 and th2 is None, 'the same cover is not queued twice')
     drain(m, th)
     q = site.query(0)
-    expect(site.views() == ['getCoverArt'] and q['id'] == 'al-a1_5f3a' and q['size'] == '168', 'getCoverArt with the id and size 168')
+    expect(site.views() == ['getCoverArt'] and q['id'] == 'al-a1_5f3a' and q['size'] == '320', 'getCoverArt with the id and size 320')
     expect(m.fs.get(want) == JPEG and state(m, K['COVER'], 'al-a1_5f3a') == (ST['OK'], 0) and call(m, 'sba_cover_have', 'al-a1_5f3a') == 1 and not [p for p in m.fs if p.endswith('.tmp')],
            'the picture is written whole and atomically into the covers folder')
     expect(not [p for p in m.fs if p.startswith('/mnt/mmc/.m1plus/covers')], 'nothing under Cover Flow\'s own folder')
@@ -875,8 +875,8 @@ def cover(ctx):
     for fmt in ('JPEG', 'PNG'):
         m = machine(site=Site(getCoverArt={'body': gray_cover(fmt)}))
         run_one(m, 'sba_cover', 'gray')
-        got = m.fs.get(f'{COVERS}/{fnv("gray"):08x}-168.jpg', b'')
-        expect(jpeg_of(got) == ('RGB', (168, 168)) and not [p for p in m.fs if p.endswith('.tmp')], f'a greyscale {fmt} is saved in colour ({jpeg_of(got)})')
+        got = m.fs.get(f'{COVERS}/{fnv("gray"):08x}-320.jpg', b'')
+        expect(jpeg_of(got) == ('RGB', (320, 320)) and not [p for p in m.fs if p.endswith('.tmp')], f'a greyscale {fmt} is saved in colour ({jpeg_of(got)})')
     # the server has none: an empty marker
     m = machine(site=Site(getCoverArt={'rc': 22, 'code': 404}))
     run_one(m, 'sba_cover', 'c5')
@@ -886,7 +886,7 @@ def cover(ctx):
     # Navidrome's stand-in for an artist or album with no art is a WebP served as it is (never resized): no art, the same marker, not a parse error
     m = machine(site=Site(getCoverArt={'body': b'RIFF\x1a\0\0\0WEBPVP8 ' + bytes(40)}))
     run_one(m, 'sba_cover', 'ar-c7')
-    expect(state(m, K['COVER'], 'ar-c7') == (ST['FAIL'], R['NOTFOUND']) and call(m, 'sba_cover_have', 'ar-c7') == -1 and m.fs.get(f'{COVERS}/{fnv("ar-c7"):08x}-168.jpg') == b'', 'a WebP answer is the server\'s stand-in picture: an empty marker, no art')
+    expect(state(m, K['COVER'], 'ar-c7') == (ST['FAIL'], R['NOTFOUND']) and call(m, 'sba_cover_have', 'ar-c7') == -1 and m.fs.get(f'{COVERS}/{fnv("ar-c7"):08x}-320.jpg') == b'', 'a WebP answer is the server\'s stand-in picture: an empty marker, no art')
     m = machine(site=Site(getCoverArt={'rc': 7}))
     run_one(m, 'sba_cover', 'c6')
     expect(state(m, K['COVER'], 'c6') == (ST['FAIL'], R['NET']) and call(m, 'sba_cover_have', 'c6') == 0, 'a network error leaves no marker (it is asked again later)')
@@ -901,7 +901,7 @@ def cover(ctx):
     albums = [dict(id=f'al{i}', cover=f'al-al{i}_5f') for i in range(1, 6)] + [dict(id='nocover', cover='')]   # (written in albums.idx order; the hashes are not in id order)
     seed(m, f'{ND}/albums.idx', 'album', albums)
     buf = m.alloc(128)
-    file = lambda cover: f'{COVERS}/{fnv(cover):08x}-168.jpg'
+    file = lambda cover: f'{COVERS}/{fnv(cover):08x}-320.jpg'
 
     def track_cover(album, own, ask=1): return call(m, 'sba_track_cover', album, own, buf, 128, ask)
 
@@ -946,6 +946,48 @@ def cover(ctx):
            'an albcov.idx row that does not name the album in albums.idx: ignored, the song\'s own cover is asked for')
 
 
+def oldcover(ctx):
+    """The covers of 1.14 (168 px) after an update: shown until the 320 px file is there, removed by it, and only the covers are fetched again."""
+    expect = ctx.expect
+    OLD = gray_cover('JPEG', 168)
+    old = lambda c: f'{COVERS}/{fnv(c):08x}-168.jpg'
+    new = lambda c: f'{COVERS}/{fnv(c):08x}-320.jpg'
+    m = machine(site=Site(getCoverArt={'body': JPEG}))
+    m.put(old('c1'), OLD)
+    p = m.alloc(160)
+    expect(call(m, 'sba_cover_hash_path', fnv('c1'), p, 160) == 0 and m.read_cstr(p) == old('c1') and call(m, 'sba_cover_have', 'c1') == 0, 'a tile reads the old file; it does not count as the cover')
+    r, th = ask(m, 'sba_cover_get', 'c1', p, 160)
+    expect(r == 1 and m.read_cstr(p) == old('c1') and th, 'a row shows the old file and asks for the new one')
+    drain(m, th)
+    expect(m.fs.get(new('c1')) == JPEG and old('c1') not in m.fs and call(m, 'sba_cover_get', 'c1', p, 160) == 1 and m.read_cstr(p) == new('c1'), 'the new file replaces it')
+    expect(call(m, 'sba_cover_hash_path', fnv('c9'), p, 160) == 0 and m.read_cstr(p) == new('c9'), 'neither there: the path of the new one')
+    m = machine(site=Site(getCoverArt={'rc': 7}))
+    m.put(old('c2'), OLD)
+    run_one(m, 'sba_cover', 'c2')
+    r, th = ask(m, 'sba_cover_get', 'c2', p := m.alloc(160), 160)
+    expect(r == 1 and m.read_cstr(p) == old('c2') and not th and old('c2') in m.fs, 'no answer from the server: the old file stays and is shown, not asked again')
+    m = machine(site=Site(getCoverArt={'rc': 22, 'code': 404}))
+    m.put(old('c3'), OLD)
+    run_one(m, 'sba_cover', 'c3')
+    expect(m.fs.get(new('c3')) == b'' and old('c3') not in m.fs and call(m, 'sba_cover_get', 'c3', m.alloc(160), 160) == -1, 'the server has no picture any more: the marker, the old file gone')
+    # a finished fill of 1.14 (four numbers): the next kick fetches the covers, not the songs
+    site, songs, ids = bg_lib()
+    m = bg_machine(site)
+    bg_run(m)
+    sig, stage, cur, when, px = bg_stage(m)
+    expect((stage, px) == (5, 320), 'bg.txt keeps the size of the covers')
+    for a in ids: m.fs.pop(new(f'al-{a}')); m.put(old(f'al-{a}'), OLD)
+    m.put(f'{ND}/bg.txt', f'{sig} 5 0 {when}\n'.encode())
+    n = len(site.urls)
+    r, th = ask(m, 'sba_bg_kick')
+    expect(th is not None, 'a fill made at another size is not finished')
+    drain(m, th)
+    expect(site.views()[n:] == ['getCoverArt'] * len(ids) and bg_stage(m)[1] == 5 and bg_stage(m)[4] == 320 and all(new(f'al-{a}') in m.fs and old(f'al-{a}') not in m.fs for a in ids),
+           f'only the covers are fetched again ({site.views()[n:]})')
+    r, th = ask(m, 'sba_bg_kick')
+    expect(th is None, 'and then it is done')
+
+
 def play(ctx):
     expect = ctx.expect
     m = machine()
@@ -986,11 +1028,11 @@ def play(ctx):
            'sba_rec_track maps a queue record back to its track id, "" for anything else')
     expect([call(m, 'sba_rec_size', rec[i]) for i in range(3)] == [1000, 2000, 3000] and call(m, 'sba_rec_size', -999) == 0 and call(m, 'sba_rec_size', 5) == 0,
            'sba_rec_size: the server size noted with the queue, 0 for an unknown or local record')
-    m.put(f'{COVERS}/{fnv("cv-t1"):08x}-168.jpg', JPEG)
+    m.put(f'{COVERS}/{fnv("cv-t1"):08x}-320.jpg', JPEG)
     record = m.alloc(0x60)
     m.setword(record, rec[1] & 0xffffffff)
     p = call(m, 'sba_now_cover', record)
-    expect(p and m.read_cstr(p) == f'{COVERS}/{fnv("cv-t1"):08x}-168.jpg', 'sba_now_cover: the playing record -> its cover file in the Navidrome folder')
+    expect(p and m.read_cstr(p) == f'{COVERS}/{fnv("cv-t1"):08x}-320.jpg', 'sba_now_cover: the playing record -> its cover file in the Navidrome folder')
     m.setword(record, rec[2] & 0xffffffff)
     r, th = ask(m, 'sba_now_cover', record)
     expect(r == 0 and th and state(m, K['COVER'], 'cv-t2') == (ST['LOAD'], 0), 'no cover file yet: NULL, and the cover is asked for')
@@ -1002,14 +1044,14 @@ def play(ctx):
     # sba_rec_cover: the same lookup with its answer kept apart (1 there, 0 on its way, -1 none)
     path = m.alloc(160)
     m.setword(record, rec[1] & 0xffffffff)
-    expect(call(m, 'sba_rec_cover', record, path, 160) == 1 and m.read_cstr(path) == f'{COVERS}/{fnv("cv-t1"):08x}-168.jpg', 'sba_rec_cover: 1 and the path of a cached cover')
+    expect(call(m, 'sba_rec_cover', record, path, 160) == 1 and m.read_cstr(path) == f'{COVERS}/{fnv("cv-t1"):08x}-320.jpg', 'sba_rec_cover: 1 and the path of a cached cover')
     m.setword(record, rec[0] & 0xffffffff)
     r, th = ask(m, 'sba_rec_cover', record, path, 160)
     expect(r == 0 and th, 'sba_rec_cover: a cover not cached yet is asked for and answers 0 (look again)')
     drain(m, th)
     m.setword(record, rec[2] & 0xffffffff)
     expect(call(m, 'sba_rec_cover', record, path, 160) == -1, 'sba_rec_cover: a cover whose ask failed answers -1 (the placeholder), not asked again')
-    m.put(f'{COVERS}/{fnv("cv-t0"):08x}-168.jpg', b'')
+    m.put(f'{COVERS}/{fnv("cv-t0"):08x}-320.jpg', b'')
     m.setword(record, rec[0] & 0xffffffff)
     expect(call(m, 'sba_rec_cover', record, path, 160) == -1, 'sba_rec_cover: the server has no picture (an empty marker file): -1')
     m.setword(record, 7)
@@ -1227,7 +1269,7 @@ def bg(ctx):
     out = m.alloc(8)
     expect(call(m, 'sba_album_tracks', 'a2', out) == 30 and len(site.urls) == n0, 'sba_album_tracks answers from the derived file')
     expect([call(m, 'sba_cover_have', f'al-{a}') for a in ids] == [1, 1, 1], 'every album\'s cover is cached at the list size')
-    expect([site.query(i)['id'] for i in range(7, 10)] == ['al-a0', 'al-a1', 'al-a2'] and site.query(7)['size'] == '168', 'covers in the albums\' order, at SBA_COVER_PX')
+    expect([site.query(i)['id'] for i in range(7, 10)] == ['al-a0', 'al-a1', 'al-a2'] and site.query(7)['size'] == '320', 'covers in the albums\' order, at SBA_COVER_PX')
     expect(bg_stage(m)[1] == 5 and not [p for p in m.fs if p.endswith('.tmp')], 'the cursor file says done; no temp file')
     # a second sync of the same library: A and B do not run again; nothing is requested for them
     n = len(site.urls)
@@ -1373,8 +1415,8 @@ def bg(ctx):
     site.routes['getAlbumList2'] = {'body': ok_json(albumList2={'album': [dict(id=a, name=f'Album {a}', artist='Art', songCount=3, **({} if a == 'a4' else {'coverArt': f'al-{a}'})) for a in ids]})}
     site.routes['getCoverArt'] = lambda url, o: {'rc': 22, 'code': 404} if parse_qs(urlparse(url).query)['id'][0] == 'al-a3' else {'body': JPEG}
     m = bg_machine(site)
-    m.put(f'{COVERS}/{fnv("al-a0"):08x}-168.jpg', JPEG)   # cached
-    m.put(f'{COVERS}/{fnv("al-a2"):08x}-168.jpg', b'')    # known to have no art
+    m.put(f'{COVERS}/{fnv("al-a0"):08x}-320.jpg', JPEG)   # cached
+    m.put(f'{COVERS}/{fnv("al-a2"):08x}-320.jpg', b'')    # known to have no art
     seen = []
     cover_route = site.routes['getCoverArt']
     holder['m'] = m
@@ -1404,13 +1446,13 @@ def bg(ctx):
     m = bg_machine(site)
     seen = []
     art_route(site, m, seen)
-    m.put(f'{COVERS}/{fnv("ar-r0"):08x}-168.jpg', JPEG)
-    m.put(f'{COVERS}/{fnv("ar-r5"):08x}-168.jpg', b'')
+    m.put(f'{COVERS}/{fnv("ar-r0"):08x}-320.jpg', JPEG)
+    m.put(f'{COVERS}/{fnv("ar-r5"):08x}-320.jpg', b'')
     bg_run(m)
     got = [site.query(i)['id'] for i, vname in enumerate(site.views()) if vname == 'getCoverArt']
     expect(got == ['al-a0', 'al-a1', 'ar-r1', 'ar-r2', 'ar-r3'], f'the albums\' covers, then only the artists\' missing pictures in artists.idx order ({got})')
     expect([s for s in seen if s[0].startswith('ar-')] == [('ar-r1', (3, 0, 3)), ('ar-r2', (3, 1, 3)), ('ar-r3', (3, 2, 3))], f'progress kind 3: the total is what was missing when the stage began ({seen})')
-    expect(call(m, 'sba_cover_have', 'ar-r1') == 1 and call(m, 'sba_cover_have', 'ar-r2') == -1 and call(m, 'sba_cover_have', 'ar-r3') == -1 and m.fs[f'{COVERS}/{fnv("ar-r3"):08x}-168.jpg'] == b''
+    expect(call(m, 'sba_cover_have', 'ar-r1') == 1 and call(m, 'sba_cover_have', 'ar-r2') == -1 and call(m, 'sba_cover_have', 'ar-r3') == -1 and m.fs[f'{COVERS}/{fnv("ar-r3"):08x}-320.jpg'] == b''
            and call(m, 'sba_cover_have', 'ar-r4') == 0 and bg_stage(m)[1] == 5 and call(m, 'sba_bg_progress', 0, 0) == 0,
            'a 404 and a WebP leave the empty marker and count as fetched; the artist with no id is left out; the fill is done')
     p, n = m.alloc(256), len(site.urls)
@@ -1419,7 +1461,7 @@ def bg(ctx):
     # a second run (a week later): nothing is fetched again; a picture removed from the card is the only one fetched
     n = len(site.urls)
     m.wall += 7 * 86400
-    m.fs.pop(f'{COVERS}/{fnv("ar-r1"):08x}-168.jpg')
+    m.fs.pop(f'{COVERS}/{fnv("ar-r1"):08x}-320.jpg')
     r, th = ask(m, 'sba_bg_kick')
     drain(m, th)
     got = [site.query(i)['id'] for i in range(n, len(site.urls)) if site.views()[i] == 'getCoverArt']
@@ -1502,7 +1544,7 @@ def bg(ctx):
     m = bg_machine(site)
     seen = []
     art_route(site, m, seen)
-    for i in (0, 1, 2, 3, 5): m.put(f'{COVERS}/{fnv(f"ar-r{i}"):08x}-168.jpg', JPEG)
+    for i in (0, 1, 2, 3, 5): m.put(f'{COVERS}/{fnv(f"ar-r{i}"):08x}-320.jpg', JPEG)
     bg_run(m)
     expect(not [s for s in seen if s[0].startswith('ar-')] and bg_stage(m)[1] == 5 and call(m, 'sba_bg_progress', 0, 0) == 0, 'nothing missing: no request and the fill is done')
 
@@ -1601,7 +1643,7 @@ def bg(ctx):
     site, songs, ids = bg_lib()
     m = bg_machine(site)
     bg_run(m)
-    sig, _, _, when = bg_stage(m)
+    sig, _, _, when, _ = bg_stage(m)
     m.fs.pop(f'{ND}/al/a1.idx'), m.fs.pop(f'{ND}/al/a2.idx')
     m.fs[f'{ND}/al/a0.idx'] = b'stale'
     m.put(f'{ND}/bg.txt', f'{sig} 2 1 {when}\n'.encode())
@@ -1778,7 +1820,7 @@ def hearts(ctx):
            'an unstar cancelled during its request is not reverted (starred.idx stays without the track), the overlay is released and the status cleared')
 
 
-SECTIONS = [conf, guard, cache, trial, worker, sync, songs, folders, star, hearts, cover, play, urls, bg, big]
+SECTIONS = [conf, guard, cache, trial, worker, sync, songs, folders, star, hearts, cover, oldcover, play, urls, bg, big]
 
 
 def run(ctx):

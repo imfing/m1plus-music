@@ -184,6 +184,7 @@ __attribute__((noinline)) unsigned np_cover_sig(const char *path, int src) {
     if (size <= 0) return 0;
     track = cc_playing();
     h = np_hash(track ? cc_str(track, REC_PATH) : "");
+    h = (h ^ np_hash(path)) * FNV_PRIME;
     h = (h ^ (unsigned)size) * FNV_PRIME;
     h = (h ^ (unsigned)src) * FNV_PRIME;
     return h | !h;

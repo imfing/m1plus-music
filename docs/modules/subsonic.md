@@ -104,7 +104,7 @@ when `src` is set.
 | Albums, Artists, Playlists, Favorites | the sync: root opens with a cache over 15 min old and Wi-Fi up, or Sync Now | `albums.idx`, `artists.idx`, `playlists.idx`, `starred.idx`, replaced whole (`getAlbumList2`, 250 a call) |
 | An album's, artist's or playlist's tracks | when its page opens (cache first, refresh follows); an album's also from the Background fill | `al/<id>.idx`, `ar/<id>.idx`, `pl/<id>.idx` |
 | Songs | the Background fill (`search3`, empty query, 100 a page); the Songs list also pages as it is scrolled | `songs.idx`, `songs.part` while paging |
-| Covers | `getCoverArt` at 168 px (`SBA_COVER_PX`): visible rows, plus every album and artist picture after a sync | `covers/<hash of coverArt id>-168.jpg`; an empty file = no art; a greyscale one is saved again in colour (`pv_colour`) |
+| Covers | `getCoverArt` at 320 px (`SBA_COVER_PX`): visible rows, plus every album and artist picture after a sync | `covers/<hash of coverArt id>-320.jpg`; an empty file = no art; a greyscale one is saved again in colour (`pv_colour`); a file of `SBA_COVER_OLD_PX` is shown until then |
 | Album cover by id | with the sync | `albcov.idx` (per album: hashes of its id and cover id, its row) |
 | Fill cursor | with the fill | `bg.txt` |
 | Search | `search3` | `search.idx`, `search-al.idx`, `search-ar.idx`, `search-history` |
@@ -132,7 +132,7 @@ After the sync the same worker loads metadata while nothing else asks, only with
    `al/<id>.idx` for each album whose rows equal its `songCount`.
 2. **Covers**, then 3. **artist pictures** (at most 6,000), one `getCoverArt` a step.
 4. **Done** until the library signature in `sync.txt` changes (song count, seconds, album count, newest album time)
-   or `SBA_BG_MAX_AGE` (7 days) passes.
+   or `SBA_BG_MAX_AGE` (7 days) passes. Another `SBA_COVER_PX` than `bg.txt` names goes back to step 2.
 
 - **Yields to pages:** one bounded step at a time, only with no request waiting; a transfer is cut off when one
   arrives. It waits while a download runs.

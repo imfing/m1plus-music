@@ -1069,6 +1069,13 @@ static int sba_webp(const unsigned char *d, unsigned n) {
            d[10] == 'B' && d[11] == 'P';
 }
 
+static int sba_size_path(char *out, unsigned cap, unsigned hash, unsigned px);
+
+static void sba_cover_old_drop(const char *cover) {
+    char old[SBA_PATH];
+    if (!sba_size_path(old, sizeof old, sba_fnv(cover), SBA_COVER_OLD_PX)) unlink(old);
+}
+
 static int sba_run_cover(sba_wk_t *w, const char *cover) {
     char path[SBA_PATH], extra[32], tmp[SBA_PATH + 8];
     int code, have;
@@ -1085,7 +1092,7 @@ static int sba_run_cover(sba_wk_t *w, const char *cover) {
     if ((code == SBA_NOTFOUND && w->sink->http_status == 404) ||
         (!code && sba_webp((const unsigned char *)w->sink->data,
                            w->sink->used))) { /* no art: an empty marker, so the page does not ask again */
-        sba_wtext(path, tmp, "", 0, 0644);
+        if (!sba_wtext(path, tmp, "", 0, 0644)) sba_cover_old_drop(cover);
         sba_cbump();
         return SBA_NOTFOUND;
     }
@@ -1099,6 +1106,7 @@ static int sba_run_cover(sba_wk_t *w, const char *cover) {
         unlink(tmp);
         return SBA_STORAGE;
     }
+    sba_cover_old_drop(cover);
     sba_cbump();
     return SBA_OK;
 }
@@ -1109,6 +1117,7 @@ static int sba_cover_mark(const char *cover) {
     if (sba_cover_path(path, sizeof path, cover)) return 0;
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     if (sba_wtext(path, tmp, "", 0, 0644)) return 0;
+    sba_cover_old_drop(cover);
     sba_cbump();
     return 1;
 }
@@ -1319,8 +1328,8 @@ static int sba_run(sba_wk_t *w, sba_slot_t *s) {
 enum { BGS_NONE = 0, BGS_PAGE, BGS_DERIVE, BGS_COVERS, BGS_ARTISTS, BGS_DONE };
 
 typedef struct {
-    unsigned sig, stage, gcur,
-        when; /* the library signature, the stage, the album the derive reached, when the fill started / finished */
+    unsigned sig, stage, gcur, when,
+        px; /* the library signature, the stage, the album the derive reached, when the fill started / finished, the covers' size */
 } sba_bgs_t;
 
 typedef struct {
@@ -1342,7 +1351,7 @@ static struct {
 
 static int sba_bg_read(sba_bgs_t *s) {
     char text[64];
-    unsigned i, v[4] = {0, 0, 0, 0}, k = 0;
+    unsigned i, v[5] = {0, 0, 0, 0, 0}, k = 0;
     int fd = open(SBA_BG_STATE, O_RDONLY, 0), r;
     memset(s, 0, sizeof *s);
     if (fd < 0) return 0;
@@ -1350,19 +1359,22 @@ static int sba_bg_read(sba_bgs_t *s) {
     close(fd);
     if (r <= 0) return 0;
     text[r] = 0;
-    for (i = 0; text[i] && k < 4; ++i) {
+    for (i = 0; text[i] && k < 5; ++i) {
         if (text[i] >= '0' && text[i] <= '9')
             v[k] = v[k] * 10 + (unsigned)(text[i] - '0');
         else if (text[i] == ' ')
             ++k;
     }
-    s->sig = v[0], s->stage = v[1], s->gcur = v[2], s->when = v[3];
+    s->sig = v[0], s->stage = v[1], s->gcur = v[2], s->when = v[3], s->px = v[4];
+    if (s->stage > BGS_COVERS && s->px != SBA_COVER_PX)
+        s->stage = BGS_COVERS; /* the covers are of another size: only they are fetched again */
     return s->sig != 0;
 }
 
 static void sba_bg_write(const sba_bgs_t *s) {
     char text[64];
-    unsigned n = (unsigned)snprintf(text, sizeof text, "%u %u %u %u\n", s->sig, s->stage, s->gcur, s->when);
+    unsigned n =
+        (unsigned)snprintf(text, sizeof text, "%u %u %u %u %u\n", s->sig, s->stage, s->gcur, s->when, SBA_COVER_PX);
     sba_wtext(SBA_BG_STATE, SBA_DIR "/bg.tmp", text, n, 0644);
 }
 
@@ -2150,10 +2162,12 @@ int sba_star(const sba_track_t *t, int on) {
 }
 
 /* Covers */
-static int sba_hash_path(char *out, unsigned cap, unsigned hash) {
-    if (!out || cap < sizeof SBA_COVER_DIR + 17) return -1; /* "/" + 8 hex + "-168.jpg" + NUL */
-    return snprintf(out, cap, SBA_COVER_DIR "/%08x-%u.jpg", hash, SBA_COVER_PX) < (int)cap ? 0 : -1;
+static int sba_size_path(char *out, unsigned cap, unsigned hash, unsigned px) {
+    if (!out || cap < sizeof SBA_COVER_DIR + 17) return -1; /* "/" + 8 hex + "-320.jpg" + NUL */
+    return snprintf(out, cap, SBA_COVER_DIR "/%08x-%u.jpg", hash, px) < (int)cap ? 0 : -1;
 }
+
+static int sba_hash_path(char *out, unsigned cap, unsigned hash) { return sba_size_path(out, cap, hash, SBA_COVER_PX); }
 
 int sba_cover_path(char *out, unsigned cap, const char *cover) {
     if (!cover || !cover[0]) return -1;
@@ -2176,7 +2190,19 @@ int sba_cover_have(const char *cover) {
     return sba_file_have(path);
 }
 
-int sba_cover_hash_path(unsigned hash, char *out, unsigned cap) { return sba_hash_path(out, cap, hash); }
+/* The picture there is at SBA_COVER_OLD_PX while the file at SBA_COVER_PX is not there: 1 and its path in out. Else 0, and out is the
+ * path at SBA_COVER_PX. */
+static int sba_cover_old(char *out, unsigned cap, unsigned hash) {
+    if (!sba_size_path(out, cap, hash, SBA_COVER_OLD_PX) && sba_file_have(out) > 0) return 1;
+    sba_hash_path(out, cap, hash);
+    return 0;
+}
+
+int sba_cover_hash_path(unsigned hash, char *out, unsigned cap) {
+    if (sba_hash_path(out, cap, hash)) return -1;
+    if (!sba_file_have(out)) sba_cover_old(out, cap, hash);
+    return 0;
+}
 
 unsigned sba_cover_hash(const char *path) {
     unsigned h = 0;
@@ -2205,7 +2231,12 @@ static int sba_cover_id(const char *cover, char *path, unsigned cap, int ask) {
     int have, code;
     if (!cover || !cover[0] || sba_cover_path(path, cap, cover)) return -1;
     have = sba_file_have(path);
-    if (have || !ask) return have;
+    if (have) return have;
+    if (sba_cover_old(path, cap, sba_fnv(cover))) { /* shown meanwhile, also with no Wi-Fi */
+        if (ask && sba_state(SBA_K_COVER, cover, (int *)0) != SBA_ST_FAIL) sba_cover(cover);
+        return 1;
+    }
+    if (!ask) return 0;
     if (sba_state(SBA_K_COVER, cover, (int *)0) == SBA_ST_FAIL) return -1;
     code = sba_cover(cover);
     return code == SBA_OK || code == SBA_QFULL ? 0 : -1;
@@ -2256,7 +2287,8 @@ int sba_track_cover(const char *album_id, const char *own, char *path, unsigned 
         sba_album_t a;
         unsigned total;
         int have = sba_file_have(path);
-        if (have || !ask) return have; /* (the file phase 2 fetched for the album: nothing else is read) */
+        if (have) return have; /* (the file phase 2 fetched for the album: nothing else is read) */
+        if (!ask) return sba_cover_old(path, cap, e->cover);
         if (sba_bg_albums(e->row, 1, &a, &total) == 1 && sba_row_is(&a, album_id) && a.cover[0])
             return sba_cover_id(a.cover, path, cap, 1);
     }

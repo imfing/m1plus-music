@@ -1,12 +1,14 @@
 /* Cover cache and album helpers shared by the pages that show album art (patch/coverflow.c, patch/albums.c).
- * The cache design (one JPEG per album, /mnt/mmc/.m1plus/covers/r<key>-168.jpg, an empty file marking "no
+ * The cache design (one JPEG per album, /mnt/mmc/.m1plus/covers/s<key>-168.jpg, an empty file marking "no
  * art"): see docs/modules/coverflow.md.
  */
 #pragma once
 
 #define CARD_DIR \
     "/mnt/mmc/.m1plus" /* the one hidden folder the payload keeps on the card: covers/ (the cache), daily-mix/ (the Daily Mix: tracks, art), durations (the track durations table), the Cover Flow position and recently-played (the Home shelf's albums); made by the writers, only while the card is mounted */
-#define ART_DIR CARD_DIR "/covers" /* the cache: r<key>-168.jpg per album, an empty file for "no art" */
+#define ART_DIR CARD_DIR "/covers" /* the cache: s<key>-168.jpg per album, an empty file for "no art" */
+#define ART_LETTER \
+    "s" /* how a cover is made, the first letter of its file (cc_path) and the end of Home's covers stamp: bump it when that changes */
 
 /* Pure pixel helpers, also built for the host (test/coverflow.py). */
 unsigned cc_fnv(unsigned h, const char *s);
@@ -200,7 +202,7 @@ void *cc_playing(void); /* the stSongInfo of the track the player is on, NULL if
  * A card job that hangs: ART_DIR/.inflight (ART_DIR is .m1plus/covers on the card, hidden in Finder) is a small text record of the job being extracted, written once the stock parser lock is held:
  *   m1plus cover 1 / key: <8 hex> / build: <the player's build tag> / track: <path> / end
  * (a `\` or newline in a path is written `\\` or `\n`, any other control byte `\xNN`; no `end` line: cut short). cc_build_open turns a leftover one (the last run died or hung) into
- * r<key>-168.jpg.try (an empty file; a power-off is no proof), and a second leaves r<key>-168.jpg.bad, a text record of the same shape with `result: interrupted twice`, `phase: unknown` and the track
+ * s<key>-168.jpg.try (an empty file; a power-off is no proof), and a second leaves s<key>-168.jpg.bad, a text record of the same shape with `result: interrupted twice`, `phase: unknown` and the track
  * (a finished job for the key removes the .try; an .inflight with no valid key line is removed and blames no one; a cut one still strikes, with `track: unknown`); every set skips a key with a .bad (existence only; cc_clear_bad, called when Rebuild Covers is requested, removes them all). cc_build_done,
  * which the pages poll, also stops a set whose done counter has not moved for CC_STALL_MS and then returns total: the worker is orphaned as by cc_build_stop, the job is marked .bad (and its .inflight removed) if its extraction had begun,
  * with `result: timed out`, the `phase:` where the worker's progress stopped (embedded art: reading tags, shrinking, stock fallback; folder: scanning, image shrinking, stock fallback; not that a file is corrupt) and, when known, `image: <path> WxH jpeg|png [progressive|baseline]`.
@@ -237,7 +239,7 @@ int cc_build_add_file(
         px); /* a transient job instead: the album's art fitted inside px x px (never upscaled; kept only when its longer side is px) into the file dst through dst.tmp, no cache file, no marker (the Pod's cover pane, docs/modules/ipod.md) */
 int cc_build_add_aspect(
     const char *track, const char *dst, unsigned px,
-    int source); /* cc_build_add_file for Now Playing's 320 px art, from stock's cover source only (2 embedded, 3 folder; any other: 0, nothing added; the other source is never a substitute): a picture whose longer side is exactly px keeps its aspect ratio and stock's resize is never the fallback */
+    int source); /* cc_build_add_file for Now Playing's 320 px art, from stock's cover source (2 embedded, 3 folder; any other: 0, nothing added; a tiny embedded picture under ART_SIZE or a FLAC icon falls back to a larger folder image): a picture whose longer side is exactly px keeps its aspect ratio and stock's resize is never the fallback */
 int cc_build_start(
     void); /* 1: the worker runs. 0: nothing to build, card full (MIN_FREE_MB), or no thread: the set is freed */
 int cc_build_done(void); /* albums finished so far (advances as files appear) */
@@ -252,6 +254,13 @@ int cc_build_orphan(
 void cc_clear_bad(void); /* removes every .bad under ART_DIR (the Rebuild Covers request) */
 int cc_build_truncated(
     void); /* the set's last cc_build_near_step could not queue an album (set full, or out of memory): some albums were not queued; kept like stalled, until the next cc_build_open */
+int cc_build_other(
+    void); /* the set's transient picture is not the one stock shows for the track (another picture of the FLAC file, or the folder's): two tracks with the same stock file may differ in it. Kept like stalled */
+int cc_flac_path(
+    const char *
+        path); /* a .flac name. Stock shows such a file's first picture, which may not be the one the covers are made from (cc_build_other) */
+int cc_build_missed(
+    void); /* an album of the set was left without a file although it may have art (the card refused a move, or the picture could not be copied): the cache is not complete. Kept like stalled */
 int cc_build_stalled(
     void); /* the last set ended because build_watch gave up on it (also after it is freed, until the next cc_build_open): its albums were not all built */
 /* Albums by distance from row `centre` (the centre, then one after, one before, ...), as the shared album order shows them

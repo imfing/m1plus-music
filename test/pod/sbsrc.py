@@ -546,7 +546,7 @@ def play(ctx):
     copy = m.new_deque(list(m.deques[h]))
     r, q = playit(m, copy, 0)
     expect(r == 0 and len(q) == 2, 'a list handed back as the page holds it plays')
-    cover = f'{SA.COVERS}/{SA.fnv("cv-al1"):08x}-168.jpg'
+    cover = f'{SA.COVERS}/{SA.fnv("cv-al1"):08x}-320.jpg'
     m.put(cover, SA.JPEG)
     expect(m.read_cstr(m.call(PSYMS['sba_now_cover'], a0=m.played[0][0], count=2000000)) == cover, 'Now Playing\'s cover map is filled from the records (the playing track\'s album cover file, not its own mf-x)')
 
@@ -586,11 +586,11 @@ def extras(ctx):
     r, th = SD.add(m2, SD.track('d9', 'Nine'))
     expect(r == 0 and call(m2, F_GEN, LIB) != g0, 'and when a download is queued')
     # cover
-    path = f'{SA.COVERS}/{SA.fnv("cv-al1"):08x}-168.jpg'
+    path = f'{SA.COVERS}/{SA.fnv("cv-al1"):08x}-320.jpg'
     m.put(path, SA.JPEG)
     buf = m.alloc(256)
     expect(call(m, F_COVER, LIB, r1, 0, buf, 256) == 1 and m.read_cstr(buf) == path, f'cover: a track shows its album\'s file (cv-al1, not its own cv-t1) -> 1 and its path ({m.read_cstr(buf)})')
-    m.put(f'{SA.COVERS}/{SA.fnv("cv-t2"):08x}-168.jpg', b'')
+    m.put(f'{SA.COVERS}/{SA.fnv("cv-t2"):08x}-320.jpg', b'')
     expect(call(m, F_COVER, LIB, r2, 0, buf, 256) == -1, 'an empty marker file (the server has no art): -1')
     expect(call(m, F_COVER, LIB, r3, 0, buf, 256) == -1, 'a track with no cover id (and an album that is not known): -1')
     m.fs.pop(path)
@@ -604,9 +604,9 @@ def extras(ctx):
     # an artist row: its own picture (getArtists' coverArt id, an ar- id), the file by that id, never an album's
     seed(m, 'artists.idx', 'artist', [dict(id='r1', name='With Picture', cover='ar-r1', albums=2), dict(id='r2', name='No Id', cover='', albums=1), dict(id='r3', name='No Art', cover='ar-r3', albums=1), dict(id='r4', name='Not Yet', cover='ar-r4', albums=1)])
     ah2, ars, _ = listing(m, LS_ARTISTS)
-    apath = f'{SA.COVERS}/{SA.fnv("ar-r1"):08x}-168.jpg'
+    apath = f'{SA.COVERS}/{SA.fnv("ar-r1"):08x}-320.jpg'
     m.put(apath, SA.JPEG)
-    m.put(f'{SA.COVERS}/{SA.fnv("ar-r3"):08x}-168.jpg', b'')
+    m.put(f'{SA.COVERS}/{SA.fnv("ar-r3"):08x}-320.jpg', b'')
     ar_ = [deque_row(m, ah2, i) for i in range(4)]
     expect(call(m, F_COVER, LIB, ar_[0], 0, buf, 256) == 1 and m.read_cstr(buf) == apath, 'an artist with a picture file: 1 and the path')
     expect(call(m, F_COVER, LIB, ar_[1], 0, buf, 256) == -1 and call(m, F_COVER, LIB, ar_[2], 0, buf, 256) == -1, 'an artist with no coverArt id, or whose file is the empty marker: -1 (the placeholder)')
@@ -990,7 +990,7 @@ def trackcover(ctx):
     h = listing(m, LS_SONGS, deque_row(m, ah, 0))[0]
     r = [m.deques[h][i] for i in range(len(items))]
     buf = m.alloc(256)
-    file = lambda cover: f'{SA.COVERS}/{SA.fnv(cover):08x}-168.jpg'
+    file = lambda cover: f'{SA.COVERS}/{SA.fnv(cover):08x}-320.jpg'
     asked = lambda: [site.query(i)['id'] for i, v in enumerate(site.views()) if v == 'getCoverArt']
 
     def cover(rec): return call(m, F_COVER, LIB, rec, 0, buf, 256)

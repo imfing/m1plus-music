@@ -23,7 +23,7 @@ def fixture(name):
         return f.read()
 
 
-def cover_file(cover=COVER_ID): return '%s/%08x-168.jpg' % (SA.COVERS, SA.fnv(cover))
+def cover_file(cover=COVER_ID): return '%s/%08x-320.jpg' % (SA.COVERS, SA.fnv(cover))
 
 
 def demo_site(**routes):

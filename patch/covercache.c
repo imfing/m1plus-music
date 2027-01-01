@@ -1,6 +1,6 @@
 /* The cover cache and the album helpers Cover Flow and the Albums grid share.
  *
- * One JPEG per album, /mnt/mmc/.m1plus/covers/r<key>-168.jpg, written by the one worker thread below (started by
+ * One JPEG per album, /mnt/mmc/.m1plus/covers/s<key>-168.jpg, written by the one worker thread below (started by
  * Cover Flow's Preparing screen, its Rebuild Covers, or the Albums page in the background); key = FNV-1a of the artist then the album, so the same album has the same file
  * wherever it is listed. Readers decode through the stock image loader (JPEG and PNG to RGBA8888) and
  * reduce the centred square to the size they draw: nearest for Cover Flow's depth textures, an area
@@ -336,12 +336,12 @@ unsigned cc_key_of(const char *artist, const char *album) {
 
 unsigned cc_album_key(void *r) { return cc_key_of(cc_str(r, REC_ARTIST), cc_str(r, REC_ALBUM)); }
 
-/* ART_DIR/r<key>-168.jpg<suffix>: the cache files carry their size, so the 140 px files of the earlier
- * builds are never scaled up, and the prefix says how the cover was made: r = from an album's first track (what f meant) by the area average of pv_cover (art_embedded, art_folder
- * below). It supersedes f (first track, stock's bilinear resize) and the unprefixed files (any track): neither is read again, so every cover is made once more. Bump the letter when the way a
- * cover is made changes. out holds at least 64 bytes. */
+/* ART_DIR/s<key>-168.jpg<suffix>: the cache files carry their size, so files of another size are never scaled
+ * up, and the letter (ART_LETTER) says how the cover was made: s = from an album's first track by the area average of
+ * pv_cover, the picture chosen by art_flac_scan and art_make. Files of another letter are never read (but see
+ * art_last_letter), so every cover is made once more. out holds at least 64 bytes. */
 char *cc_path(char *out, unsigned size, unsigned key, const char *suffix) {
-    snprintf(out, size, ART_DIR "/r%08x-" CF_STR(ART_SIZE) ".jpg%s", key, suffix);
+    snprintf(out, size, ART_DIR "/" ART_LETTER "%08x-" CF_STR(ART_SIZE) ".jpg%s", key, suffix);
     return out;
 }
 
@@ -1582,7 +1582,7 @@ static struct {
     volatile int
         stalled; /* build_watch gave up on the set (kept after it is freed, until the next open: cc_build_stalled) */
     unsigned cur,
-        orphan_at; /* the card job's key, and whether art_lock has written its .inflight (began); when the worker was orphaned */
+        orphan_at; /* the card job's key, and whether art_begin has written its .inflight (began); when the worker was orphaned */
     volatile int began;
     volatile unsigned seq,
         claimed; /* the job sequence (started under cb_mutex); the key build_watch gave up on (read by the worker to undo its .bad on a late success) */
@@ -1591,6 +1591,8 @@ static struct {
     img_t img; /* its image (same rules) */
     volatile int
         truncated; /* cc_build_near_step could not queue an album (the set was full, or no memory): cc_build_truncated, kept like stalled */
+    volatile int other; /* cc_build_other, kept like stalled */
+    volatile int missed; /* cc_build_missed, kept like stalled */
 } cb __attribute__((section(".scratch")));
 
 /* Ours, zero-filled like stock's parse_cover_mutex (a default mutex): serialises a job's start (cur, began, seq) with build_watch's claim of a stalled job. Never held over extraction or file I/O. */
@@ -1702,39 +1704,6 @@ static int card_space(const char *dir) {
     return m1_free_kb(dir, &kb) && kb >= MIN_FREE_MB << 10;
 }
 
-/* The longer side of the JPEG at path (its SOF marker, in the first 4 KB: the stock encoder's files have a short header), 0 when it cannot be read. */
-static unsigned jpeg_long_side(const char *path) {
-    unsigned char b[4096];
-    unsigned n, i = 2, w, h;
-    void *f = fopen(path, "rb");
-    if (!f) return 0;
-    n = (unsigned)fread(b, 1, sizeof b, f);
-    fclose(f);
-    if (n < 4 || b[0] != 0xff || b[1] != 0xd8) return 0;
-    while (i + 9 < n) {
-        unsigned m;
-        if (b[i] != 0xff) {
-            ++i;
-            continue;
-        }
-        m = b[i + 1];
-        if (m == 0xff) {
-            ++i;
-            continue;
-        }
-        if (m >= 0xc0 && m <= 0xcf && m != 0xc4 && m != 0xc8 && m != 0xcc) {
-            h = (unsigned)b[i + 5] << 8 | b[i + 6], w = (unsigned)b[i + 7] << 8 | b[i + 8];
-            return w > h ? w : h;
-        }
-        if (m == 0xd8 || (m >= 0xd0 && m <= 0xd7) || m == 0x01) {
-            i += 2;
-            continue;
-        }
-        i += 2 + ((unsigned)b[i + 2] << 8 | b[i + 3]);
-    }
-    return 0;
-}
-
 /* ---- The extraction: stock's two art calls, with the resize replaced. Stock's calls run under parse_cover_mutex (the whole call, as stock's do: /tmp/.tmp_picture is shared with the
  * stock threads); of ours only taglib_album_picture does, and our resize runs outside it on a private copy. Any failure of ours hands the same album to the stock call, so a cover is never lost; a picture smaller than the size (stock copies it, or encodes it again as it is)
  * and an interlaced PNG are stock's too. docs/modules/covercache.md "Cover resampling". */
@@ -1750,12 +1719,10 @@ static unsigned jpeg_long_side(const char *path) {
     ART_DIR \
     "/.inflight" /* the text record (r_head, track, end) of the album being extracted: left behind, the run died or hung on it */
 
-/* parse_cover_mutex, taken unless the set was cancelled while waiting for it (0: not held, nothing to extract). The first time for a card job the extraction begins: .inflight is written
- * (an album that only waited for the lock is not to blame), and only then `began` is set under cb_mutex, so a claim (which needs `began`) always finds the journal and unlinks it. */
-static int art_lock(int phase, const char *track) {
-    int first;
-    pthread_mutex_lock((void *)PARSE_COVER_MUTEX);
-    first = cb.cur && !cb.began && !cb.cancelled;
+/* The start of a job's extraction. The first time for a card job .inflight is written, and only then `began` is set under cb_mutex, so a claim (which needs `began`) always finds the journal
+ * and unlinks it. 0 if the set was cancelled. */
+static int art_begin(int phase, const char *track) {
+    int first = cb.cur && !cb.began && !cb.cancelled;
     if (first) {
         unsigned key = cb.cur;
         rec_t r;
@@ -1764,10 +1731,9 @@ static int art_lock(int phase, const char *track) {
         r_write(INFLIGHT, &r);
     }
     pthread_mutex_lock(cb_mutex);
-    if (cb.cancelled) { /* claimed while this job waited */
+    if (cb.cancelled) { /* (also claimed while this job waited) */
         pthread_mutex_unlock(cb_mutex);
         if (first) unlink(INFLIGHT);
-        pthread_mutex_unlock((void *)PARSE_COVER_MUTEX);
         return 0;
     }
     if (first) cb.began = 1;
@@ -1776,21 +1742,200 @@ static int art_lock(int phase, const char *track) {
     return 1;
 }
 
-/* The embedded picture, as toolsGetAlbumCover finds it (taglib_album_picture: 2 a JPEG, 1 a PNG, saved to TAG_TMP, moved to TAG_COPY under the lock), shrunk by pv_cover. No picture, or
- * one pv_cover refuses (PV_REFUSED): 0, and stock's call is not made (it would ask taglib the same, or decode it). */
-static int art_embedded(const char *track, const char *dst, unsigned px, int aspect) {
-    int kind, r = 0;
+/* parse_cover_mutex, then art_begin under it: an album that only waited for the lock is not to blame. 0: cancelled, the lock not held. */
+static int art_lock(int phase, const char *track) {
+    pthread_mutex_lock((void *)PARSE_COVER_MUTEX);
+    if (art_begin(phase, track)) return 1;
+    pthread_mutex_unlock((void *)PARSE_COVER_MUTEX);
+    return 0;
+}
+
+/* The FLAC file had no picture for us and taglib is asked: the job is as if it had not begun, so one that only waits
+ * for parse_cover_mutex is not blamed (art_lock begins it again). */
+static void art_unbegin(void) {
+    int was;
+    pthread_mutex_lock(cb_mutex);
+    was = cb.cur && cb.began && !cb.cancelled;
+    if (was) cb.began = 0, cb.phase = PH_NONE;
+    pthread_mutex_unlock(cb_mutex);
+    if (was) unlink(INFLIGHT);
+}
+
+/* An embedded picture. */
+typedef struct {
+    unsigned off, len; /* its bytes in the FLAC file */
+    unsigned w, h, sof;
+    int kind; /* 1 JPEG, 2 PNG */
+    int rank; /* flac_rank */
+    int icon; /* a FLAC file icon */
+    int first; /* the file's first picture, the one stock takes */
+} art_pic_t;
+
+static unsigned pic_side(const art_pic_t *p) { return p->w > p->h ? p->w : p->h; }
+
+#define FLAC_MAX_AT 0x70000000u /* no metadata block is looked for past this offset */
+
+static unsigned flac_be32(const unsigned char *b) {
+    return (unsigned)b[0] << 24 | (unsigned)b[1] << 16 | (unsigned)b[2] << 8 | b[3];
+}
+
+int cc_flac_path(const char *path) {
+    const char *dot = (const char *)0;
+    for (; *path; ++path)
+        if (*path == '.') dot = path;
+    return dot && !cc_nocase(dot, ".flac");
+}
+
+static int flac_read(void *f, unsigned off, void *buf, unsigned n) {
+    return !fseek(f, (long)off, 0) && fread(buf, 1, n, f) == n;
+}
+
+/* Which picture is the album's cover: the Front Cover (3), then Other (0, what most taggers write), then any other
+ * type, then a file icon (1, 2). A Front Cover under ART_SIZE gives way to a larger Other, never to a back cover, a
+ * booklet page or a photo of the artist. */
+static int flac_rank(unsigned type, int decent) {
+    if (type == 3) return decent ? 5 : 3;
+    if (type == 0) return decent ? 4 : 2;
+    return type != 1 && type != 2;
+}
+
+static int flac_better(const art_pic_t *a, const art_pic_t *b) {
+    if (a->rank != b->rank) return a->rank > b->rank;
+    if (pic_side(a) != pic_side(b)) return pic_side(a) > pic_side(b);
+    return (unsigned long long)a->w * a->h > (unsigned long long)b->w * b->h;
+}
+
+/* The offset of "fLaC", after an ID3v2 tag if there is one. 0 if this is not a FLAC file. */
+static int flac_start(void *f, unsigned *at) {
+    unsigned char h[10];
+    unsigned n = (unsigned)fread(h, 1, sizeof h, f);
+    *at = 0;
+    if (n < 4) return 0;
+    if (n == sizeof h && h[0] == 'I' && h[1] == 'D' && h[2] == '3' && h[3] < 0xff && h[4] < 0xff &&
+        !((h[6] | h[7] | h[8] | h[9]) & 0x80)) {
+        *at = 10u + ((unsigned)h[6] << 21 | (unsigned)h[7] << 14 | (unsigned)h[8] << 7 | h[9]) +
+              ((h[5] & 0x10) ? 10u : 0u);
+        if (!flac_read(f, *at, h, 4)) return 0;
+    }
+    return h[0] == 'f' && h[1] == 'L' && h[2] == 'a' && h[3] == 'C';
+}
+
+/* The PICTURE block whose body is the bytes p..end. 1 if it can be the cover, PV_REFUSED if only its size forbids it, else 0. */
+static int flac_picture(void *f, unsigned p, unsigned end, art_pic_t *pic) {
+    unsigned char h[20];
+    unsigned type, n;
+    if (end - p < 8 || !flac_read(f, p, h, 8)) return 0;
+    type = flac_be32(h), n = flac_be32(h + 4), p += 8; /* the MIME type */
+    if (n > end - p) return 0;
+    p += n;
+    if (end - p < 4 || !flac_read(f, p, h, 4)) return 0;
+    n = flac_be32(h), p += 4; /* the description */
+    if (n > end - p) return 0;
+    p += n;
+    if (end - p < 20 || !flac_read(f, p, h, 20)) return 0;
+    n = flac_be32(h + 16), p += 20; /* the picture (the size fields before it are often wrong) */
+    if (n > end - p) return 0;
+    pic->off = p, pic->len = n;
+    pic->kind = pc_pic_info_at(f, p, n, &pic->w, &pic->h, &pic->sof);
+    if (!pic->w || !pic->h) return 0;
+    if (pic->kind == 1 && pic->sof != 0xc0 && pic->sof != 0xc1 && pic->sof != 0xc2) return 0;
+    if (n > (pic->kind == 1 ? TAG_LIMIT_B : TAG_LIMIT_A)) return 0;
+    if (pic->sof == 0xc2 && (pic->w > 8192 || pic->h > 8192 || pic->w * pic->h > PV_COVER_PROGRESSIVE_PX))
+        return PV_REFUSED;
+    pic->icon = type == 1 || type == 2;
+    pic->rank = flac_rank(type, pic_side(pic) >= ART_SIZE);
+    return 1;
+}
+
+/* The best picture of every FLAC METADATA_BLOCK_PICTURE (type 6), by flac_better. Stock's taglib_album_picture only reads
+ * pictureList().front() regardless of type or size. 1: found. -1: none, and taglib is not to be asked: one was refused for
+ * its size, or every block was read and none is a picture (FLAC::File::pictureList has the same blocks). 0: taglib may know. */
+static int flac_scan(const char *track, art_pic_t *best) {
+    unsigned char h[4];
+    unsigned start, at, end;
+    int blocks = 0, last = 0, any = 0, n = 0, found = 0, refused = 0;
+    void *f = fopen(track, "rb");
+    if (!f) return 0;
+    if (!flac_start(f, &start)) {
+        fclose(f);
+        return 0;
+    }
+    for (at = start + 4; !last && blocks++ < 256 && at <= FLAC_MAX_AT && !cb.cancelled; at = end) {
+        art_pic_t pic;
+        int r;
+        if (!flac_read(f, at, h, 4)) break;
+        at += 4, end = at + ((unsigned)h[1] << 16 | (unsigned)h[2] << 8 | h[3]);
+        if (end > FLAC_MAX_AT) break;
+        last = h[0] >> 7;
+        if ((h[0] & 0x7f) != 6) continue;
+        any = 1;
+        if (end - at < 32) continue; /* (taglib drops it too) */
+        r = flac_picture(f, at, end, &pic);
+        pic.first = !n++;
+        if (r == PV_REFUSED) refused = 1;
+        if (r == 1 && (!found || flac_better(&pic, best))) *best = pic, found = 1;
+    }
+    fclose(f);
+    if (found) return 1;
+    return refused || (last && !any && !start) ? -1 : 0;
+}
+
+/* flac_scan as a job that has begun before the file is opened, so a read that hangs is recorded. It stays begun unless
+ * taglib is asked next, which waits for parse_cover_mutex. */
+static int art_flac_scan(const char *track, art_pic_t *best) {
+    int r;
+    if (!cc_flac_path(track) || !art_begin(PH_EMB_TAGS, track)) return 0;
+    r = flac_scan(track, best);
+    if (!r) art_unbegin();
+    return r;
+}
+
+static int art_flac_copy(const char *track, unsigned off, unsigned len, const char *dst) {
+    unsigned char buf[4096];
+    void *in = fopen(track, "rb"), *out = (void *)0;
+    unsigned left = len;
+    int ok = 0;
+    if (!in || fseek(in, (long)off, 0)) goto done;
+    out = fopen(dst, "wb");
+    if (!out) goto done;
+    while (left && !cb.cancelled) {
+        unsigned take = left < sizeof buf ? left : (unsigned)sizeof buf;
+        if (fread(buf, 1, take, in) != take || fwrite(buf, 1, take, out) != take) goto done;
+        left -= take;
+    }
+    ok = !left && !cb.cancelled;
+done:
+    if (out && fclose(out)) ok = 0;
+    if (in) fclose(in);
+    if (!ok) unlink(dst);
+    return ok;
+}
+
+/* The embedded picture, left in TAG_COPY for art_make (which removes it): for FLAC the best of all, so a small icon ahead
+ * of the front cover is not chosen; otherwise the one taglib_album_picture saves to TAG_TMP (2 JPEG, 1 PNG), moved under
+ * the lock. 0 if there is none to use; -1 if there is one that could not be copied now: taglib would give the first one. */
+static int art_embedded(const char *track, const char *dst, art_pic_t *pic) {
+    int r = art_flac_scan(track, pic);
+    if (r < 0) return 0;
+    if (r) {
+        if (art_flac_copy(track, pic->off, pic->len, TAG_COPY)) return 1;
+        if (!pic->first) return -1;
+    }
     if (!art_lock(PH_EMB_TAGS, track)) return 0;
-    kind = taglib_album_picture(track, (char *)dst, TAG_LIMIT_A, TAG_LIMIT_B);
-    if ((kind == 1 || kind == 2) && rename(TAG_TMP, TAG_COPY))
+    r = taglib_album_picture(track, (char *)dst, TAG_LIMIT_A, TAG_LIMIT_B);
+    if ((r == 1 || r == 2) && rename(TAG_TMP, TAG_COPY))
         unlink(TAG_TMP), unlink(TAG_COPY); /* (a stale copy is never shrunk instead: stock is asked) */
     pthread_mutex_unlock((void *)PARSE_COVER_MUTEX);
-    if (kind != 1 && kind != 2) return 0;
-    at(PH_EMB_SHRINK, "embedded", 0, 0, kind == 2 ? 1 : 2, 0); /* (the picture is not opened again to say more) */
-    if (!access(TAG_COPY, 4)) r = aspect ? pv_cover_aspect(TAG_COPY, dst, px) : pv_cover(TAG_COPY, dst, px);
-    unlink(TAG_COPY);
-    if (aspect) return r == 1; /* (stock's resize would stretch an exact-size picture) */
-    if (r != 0 && r != -1) return r == 1; /* done, or refused */
+    if (r != 1 && r != 2) return 0;
+    memset(pic, 0, sizeof *pic);
+    pc_pic_info(TAG_COPY, &pic->w, &pic->h, &pic->sof);
+    pic->kind = r == 2 ? 1 : 2, pic->first = 1;
+    return 1;
+}
+
+/* Stock's own call for the embedded picture. */
+static int art_stock(const char *track, const char *dst, unsigned px) {
+    int r;
     if (!art_lock(PH_EMB_STOCK, track)) return 0;
     r = toolsGetAlbumCover(track, dst, px, px) == 1;
     pthread_mutex_unlock((void *)PARSE_COVER_MUTEX);
@@ -1813,8 +1958,9 @@ static int fl_ext(const char *name) { /* the last extension is .jpg, .png or .jp
 /* Stock's choice of the folder picture (toolsGetExternCover 0x5ef470..0x5ef978): the regular files with those extensions, in readdir order; then for each of folder.png, folder.jpg,
  * folder.jpeg, cover.png, cover.jpg, cover.jpeg, <track>.png, <track>.jpg, <track>.jpeg in that order the file of that name (any case) moves to the front, so the order tried is the
  * reverse of that list for the files that exist (<track>.jpeg first, folder.png last of them), then the others as listed. The first whose header is a picture within stock's
- * file size limit goes to pv_cover. 1 when the cover was made; any other outcome is stock's own call (which does the same walk again and handles what is left). */
-static int art_folder(const char *track, const char *dst, unsigned px, int aspect) {
+ * file size limit goes to pv_cover. 1 when the cover was made; any other outcome is stock's own call (which does the same walk again and handles what is left), unless no_stock is set
+ * (fallback from a tiny embedded picture or a file icon: only a picture >= ART_SIZE counts, and one under px is kept at its own size). */
+static int art_folder(const char *track, const char *dst, unsigned px, int aspect, int no_stock) {
     static const char *const pri[6] = {"folder.png", "folder.jpg", "folder.jpeg",
                                        "cover.png",  "cover.jpg",  "cover.jpeg"};
     static const char *const ext[3] = {".png", ".jpg", ".jpeg"};
@@ -1831,7 +1977,7 @@ static int art_folder(const char *track, const char *dst, unsigned px, int aspec
     }
     if (dot) base[dot - 1] = 0; /* the name without its last extension */
     names = calloc(FL_MAX, FL_NAME);
-    at(PH_FOLDER_SCAN, "", 0, 0, 0, 0);
+    if (!no_stock) at(PH_FOLDER_SCAN, "", 0, 0, 0, 0);
     d = names ? opendir(dir) : (void *)0;
     if (!d) {
         free(names);
@@ -1854,9 +2000,9 @@ static int art_folder(const char *track, const char *dst, unsigned px, int aspec
     closedir(d);
     for (p = 0; p < 10 && !done; ++p)
         for (i = 0; i < n && !done; ++i) {
-            unsigned w, h, sof;
+            unsigned w, h, sof, fside;
             long size;
-            int kind;
+            int kind, own;
             void *f;
             if (rank[i] != p) continue;
             snprintf(path, sizeof path, "%s/%s", dir, names[i]);
@@ -1870,49 +2016,85 @@ static int art_folder(const char *track, const char *dst, unsigned px, int aspec
                 fclose(f);
                 continue;
             }
+            fside = w > h ? w : h;
+            if (no_stock && fside < ART_SIZE) {
+                fclose(f);
+                continue;
+            }
+            own = no_stock && fside < px;
             at(PH_FOLDER_SHRINK, path, w, h, (unsigned)kind, sof);
-            r = pv_cover_fp(f, kind, w, h, sof, dst, px, aspect), done = 1;
+            r = pv_cover_fp(f, kind, w, h, sof, dst, own ? fside : px, aspect || own), done = 1;
             fclose(f);
         }
     free(names);
     if (r == 1) return 1;
     if (r == PV_REFUSED) return 0; /* no art, as for an embedded one */
 stock:
-    if (aspect) return 0;
+    if (aspect || no_stock) return 0;
     if (!art_lock(PH_FOLDER_STOCK, track)) return 0;
     r = toolsGetExternCover(track, dst, px, px) == 1;
     pthread_mutex_unlock((void *)PARSE_COVER_MUTEX);
     return r;
 }
 
-/* The album's art at px x px into dst: the embedded picture, else the folder's. Takes the lock itself, around the stock calls only. */
-static int art_make(const char *track, const char *dst, unsigned px, int aspect, int only) {
-    if (only)
-        return only == 1 ? art_embedded(track, dst, px, aspect)
-                         : art_folder(track, dst, px, aspect); /* (the other source is never a substitute) */
-    return art_embedded(track, dst, px, aspect) || (!cb.cancelled && art_folder(track, dst, px, aspect));
+/* The album's art at px x px into dst: the embedded picture, else the folder's. *other: the picture is not stock's.
+ * An embedded picture smaller than ART_SIZE, or a FLAC file icon of any size, gives way to a folder picture of at least
+ * ART_SIZE, whatever px is: every page shows the same picture. Without one a cache job keeps a small picture at its own
+ * size. Stock's call takes the file's first picture, which may be a back cover or one refused for its size (PV_REFUSED), so
+ * it is never made after another one was chosen; nor for an aspect job, as its resize would stretch an exact-size picture.
+ * 1 made, 0 no art, -1 there is art that could not be read now. */
+static int art_make(const char *track, const char *dst, unsigned px, int aspect, int only, int *other) {
+    art_pic_t pic;
+    int r;
+    *other = 0;
+    if (only == 2) return art_folder(track, dst, px, aspect, 0);
+    r = art_embedded(track, dst, &pic);
+    if (r == 1) {
+        unsigned side = pic_side(&pic);
+        int small = pic.icon || (side && side < ART_SIZE), own;
+        if (small && !cb.cancelled && art_folder(track, dst, px, aspect, 1) == 1) {
+            unlink(TAG_COPY);
+            *other = 1;
+            return 1;
+        }
+        /* One stock does not show is kept at its own size under px; a small one is not worth it for an aspect job. */
+        own = !pic.first && side < px && (aspect ? !small : small);
+        at(PH_EMB_SHRINK, "embedded", 0, 0, (unsigned)pic.kind, 0);
+        r = aspect || own ? pv_cover_aspect(TAG_COPY, dst, own ? side : px) : pv_cover(TAG_COPY, dst, px);
+        unlink(TAG_COPY);
+        if (r == 1) {
+            *other = !pic.first;
+            return 1;
+        }
+        if (r != PV_REFUSED && !aspect && pic.first && art_stock(track, dst, px)) return 1;
+        r = 0;
+    }
+    if (only != 1 && !cb.cancelled && art_folder(track, dst, px, aspect, 0) == 1) return 1;
+    return r;
 }
 
 /* A transient extraction (the Pod's cover pane, Now Playing's 320 px art): the album's art, fitted inside px x px by art_make (never upscaled), into xf.dst through
- * dst.tmp and a rename. A picture whose longer side is under px (a small source) is not kept, and nothing else is written: no cache file, no marker. */
+ * dst.tmp and a rename. A picture whose longer side is under px (a small source) is not kept (unless it is another one than stock's and reaches ART_SIZE), and nothing else is written: no cache file, no marker. */
 static void build_file(const job_t *j) {
     char tmp[96];
-    int ok;
+    unsigned w, h, sof;
+    int ok, other;
     snprintf(tmp, sizeof tmp, "%s.tmp", xf.dst);
     if (access(j->track, F_OK)) return;
-    ok = art_make(j->track, tmp, xf.px, xf.aspect, xf.only);
+    ok = art_make(j->track, tmp, xf.px, xf.aspect, xf.only, &other);
     if (cb.cancelled) { /* the pane has gone (and removed xf.dst): publish nothing */
         unlink(tmp);
         return;
     }
-    if (ok && jpeg_long_side(tmp) >= xf.px) {
+    if (ok == 1 && pc_pic_info(tmp, &w, &h, &sof) == 1 && (w > h ? w : h) >= (other ? ART_SIZE : xf.px)) {
+        cb.other = other; /* (before the file is there and done moves: the page reads it then) */
         if (rename(tmp, xf.dst)) unlink(tmp);
         return;
     }
     unlink(tmp);
 }
 
-/* r<key>-168.jpg.bad, a text record of the job (r_bad): the album is not tried again (until the next Rebuild Covers request, cc_clear_bad; the skip looks only at the file's existence). 1 if it was written. */
+/* s<key>-168.jpg.bad, a text record of the job (r_bad): the album is not tried again (until the next Rebuild Covers request, cc_clear_bad; the skip looks only at the file's existence). 1 if it was written. */
 static int mark_bad(const snap_t *s, const char *result) {
     char path[72];
     rec_t r;
@@ -1951,7 +2133,7 @@ static const char *r_field(const char *b, const char *name) {
 }
 
 /* A new set begins: an .inflight left by the last run names the album it died or hung on. Two strikes, so a power-off does not blame a healthy album: the first leaves an empty
- * r<key>-168.jpg.try; the second (a .try still there: a finished job for the key removes it) marks it bad ("interrupted twice", the track from the .inflight). A strike that failed to be written leaves .inflight for the next open.
+ * s<key>-168.jpg.try; the second (a .try still there: a finished job for the key removes it) marks it bad ("interrupted twice", the track from the .inflight). A strike that failed to be written leaves .inflight for the next open.
  * The .inflight is read defensively: at most 1 KB, the header and a valid key line required (else it is removed and no one is blamed); a cut one (no track or no end) still strikes its key, with the track unknown. */
 static void build_recover(void) {
     char path[72], b[1024];
@@ -1996,9 +2178,29 @@ static void build_recover(void) {
     if (ok) unlink(INFLIGHT);
 }
 
+/* Temporary, for cards last used with 1.14: what the album has under the last letter (r). A cover picked in Find Cover &
+ * Lyrics moves over with its marker; any other picture goes, as it is made again. 0: the card refused the move. The picked
+ * cover is left for the next try, and nothing may be made in its place. */
+static int art_last_letter(unsigned key, const char *dst, const char *pick) {
+    char old[72], mark[72];
+    snprintf(old, sizeof old, ART_DIR "/r%08x-" CF_STR(ART_SIZE) ".jpg", key);
+    snprintf(mark, sizeof mark, "%s.pick", old);
+    if (!access(mark, F_OK)) {
+        int moved = access(dst, F_OK) && !access(old, F_OK);
+        if (moved && rename(old, dst)) return 0;
+        if (!access(dst, F_OK) && access(pick, F_OK) && rename(mark, pick)) {
+            if (moved) rename(dst, old); /* (so the album is still missing, and asked for again) */
+            return 0;
+        }
+        unlink(mark); /* (also one without a picture: it would pass for a pick of the cover made next) */
+    }
+    if (!access(old, F_OK)) unlink(old);
+    return 1;
+}
+
 static void build_art(const job_t *j) {
     char dst[64], tmp[64], pick[72], path[72];
-    int ok;
+    int ok, other;
     void *f;
     if (!j->key) {
         build_file(j);
@@ -2016,6 +2218,10 @@ static void build_art(const job_t *j) {
     cc_path(dst, sizeof dst, j->key, "");
     cc_path(tmp, sizeof tmp, j->key, ".tmp");
     cc_path(pick, sizeof pick, j->key, ".pick");
+    if (!art_last_letter(j->key, dst, pick)) {
+        cb.missed = 1;
+        return;
+    }
     if (!access(pick, F_OK) && !access(dst, F_OK))
         return; /* a cover picked in Find Cover & Lyrics (docs/modules/onlineart.md): Rebuild Covers keeps it */
     pthread_mutex_lock(cb_mutex);
@@ -2026,19 +2232,19 @@ static void build_art(const job_t *j) {
     cb.cur = j->key, cb.began = 0, ++cb.seq;
     cb.phase = PH_NONE, cb.img.path[0] = 0, cb.img.w = cb.img.h = cb.img.kind = cb.img.sof = 0;
     pthread_mutex_unlock(cb_mutex);
-    ok = art_make(j->track, tmp, ART_SIZE, 0, 0);
+    ok = art_make(j->track, tmp, ART_SIZE, 0, 0, &other);
     pthread_mutex_lock(cb_mutex);
     cb.cur = 0;
     pthread_mutex_unlock(cb_mutex);
     if (cb.began) unlink(INFLIGHT);
-    if (!ok && cb.cancelled) { /* cancelled: no marker (a stalled extraction was marked bad by build_watch) */
+    if (ok != 1 && cb.cancelled) { /* cancelled: no marker (a stalled extraction was marked bad by build_watch) */
         unlink(tmp);
         return;
     }
     unlink(cc_path(path, sizeof path, j->key, ".try")); /* finished: no strike against it */
-    if (ok && cc_file_size(tmp) > 0) {
+    if (ok == 1 && cc_file_size(tmp) > 0) {
         if (rename(tmp, dst))
-            unlink(tmp); /* extracted but not published: no marker, the next open retries */
+            unlink(tmp), cb.missed = 1; /* extracted but not published: no marker, the next open retries */
         else { /* (a rebuild's rename replaces the old picture or marker) */
             unsigned late;
             pthread_mutex_lock(cb_mutex);
@@ -2054,6 +2260,10 @@ static void build_art(const job_t *j) {
     unlink(tmp);
     if (access(j->track, F_OK)) return;
     if (!access(dst, F_OK)) return; /* a rebuild that finds no art keeps the file it has */
+    if (ok < 0) { /* not "no art": no marker, the next open retries */
+        cb.missed = 1;
+        return;
+    }
     f = fopen(dst, "w"); /* an empty file marks "no art": the placeholder shows, no retry */
     if (f) fclose(f);
 }
@@ -2108,7 +2318,7 @@ int cc_build_open(unsigned capacity, int mode) {
     ap_lib_free();
     cb.cap = capacity;
     cb.mode = mode;
-    cb.done = cb.total = cb.cancelled = cb.stalled = cb.truncated = cb.claimed = 0;
+    cb.done = cb.total = cb.cancelled = cb.stalled = cb.truncated = cb.other = cb.missed = cb.claimed = 0;
     return 1;
 }
 
@@ -2316,6 +2526,8 @@ int cc_build_busy(void) {
     return cb.jobs != (job_t *)0;
 }
 int cc_build_stalled(void) { return cb.stalled; }
+int cc_build_other(void) { return cb.other; }
+int cc_build_missed(void) { return cb.missed; }
 int cc_build_truncated(void) { return cb.truncated; }
 int cc_build_orphan(void) {
     build_reap();
