@@ -199,7 +199,7 @@ Paused resumes), no volume slider, elapsed time or star. The page owns no playba
 
 ## Station Info
 
-The sheet's **Station Info** (`sinfo_open` -> `lvradioinfo_open`): the addresses, directory fields, source ("Radio
+The sheet's **Station Info** (`lvradioinfo_open`): the addresses, directory fields, source ("Radio
 Browser" with `#M1+:` info, else "Imported"), status and live ICY title. The station is the engine's when the page
 opens. Read only; Back returns to Now Playing.
 

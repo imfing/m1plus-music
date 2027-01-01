@@ -620,11 +620,6 @@ int tdn_download_audio_prog(const char *url, const char *final_path, const char 
     return aborted ? 0 : -1;
 }
 
-int tdn_download_audio(const char *url, const char *final_path, const char *dir, const m1_ctok_t *cancel) {
-    return tdn_download_audio_prog(url, final_path, dir, cancel, (tdn_prog_fn)0, (void *)0, (tdn_part_t *)0,
-                                   (net_conn_t *)0);
-}
-
 static int tdn_dash_seg_url(const char *tmpl, unsigned num, char *out, unsigned cap) {
     const char *p = tmpl;
     unsigned o = 0;

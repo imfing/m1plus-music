@@ -47,7 +47,7 @@ line, `#` lines and blanks skipped, at most 64 names and the first 4096 bytes.
   first runs the two stock queries so the browsing record is as the stock artist page leaves it (class `0xff11`);
   Delete and Add to Playlist then work unchanged.
 - **Play** (`so_play_own`) copies the page's list into the queue as All Songs (`0xf001`) without `loadSongList`,
-  since a split name may match no `songer` field. Resume and Car Mode restore the
+  since a split name may match no `songer` field. Auto-Resume and Car Mode restore the
   [saved queue](queue-restore.md); without a snapshot stock's
   `memeory_startplayer` can find the track by name and path in All Songs.
 - **Search** finds split names, and **Go to Artist** opens the first name of the playing track's field, never
@@ -91,5 +91,5 @@ Names never split, whatever the mask (an exception protects only its own bytes: 
   split name; both work from the selected records, which are the real songs.
 - **Limits:** 20,000 names; a name beyond `GS_NAME` (255 bytes) is dropped from its tag, and a tag beyond
   `GS_TAG_MAX` (300 bytes) names nothing. An index that leaves no row is an empty page, never the stock rows.
-  An open page keeps its rows until opened again. Names differing only in non-ASCII case are two rows. Resume
+  An open page keeps its rows until opened again. Names differing only in non-ASCII case are two rows. Auto-Resume
   restores the split queue as for Split Artists.

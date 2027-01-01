@@ -774,7 +774,7 @@ class LVD(LVA, AP.AM):
                 self.setword(recs[-1] + O['REC_YEAR'], 1959); self.present.add(path)
                 if discs: self.setword(recs[-1] + O['REC_DISC'], discs[t])
         self.songs = self.album_tracks.get('D03', [])
-        for name in ('pod_nav_more', 'ah_pill', 'ah_pill_down', 'ah_shuffle', 'ah_shuffle_down', 'ah_play', 'ah_wave', 'rm_dots', 'sg_star'):
+        for name in ('pod_nav_more', 'ah_pill', 'ah_pill_down', 'ah_shuffle', 'ah_shuffle_down', 'ah_play', 'rm_dots', 'sg_star'):
             with Image.open(os.path.join(WORK, 'rootfs/release/assets/default/raw/images/xx', name + '.png')) as im: self.images[name] = (*im.size, im.convert('RGBA').tobytes())
         self.with_bar()
 

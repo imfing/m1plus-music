@@ -1,6 +1,6 @@
 # Subsonic Folders
 
-**Sources:** `patch/lvnd.c` (`lvnd_folders_open`), `patch/ndfolders.c` (`nd_folders_open`), `patch/sbsrc.c`
+**Sources:** `patch/lvnd.c` (`lvnd_folders_open`), `patch/sbsrc.c`
 (`sbs_folder_list`, `LS_FOLDERS`), `patch/sbapi.c` / `sbapi.h` / `sbparse.c` (data).
 
 The server directory browser, the **Folders** row of the [Subsonic](subsonic.md) root. It is offered for every server

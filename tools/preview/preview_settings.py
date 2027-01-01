@@ -231,7 +231,7 @@ def draw_volume(s, im, c, y, ink, img, st):
 
 
 def draw_cover(s, im, c, y, ink, img, chosen, name_on=False):
-    """The Cover page's card (tools/pod_ui.py cards_cover, patch/plcpage.c pc_paint): the six thumbnails (Albums: a 2 x 2 of sample album colours; the styles from the integer model, tools/pod_plcover.py, over three sample tones, the playlist's seed),
+    """The Cover page's card (tools/pod_ui.py cards_cover, patch/lvextra_pages.c pc_paint): the six thumbnails (Albums: a 2 x 2 of sample album colours; the styles from the integer model, tools/pod_plcover.py, over three sample tones, the playlist's seed),
     each with the grid's rounded corners, the ring (pod_covring) round the `chosen` one, and the names under them (white when chosen, grey otherwise)."""
     import pod_plcover as PC, preview_plcover as PP; PI2 = PI
     T, A = 88, PI2.ALBUMS
@@ -563,7 +563,7 @@ def draw_row(s, im, d, row, y, values, switches, shown, ink=lambda c: c, img=Non
 
 
 def draw_covlist(s, title, albums):
-    """The plain list of patch/covlist.c (the Albums list mode's rows without the cover: title 21 px white and artist 18 px grey from x 16, a hairline under each, rows 64 px) under the plain navbar."""
+    """The plain list of patch/lvextra_pages.c (the Albums list mode's rows without the cover: title 21 px white and artist 18 px grey from x 16, a hairline under each, rows 64 px) under the plain navbar."""
     root = awtk_ui.parse(open(os.path.join(s.tree, RAW, 'ui', 'm1plus_covlist.bin'), 'rb').read())
     im = Image.new('RGBA', (W, SCREEN), (0, 0, 0, 255)); d = ImageDraw.Draw(im)
     if albums:
@@ -848,7 +848,7 @@ def main():
            ('Buttons & Power > Tap to Wake', draw_page(s, 'm1plus_tapwake')),
            ('Buttons & Power > Auto-Shutdown', draw_page(s, 'm1plus_shutdown')),
            ('Settings > Playback > Continue Playing', draw_page(s, 'm1plus_nextalbum')),
-           ('Playback > Resume', draw_page(s, 'm1plus_psmem')),
+           ('Playback > Auto-Resume', draw_page(s, 'm1plus_psmem')),
            ('Playback > ReplayGain', draw_page(s, 'm1plus_psrg')),
            ('Output > DSD Output Mode', draw_page(s, 'm1plus_psdsd')),
            ('Output > USB Volume', draw_page(s, 'm1plus_psusb')),

@@ -977,7 +977,7 @@ UPDATE_PINS = (   # (address, stock word, what it proves)
     (0x74babc, 0x332e3256, 'the literal "V2.3"'), (0x74bab8, 0x0000006e, 'the end of "about_version": "n", NUL, padding'),
     (0x74baac, 0x756f6261, 'the string "about_version" ("abou"): the compare\'s new operand, a text no package tag equals'),
 )
-# Software Update (patch/update.c, docs/modules/update.md): the TF card update's own click handler on systemset/fwupdate_page (the "listitem_sd" row, bound by the page init's widget walk, @0x4a7770..): called, not hooked. It is
+# Software Update (patch/lvextra_pages.c, docs/modules/update.md): the TF card update's own click handler on systemset/fwupdate_page (the "listitem_sd" row, bound by the page init's widget walk, @0x4a7770..): called, not hooked. It is
 # self-contained and ignores its arguments: the confirm dialog (msg_confirmupdate), check_updatefw_exist("/mnt/mmc", "/mnt/mmc/update.bin"), then navigator_to("dialog/cardupdate_dialog") (whose init stops the player and
 # starts the flash thread; the codes of check_updatefw_exist answer with the stock low-battery and not-found messages). The payload calls it on the UI thread from a click handler, as stock's event loop does.
 TF_UPDATE = 0x4a7bc0

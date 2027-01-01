@@ -209,7 +209,7 @@ def asset_tests(ctx):
     expect(not hasattr(mod_icons, 'GLASS_SORT') and not os.path.exists(os.path.join(mod_icons.PNG, 'sg_glass.png')) and not os.path.exists(os.path.join(xx, 'sg_glass.png'))
            and os.path.exists(os.path.join(mod_icons.PNG, 'pl_glass.png')),
            'the old Songs sort glass (sg_glass) is gone; the Playlists glass stays for its own page')
-    expect(all(os.path.exists(os.path.join(xx, n + '.png')) for n in ('sg_play', 'sg_shuffle', 'sg_bar_add', 'sg_bar_del', 'sg_selall_glass', 'ah_shuffle', 'ah_shuffle_down', 'ah_pill', 'ah_pill_down', 'ah_play')),
+    expect(all(os.path.exists(os.path.join(xx, n + '.png')) for n in ('sg_play', 'sg_shuffle', 'sg_bar_add', 'sg_bar_del', 'ah_shuffle', 'ah_shuffle_down', 'ah_pill', 'ah_pill_down', 'ah_play')),
            'the Songs and playlist header glyphs and pills are in the tree')
 
 

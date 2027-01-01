@@ -496,10 +496,6 @@ done:
     return ok;
 }
 
-int pv_decode_jpeg(const char *path, unsigned size, int box, unsigned *out) {
-    return pv_decode_cover_jpeg(path, size, box, out, 0, (cc_picture_t *)0);
-}
-
 static int pv_gray(const unsigned char *d, unsigned n) {
     unsigned i = 2;
     if (n > 26 && d[0] == 0x89 && d[1] == 'P') return d[25] == 0 || d[25] == 4; /* IHDR's colour type */

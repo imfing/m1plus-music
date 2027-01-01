@@ -187,9 +187,6 @@ int cardrun_log(
     char *buf,
     int n); /* the log's tail for the page: ASCII, from a line start, at most n - 1 bytes; its length, 0 when none */
 
-/* patch/update.c */
-int update_open(void); /* Software Update, our page; -1 when it did not open */
-
 /* patch/wifipage.c */
 int wifipage_open(void); /* Settings > Wi-Fi, our page; -1 when it did not open (the stock page then opens) */
 void wk_subst(char *out, unsigned size, const char *tpl,
@@ -206,8 +203,7 @@ int nd_root_open(void); /* the Navidrome root page; -1 when it did not open */
 int lvnd_root_open(void); /* LVGL Subsonic root page; -1 fallback */
 void nd_synced_line(char *out, unsigned size); /* "Synced 5m ago" / "Synced just now" / "Not synced yet" */
 
-/* patch/ndfolders.c */
-int nd_folders_open(void); /* the Subsonic Folders browser (the root's Folders row); -1 when it did not open */
+/* patch/lvnd.c */
 int lvnd_folders_open(void); /* LVGL Subsonic Folders page; -1 fallback */
 int lvnd_genres_open(void); /* LVGL Subsonic Genres page */
 

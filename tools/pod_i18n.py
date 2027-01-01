@@ -171,8 +171,6 @@ TEXT = dict([
        'Bluetooth', 'Bluetooth', 'บลูทูธ', 'Bluetooth', 'Bluetooth', 'Bluetooth'),
     _t('On', '开', '開', 'オン', '켜짐', 'Activé', 'An',
        'Activado', 'Attivo', 'เปิด', 'Wł.', 'Вкл.', 'Увімк.'),
-    _t('Off', '关', '關', 'オフ', '꺼짐', 'Désactivé', 'Aus',
-       'Desactivado', 'Disattivo', 'ปิด', 'Wył.', 'Выкл.', 'Вимк.'),
     _t('EQ', 'EQ', 'EQ', 'EQ', 'EQ', 'EQ', 'EQ',
        'EQ', 'EQ', 'EQ', 'EQ', 'EQ', 'EQ'),
     _t('Playback Settings', '播放设置', '播放設定', '再生設定', '재생 설정', 'Réglages de lecture', 'Wiedergabe-Optionen',
@@ -186,8 +184,6 @@ TEXT = dict([
     # Settings > Appearance > Control Labels (patch/pulldown.c, docs/modules/pulldown.md); machine translations, unreviewed
     _t('Control Labels', '控制项标签', '控制項標籤', 'ラベルを表示', '컨트롤 레이블', 'Libellés', 'Beschriftungen',
        'Etiquetas', 'Etichette', 'ป้ายควบคุม', 'Etykiety', 'Подписи плиток', 'Підписи плиток'),
-    _t('Gain', '增益', '增益', 'ゲイン', '게인', 'Gain', 'Verstärkung',
-       'Ganancia', 'Guadagno', 'เกน', 'Wzmocnienie', 'Усиление', 'Підсилення'),
     _t('USB Mode', 'USB 模式', 'USB 模式', 'USBモード', 'USB 모드', 'Mode USB', 'USB-Modus',
        'Modo USB', 'Modalità USB', 'โหมด USB', 'Tryb USB', 'Режим USB', 'Режим USB'),
     _t('Button Lock', '按键锁', '按鍵鎖', 'ボタンロック', '버튼 잠금', 'Verrou touches', 'Tastensperre',
@@ -225,10 +221,6 @@ TEXT = dict([
        'Abrir Inicio Shanling', 'Apri Home Shanling', 'เปิดหน้าหลัก Shanling', 'Otwórz ekran Shanling', 'Открыть экран Shanling', 'Відкрити екран Shanling'),
     _t('Startup', '启动', '啟動', '起動', '시작', 'Démarrage', 'Start',
        'Inicio', 'Avvio', 'เริ่มต้น', 'Uruchamianie', 'Запуск', 'Запуск'),
-    _t('Streaming', '流媒体', '串流', 'ストリーミング', '스트리밍', 'Streaming', 'Streaming',
-       'Streaming', 'Streaming', 'สตรีมมิง', 'Streaming', 'Стриминг', 'Стримінг'),
-    _t('Tools', '工具', '工具', 'ツール', '도구', 'Outils', 'Werkzeuge',
-       'Herramientas', 'Strumenti', 'เครื่องมือ', 'Narzędzia', 'Инструменты', 'Інструменти'),
     _t('Shown on Home below the menu', '显示在主屏幕菜单下方', '顯示在主畫面選單下方', 'ホームのメニューの下に表示', '홈 메뉴 아래에 표시', "Affiché sous le menu d'accueil", 'Unter dem Menü auf dem Startbildschirm',
        'Se muestra bajo el menú de inicio', 'Mostrato sotto il menu in Home', 'แสดงใต้เมนูในหน้าหลัก', 'Widoczne pod menu na ekranie głównym', 'Под меню на главном экране', 'Під меню на головному екрані'),
     _t('A new mix the next time Home opens', '下次打开主屏幕时生成新的精选', '下次開啟主畫面時產生新的精選', '次にホームを開くと新しいミックス', '다음에 홈을 열면 새 믹스', "Un nouveau mix à la prochaine ouverture", 'Beim nächsten Öffnen ein neuer Mix',
@@ -615,7 +607,7 @@ TEXT = dict([
        'ลบไฟล์การตั้งค่านี้?', 'Usunąć ten plik ustawień?', 'Удалить этот файл настроек?',
        'Видалити цей файл налаштувань?'),
     _t('Settings file deleted', '设置文件已删除', '設定檔已刪除', '設定ファイルを削除しました', '설정 파일을 삭제했습니다', 'Fichier de réglage supprimé', 'Einstellungsdatei gelöscht', 'Archivo de ajustes borrado', 'File di impostazioni eliminato', 'ลบไฟล์การตั้งค่าแล้ว', 'Usunięto plik ustawień', 'Файл настроек удалён', 'Файл налаштувань видалено'),
-    # Settings > Developer > Tools > Settings Files: Unsupported Files (the files older builds left behind; patch/setfiles.c, patch/covlist.c, patch/m1plus.c): the page's row and the list's title, the delete row, its confirm and toasts, the list's confirm and the empty list
+    # Settings > Developer > Tools > Settings Files: Unsupported Files (the files older builds left behind; patch/setfiles.c, patch/lvextra_pages.c, patch/m1plus.c): the page's row and the list's title, the delete row, its confirm and toasts, the list's confirm and the empty list
     _t('Unsupported Files', '不受支持的文件', '不支援的檔案', '未対応のファイル', '지원되지 않는 파일', 'Fichiers obsolètes', 'Veraltete Dateien', 'Archivos antiguos', 'File non supportati', 'ไฟล์ที่ไม่รองรับ', 'Nieobsługiwane pliki', 'Старые файлы', 'Старі файли'),
     _t('Delete Unsupported Files', '删除不受支持的文件', '刪除不支援的檔案', '未対応のファイルを削除', '지원되지 않는 파일 삭제', 'Supprimer anciens fichiers', 'Veraltete Dateien löschen', 'Borrar archivos antiguos', 'Elimina file non supportati', 'ลบไฟล์ที่ไม่รองรับ', 'Usuń nieobsługiwane pliki', 'Удалить старые файлы', 'Видалити старі файли'),
     _t('Delete all unsupported files?', '删除所有不受支持的文件？', '刪除所有不支援的檔案？', 'サポートされていないファイルをすべて削除しますか？', '지원되지 않는 파일을 모두 삭제할까요?', 'Supprimer tous les fichiers non pris en charge ?', 'Alle nicht unterstützten Dateien löschen?', '¿Borrar todos los archivos no compatibles?', 'Eliminare tutti i file non supportati?', 'ลบไฟล์ที่ไม่รองรับทั้งหมด?', 'Usunąć wszystkie nieobsługiwane pliki?', 'Удалить все неподдерживаемые файлы?', 'Видалити всі непідтримувані файли?'),
@@ -640,7 +632,6 @@ TEXT = dict([
     # Settings > Developer > Cache > Track Durations (patch/durations.c): the section header and the table's count and size row
     _t('Track Durations', '曲目时长', '曲目時長', '再生時間', '트랙 길이', 'Durées des pistes', 'Titeldauern', 'Duraciones de pistas', 'Durate dei brani', 'ความยาวเพลง', 'Czasy utworów', 'Длительность треков', 'Тривалість треків'),
     _t('Measured Tracks', '已测量曲目', '已測量曲目', '計測済みの曲', '측정된 트랙', 'Pistes mesurées', 'Gemessene Titel', 'Pistas medidas', 'Brani misurati', 'เพลงที่วัดแล้ว', 'Zmierzone', 'Измерено', 'Виміряно треків'),
-    _t('Covers', '封面', '封面', 'カバー', '커버', 'Pochettes', 'Cover', 'Carátulas', 'Copertine', 'ปก', 'Okładki', 'Обложки', 'Обкладинки'),
     _t('No art', '无封面', '無封面', 'カバーなし', '커버 없음', 'Sans pochette', 'Ohne Cover', 'Sin carátula', 'Senza copertina', 'ไม่มีปก', 'Brak okładki', 'Без обложки', 'Без обкладинки'),
     _t('No Art', '无封面', '無封面', 'カバーなし', '커버 없음', 'Sans pochette', 'Ohne Cover', 'Sin carátula', 'Senza copertina', 'ไม่มีปก', 'Brak okładki', 'Без обложки', 'Без обкладинки'),
     _t('Missing Covers', '缺失的封面', '缺少的封面', '未作成のカバー', '누락된 커버', 'Pochettes manquantes', 'Fehlende Cover', 'Carátulas que faltan', 'Copertine mancanti', 'ปกที่ขาดหาย', 'Brakujące okładki', 'Нет обложек', 'Немає обкладинок'),
@@ -1079,7 +1070,7 @@ TEXT = dict([
        'Aleatorio desactivado', 'Casuale disattivato', 'ปิดสุ่มเพลง', 'Losowo wył.', 'Перемешивание выкл.', 'Випадково вимк.'),
     _t('Gapless', '无缝播放', '無縫播放', 'ギャップレス', '갭리스', 'Sans pause', 'Lückenlos',
        'Sin pausas', 'Senza pause', 'ไร้รอยต่อ', 'Bez przerw', 'Без пауз', 'Без пауз'),
-    _t('Resume', '记忆播放', '記憶播放', 'メモリー再生', '메모리 재생', 'Reprise', 'Fortsetzen',
+    _t('Auto-Resume', '记忆播放', '記憶播放', 'メモリー再生', '메모리 재생', 'Reprise', 'Fortsetzen',
        'Reanudar', 'Riprendi', 'กลับมาเล่น', 'Wznów', 'Возобновить', 'Відновити'),
     _t('Track', '曲目', '曲目', 'トラック', '트랙', 'Piste', 'Titel',
        'Pista', 'Traccia', 'เพลง', 'Utwór', 'Трек', 'Трек'),
@@ -1342,7 +1333,6 @@ TEXT = dict([
     _t('Not in Library', '不在资料库中', '不在資料庫中', 'ライブラリにありません', '보관함에 없음', 'Pas dans la bibliothèque', 'Nicht in der Mediathek', 'No está en la biblioteca', 'Non presente nella libreria', 'ไม่อยู่ในคลัง', 'Brak w bibliotece', 'Нет в медиатеке', 'Немає в медіатеці'),
     _t('Not found', '未找到', '找不到', '見つかりません', '찾을 수 없음', 'Introuvable', 'Nicht gefunden', 'No encontrado', 'Non trovato', 'ไม่พบ', 'Nie znaleziono', 'Не найдено', 'Не знайдено'),
     _t('Not audio', '不是音频', '不是音訊', '音声ではありません', '오디오가 아님', "Pas de l'audio", 'Kein Audio', 'No es audio', 'Non è audio', 'ไม่ใช่เสียง', 'To nie audio', 'Не аудио', 'Не аудіо'),
-    _t('Card is full', '存储卡已满', '記憶卡已滿', 'カードがいっぱいです', '카드가 가득 참', 'Carte pleine', 'Karte voll', 'Tarjeta llena', 'Scheda piena', 'การ์ดเต็ม', 'Karta pełna', 'Карта заполнена', 'Картка заповнена'),
     _t('Queue is full', '队列已满', '佇列已滿', 'キューがいっぱいです', '대기열이 가득 참', "File d'attente pleine", 'Warteschlange voll', 'Cola llena', 'Coda piena', 'คิวเต็ม', 'Kolejka pełna', 'Очередь заполнена', 'Черга заповнена'),
     _t('Download queue is full', '下载队列已满', '下載佇列已滿', 'ダウンロードキューがいっぱいです', '다운로드 대기열이 가득 참', 'File de téléchargement pleine', 'Download-Warteschlange voll', 'Cola de descargas llena', 'Coda di download piena', 'คิวดาวน์โหลดเต็ม', 'Kolejka pobierania pełna', 'Очередь загрузки заполнена', 'Черга завантаження заповнена'),
     # Download on an album or a playlist (the "..." card, patch/sbsrc.c nd_act LS_ACT_DOWNLOAD_ALL): its one toast (1 song / n songs picked by n == 1; pl, ru, uk the label form)
@@ -1540,7 +1530,6 @@ TEXT = dict([
     _t('Mark as Unplayed', '标为未播放', '標為未播放', '未再生にする', '재생 안 함으로 표시', 'Marquer comme non lu', 'Als ungehört markieren', 'Marcar como no reproducido', 'Segna come non riprodotto', 'ทำเครื่องหมายว่ายังไม่เล่น', 'Oznacz jako nieodtworzone', 'Отметить как непрослушанное', 'Позначити як непрослухане'),
     _t('Retry', '重试', '重試', '再試行', '다시 시도', 'Réessayer', 'Erneut', 'Reintentar', 'Riprova', 'ลองใหม่', 'Ponów', 'Повторить', 'Повторити'),
     _t('Pause', '暂停', '暫停', '一時停止', '일시 중지', 'Pause', 'Pause', 'Pausar', 'Pausa', 'หยุดชั่วคราว', 'Wstrzymaj', 'Приостановить', 'Призупинити'),   # an In Progress row's sheet (patch/podcasts.c SH_IP)
-    _t('Resume', '继续', '繼續', '再開', '재개', 'Reprendre', 'Fortsetzen', 'Reanudar', 'Riprendi', 'ดำเนินการต่อ', 'Wznów', 'Возобновить', 'Відновити'),
     # the episode page (docs/modules/podcasts.md "Pages and controls"): the hint of an episode with no description
     _t('No description', '没有简介', '沒有簡介', '説明はありません', '설명 없음', 'Aucune description', 'Keine Beschreibung', 'Sin descripción', 'Nessuna descrizione', 'ไม่มีคำอธิบาย', 'Brak opisu', 'Нет описания', 'Немає опису'),
     _t('%dm', '%d分钟', '%d分鐘', '%d分', '%d분', '%d min', '%d Min.', '%d min', '%d min', '%d นาที', '%d min', '%d мин', '%d хв'),   # the pill's length: short, no "left"
@@ -1667,10 +1656,6 @@ TEXT = dict([
        'A–Z', 'A–Z', 'ก–ฮ', 'A–Z', 'А–Я', 'А–Я'),
     _t('Z–A', 'Z–A', 'Z–A', 'Z–A', 'Z–A', 'Z–A', 'Z–A',
        'Z–A', 'Z–A', 'ฮ–ก', 'Z–A', 'Я–А', 'Я–А'),
-    _t('Newest First', '最新优先', '最新優先', '新しい順', '최신순', "Plus récent d'abord", 'Neueste zuerst',
-       'Más recientes primero', 'Più recenti prima', 'ใหม่สุดก่อน', 'Najnowsze najpierw', 'Сначала новые', 'Спочатку нові'),
-    _t('Oldest First', '最旧优先', '最舊優先', '古い順', '오래된 순', "Plus ancien d'abord", 'Älteste zuerst',
-       'Más antiguos primero', 'Meno recenti prima', 'เก่าสุดก่อน', 'Najstarsze najpierw', 'Сначала старые', 'Спочатку старі'),
     # the Albums "..." card's Grid row, under its label while the grid is shown: 2, 3 or 4 covers a row
     _t('%d Columns', '%d 列', '%d 列', '%d列', '%d열', '%d colonnes', '%d Spalten',
        '%d columnas', '%d colonne', '%d คอลัมน์', '%d kolumny', '%d столбца', '%d стовпці'),
@@ -2364,7 +2349,7 @@ TEXT = dict([
        'Додайте станції з Огляду радіо або імпортуйте .m3u з картки.'),
     _t('No recently played stations', '没有最近播放的电台', '沒有最近播放的電台', '最近再生した局はありません', '최근 재생한 방송국 없음', 'Aucune station lue récemment', 'Keine zuletzt gespielten Sender',
        'No hay emisoras reproducidas recientemente', 'Nessuna stazione riprodotta di recente', 'ไม่มีสถานีที่เล่นล่าสุด', 'Brak ostatnio odtwarzanych stacji', 'Нет недавно воспроизведённых станций', 'Немає нещодавно відтворених станцій'),
-    # Recently Played's "..." card (patch/radiopage.c: its red last row, short to fit the card in every language) and Radio Now Playing's Station Info page (patch/radioinfo.c, patch/radionp.c; docs/modules/radio.md)
+    # Recently Played's "..." card (patch/radiopage.c: its red last row, short to fit the card in every language) and Radio Now Playing's Station Info page (patch/lvextra_pages.c, patch/radionp.c; docs/modules/radio.md)
     _t('Clear History', '清除历史记录', '清除記錄', '履歴を消去', '기록 지우기', 'Effacer l’historique', 'Verlauf löschen',
        'Borrar historial', 'Cancella cronologia', 'ล้างประวัติ', 'Wyczyść historię', 'Очистить историю', 'Очистити історію'),
     _t('Clear Recently Played?', '清除最近播放？', '清除最近播放？', '最近再生した局を消去しますか？', '최근 재생을 지울까요?', 'Effacer les lus récemment ?', 'Zuletzt gespielte löschen?',

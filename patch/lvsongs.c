@@ -40,6 +40,7 @@
 #include "sorttags.h"
 #include "lvlists.h"
 #include "lvalbums.h"
+#include "lvextra_pages.h"
 #include "lvsrc.h"
 
 /* TIDAL's Downloads have two orders more. */
@@ -1259,7 +1260,7 @@ static void lsg_head_tap(int name) {
     }
     memset(key, 0, sizeof key);
     nk = lsg.count && lsg_valid() ? grid_mosaic_keys(lsg.list, lsg.albums, key, (int *)0) : 0;
-    plcpage_open(lsg.l.pl_id, lsg.name, key, nk);
+    lvplcover_open(lsg.l.pl_id, lsg.name, key, nk);
 }
 
 /* The orders of the view shown, the one in use ticked. How many, at most LVA_CHOICES. */

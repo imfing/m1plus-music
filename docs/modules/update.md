@@ -1,6 +1,6 @@
 # Software Update
 
-**Sources:** `patch/lvextra_pages.c` (`lvupdate_open`, `lvtext_open`), `patch/lvgl/lvcard.c`, `patch/update.c` (entry),
+**Sources:** `patch/lvextra_pages.c` (`lvupdate_open`, `lvtext_open`), `patch/lvgl/lvcard.c`,
 `patch/upver.c` (version rules, notes parser), `patch/pcnet.c` (check and download jobs).
 Over Wi-Fi the page finds the newest GitHub release, downloads its `update.bin` to `/mnt/mmc/update.bin`, then calls
 the firmware's own TF card update. **Stock still does the battery check, the confirmation, the MD5 checks and the

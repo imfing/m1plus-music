@@ -612,10 +612,8 @@ extern const lvu_view lve_view;
 void lve_give(const lve_model *m, int off); /* before lvu_open */
 void lve_changed(void); /* anything of the model */
 int lve_cell_box(int cell, int *x, int *y, int *side); /* screen box of a pin or recent album cover; 0 if out of view */
-int lve_mix_box(int *x, int *y, int *w, int *h); /* screen box of the Daily Mix card; 0 if out of view */
 int lve_off(void), lve_resting(void), lve_scrolling(void); /* where it stands; at rest; user scroll/drag/layer move */
 void lve_album(int cell, const lvd_model *m); /* the album page opens from that cover; -1: from nowhere */
-int lve_open_up(void); /* the sheet, or a tile in the finger's hand */
 
 /* The queue: patch/lvqueue.c, patch/lvgl/lvque.c. A layer of Now Playing, which it rises over from the screen's foot. */
 enum {

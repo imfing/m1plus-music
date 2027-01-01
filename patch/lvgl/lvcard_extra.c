@@ -528,7 +528,7 @@ static int vce_lockwp_touch(int kind, int rx, int ry, int w, int h, const lvc_it
     return 0;
 }
 
-/* 6. LVC_CUST_UPDATE: Software Update fixed-position hero/pills + download popup (matching patch/update.c) */
+/* 6. LVC_CUST_UPDATE: Software Update fixed-position hero/pills + download popup */
 #define VCE_UP_ICON_Y 109
 #define VCE_UP_TITLE_Y 173
 #define VCE_UP_TEXT_Y 211

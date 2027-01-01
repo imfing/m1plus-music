@@ -1,6 +1,6 @@
 """Localisation: the string tables (reader / writer, our keys in all 16), our assets and payload texts going through
 the stock translation, every language's payload output, widths per language, glyphs in the shipped font."""
-import os, re, stat
+import ast, collections, os, re, stat
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import build, awtk_strings, awtk_style, pcregion, pod_i18n, pod_keyboard, mod_nowplaying as mn
 from awtk_text import Ttf, StbText
@@ -97,6 +97,11 @@ def run(ctx):
         except AssertionError: ok = True
         expect(ok, f'unsorted or duplicate keys are refused ({bad})')
     expect(sorted(stock) == ALL and len(ALL) == 16 and set(LOC) | set(pod_i18n.TWINS) == set(ALL), 'there are 16 tables: 13 the language menu reaches, 3 stubs')
+
+    # A key written twice is silent: the last text wins, also where the first was cut to fit its row.
+    calls = [n for n in ast.walk(ast.parse(open(pod_i18n.__file__, encoding='utf-8').read())) if isinstance(n, ast.Call) and getattr(n.func, 'id', '') == '_t']
+    written = collections.Counter(n.args[0].value for n in calls if isinstance(n.args[0], ast.Constant))
+    expect(len(written) > 1000 and max(written.values()) == 1, f'every key of pod_i18n is written once ({sorted(k for k, n in written.items() if n > 1)})')
 
     # 2. The built tables: the stock entries untouched, our keys added, in all 16, sorted for the binary search.
     for loc in ALL:

@@ -10,7 +10,7 @@ word and calls setters that repeat stock's click handler stores in order, store 
 Nothing of ours is saved (except Mono, Crossfeed and Crossfade). No hook, nothing boot-reachable.
 
 - **Hub:** Play Mode ([shuffle](shuffle.md)), Continue Playing ([nextalbum](nextalbum.md)), Folder Skip,
-  Resume, Gapless, Crossfade ([crossfade](crossfade.md)) and links to the two sub-pages.
+  Auto-Resume, Gapless, Crossfade ([crossfade](crossfade.md)) and links to the two sub-pages.
 - **Volume & Sound:** Gain, Max Volume, Default Volume, ReplayGain; Channel Balance, Mono Audio, Crossfeed
   ([stereo](stereo.md)).
 - **Output:** Digital Filter, DSD Output Mode, USB Mode (stock's page, [settings](settings.md)), USB Volume,
@@ -50,7 +50,7 @@ the device; `PLAYSET_PINS` pins the stock code they follow.
 
 Our own short English keys, because stock's translations are partly wrong (French "avoir ralenti" for
 ReplayGain, Italian "Modalità di gioco" for Play Mode); all in the 13 languages ([i18n](i18n.md)). Where a name
-differs from stock it is to be exact or to fit (Default Volume is stock's "Boot volume", Resume is "Memory
+differs from stock it is to be exact or to fit (Default Volume is stock's "Boot volume", Auto-Resume is "Memory
 playback", USB Volume is "USB Audio Output", which sets the DAC's volume mode). D2P, DOP and ReplayGain stay
 English (`SAME_AS_ENGLISH`).
 
@@ -63,7 +63,7 @@ All from stock V2.3 `demo` (pins in `PLAYSET_PINS`). Config keys are `write_int_
 |---|---|---|---|---|
 | Play Mode | mode word + our flag | `PLAYSET PLAYMODE` | >= 4 -> 0; shipped 3 | `mclSetPlayMode`, `notifyPlayMode`, `dmrSendPlayMode`, config; at once, no confirmation |
 | Gapless | byte | `PLAYSET GAPLESS` | >= 2 -> 0; 0 | turning off closes an open preload at once |
-| Resume | `memory_play` 0 Off / 1 Track / 2 Location | `PLAYSET MEMORYPLAY` | >= 3 -> 0; 2 | word then config only; no player action |
+| Auto-Resume | `memory_play` 0 Off / 1 Track / 2 Location | `PLAYSET MEMORYPLAY` | >= 3 -> 0; 2 | word then config only; no player action |
 | Folder Skip | byte | `PLAYSET JUMPFOLDER` | >= 2 -> 0; 1 | read by `change_music` (Next / Previous) |
 | Gain | word 0 Low / 1 High | `PLAYSET GAIN` | >= 2 -> 0; 0 | click is a no-op on Line Out; `mclSetGainMode(v, 1)`; no volume change |
 | ReplayGain | 0 Off / 1 Track / 2 Album | `PLAYSET REPLAYGAIN` | >= 3 -> 0; 0 | live, hciplayer is told; re-applied by `config_mplayer` |
@@ -99,4 +99,4 @@ Bluetooth receiver and USB mode pages) still open stock's pages, so stock's `fil
   save still happens.
 - Stock does not clamp the Bluetooth volume to the max, nor does SyncLink's `responseSetVolume`.
 - Which hardware effect High gain and the Digital Output ioctl have is not read.
-- What Resume's Track and Location do differently, and Folder Skip's branch in `change_music`, are not traced.
+- What Auto-Resume's Track and Location do differently, and Folder Skip's branch in `change_music`, are not traced.

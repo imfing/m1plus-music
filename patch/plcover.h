@@ -39,7 +39,3 @@ int plc_rename(int id, const char *old, const char *name);
 int plc_move(int id, const char *name, int to);
 /* The playlist was deleted: its entry goes. 1 when there was one and the file was written. */
 int plc_forget(int id, const char *name);
-
-/* The Cover page (patch/plcpage.c): a stock playlist's cover chosen from the Songs page's Edit mode. */
-/* Opens the page for the playlist id / name whose albums' cover keys are key[0..nk) (nk 0..4, grid_mosaic_keys). 0 when it opened, -1 when not. */
-int plcpage_open(int id, const char *name, const unsigned *key, int nk);

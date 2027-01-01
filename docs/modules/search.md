@@ -76,7 +76,7 @@ tier. Each list is capped. Choosing a chip needs no new query.
 | playlist | the playlist's songs |
 | song | that song alone as the queue (`so_play_own`, class `0xf001`, mode kept), under every chip |
 
-A missing file toasts "Storage unavailable". Resume restores the saved queue; stock's fallback uses library order.
+A missing file toasts "Storage unavailable". Auto-Resume restores the saved queue; stock's fallback uses library order.
 
 **Long press** (local results only) opens the [sheet](rowmenu.md) for a song, album (not "Unknown Album"), playlist or
 artist, with a cover header. A playlist pinned from here has no cover keys, so its tile shows the placeholder. The sheet

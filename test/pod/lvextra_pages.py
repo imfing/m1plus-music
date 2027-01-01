@@ -328,17 +328,17 @@ def radioinfo_tests(ctx):
     r = m.call(PSYMS['lvradioinfo_open'], count=BIG)
     expect(r == 0xffffffff and ('window_open', 'm1plus_lvgl') not in m.ops, f'no station returns -1 ({r:#x}, {m.ops})')
 
-    # 2. Active Radio Browser station with long Stream URL + Logo URL -> opens via sinfo_open()
+    # 2. Active Radio Browser station with long Stream URL + Logo URL -> opens via lvradioinfo_open()
     long_url = 'http://stream.example.com/' + 'a' * 120 + '/live.mp3'
     csv = f'name,url,url_resolved,favicon,country,codec,bitrate\nJazz FM,{long_url},,https://img.example.com/jazz.png,Germany,MP3,192\n'
     m = make_ri()
     lst = R.new_list(m, csv, 1)
     m.call(PSYMS['rd_play'], a0=lst, a1=0, count=40000000)
     m.ops = []
-    r = m.call(PSYMS['sinfo_open'], count=BIG)
+    r = m.call(PSYMS['lvradioinfo_open'], count=BIG)
     m.settle()
     expect(r == 0 and ('window_open', 'm1plus_lvgl') in m.ops and ('window_open', 'm1plus_radioinfo') not in m.ops,
-           f'sinfo_open opens in LVGL ({r}, {m.ops[:4]})')
+           f'lvradioinfo_open opens in LVGL ({r}, {m.ops[:4]})')
     rows = _lvc_rows(m, PSYMS['lvri'] + 4)
     vals = {t: v for _, _, _, t, _, v in rows if t and v}
     subs = [sub for _, _, _, _, sub, _ in rows if sub]
@@ -383,7 +383,7 @@ def radioinfo_tests(ctx):
     m = make_ri()
     lst = R.new_list(m, csv.replace('Germany', 'Q' * 21), 1)
     m.call(PSYMS['rd_play'], a0=lst, a1=0, count=40000000); m.glyphs = []
-    m.call(PSYMS['sinfo_open'], count=BIG); m.settle()
+    m.call(PSYMS['lvradioinfo_open'], count=BIG); m.settle()
     expect({px for ch, px in m.glyphs if ch == ord('Q')} >= {16}, f'a wide value steps down ({ {px for ch, px in m.glyphs if ch == ord("Q")} })')
     m.destroy()
 
@@ -637,10 +637,10 @@ def covlist_tests(ctx):
     m = LVEX()
     idx_buf = m.alloc(4)
     m.u.mem_write(idx_buf, (0).to_bytes(2, 'little') + (2).to_bytes(2, 'little'))
-    r = m.call(PSYMS['covlist_open'], a0=1, a1=idx_buf, a2=2, count=BIG)
+    r = m.call(PSYMS['lvcovlist_open'], a0=1, a1=idx_buf, a2=2, count=BIG)
     m.settle()
     expect(r == 0 and ('window_open', 'm1plus_lvgl') in m.ops and ('window_open', 'm1plus_covlist') not in m.ops,
-           f'covlist_open opens in LVGL ({r}, {m.ops[:4]})')
+           f'lvcovlist_open opens in LVGL ({r}, {m.ops[:4]})')
     rows = _lvl_rows(m, PSYMS['lvcl'] + 4, PSYMS['lvcl_item'])
     expect(rows == [('A00', 'Artist 99'), ('C02', 'Artist 97')], f'Missing Covers rows ({rows})')
     # Tap row 1 (VIEW_Y=50, compact head_h=0, LIST_ROW_H=60 -> row 1 y=110..170, center=140) -> opens album C02
@@ -663,7 +663,7 @@ def covlist_tests(ctx):
     ]
     big_idx = m.alloc(400)
     m.u.mem_write(big_idx, b''.join(i.to_bytes(2, 'little') for i in range(200)))
-    expect(m.call(PSYMS['covlist_open'], a0=1, a1=big_idx, a2=200, count=BIG) == 0, '200-item Missing Covers opens')
+    expect(m.call(PSYMS['lvcovlist_open'], a0=1, a1=big_idx, a2=200, count=BIG) == 0, '200-item Missing Covers opens')
     m.settle()
     count = m.word(PSYMS['lvcl'] + 4)
     buf = m.alloc(64)
@@ -687,7 +687,7 @@ def covlist_tests(ctx):
     m.fs[f1] = b'old1'
     m.fs[f2] = b'old2'
     m.call(PSYMS['setfiles_open'], count=40000000)
-    expect(m.call(PSYMS['covlist_open'], a0=2, a1=0, a2=0, count=BIG) == 0, 'Unsupported Files opens in LVGL')
+    expect(m.call(PSYMS['lvcovlist_open'], a0=2, a1=0, a2=0, count=BIG) == 0, 'Unsupported Files opens in LVGL')
     m.settle()
     lv_destroy = m.bound[(L.WIN, O['EVT_DESTROY'])]
     rows = _lvl_rows(m, PSYMS['lvcl'] + 4, PSYMS['lvcl_item'])

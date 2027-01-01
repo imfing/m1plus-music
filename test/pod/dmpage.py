@@ -99,10 +99,11 @@ def constants_tests(ctx):
     from PIL import Image
     ref = mod_icons.album_images(include_art=False)
     same = lambda n: Image.open(os.path.join(xx, n + '.png')).convert('RGBA').tobytes() == ref[n].convert('RGBA').tobytes() and open(os.path.join(xx, n + '.png'), 'rb').read() == open(os.path.join(mod_icons.PNG, n + '.png'), 'rb').read()
-    expect(all(same(n) for n in mod_icons.DPAGE), f'the page\'s seven images are in the build and equal the generator ({[n for n in mod_icons.DPAGE if not same(n)]})')
+    page = [n for n in mod_icons.DPAGE if n not in mod_icons.PREVIEW_ONLY]
+    expect(len(page) == 6 and all(same(n) for n in page), f'the page\'s six images are in the build and equal the generator ({[n for n in page if not same(n)]})')
     pill = Image.open(os.path.join(xx, 'dp_pill.png')).convert('RGBA')
-    expect(pill.size == (148, 40) and pill.getpixel((74, 20)) == (255, 255, 255, 255) and pill.getpixel((0, 0))[3] == 0 and Image.open(os.path.join(xx, 'dp_back.png')).size == (40, 40)
-           and Image.open(os.path.join(xx, 'ah_play.png')).size == (16, 16), 'the white pill is 148 x 40 and opaque white inside, the disc 40, the glyph 16')
+    expect(pill.size == (148, 40) and pill.getpixel((74, 20)) == (255, 255, 255, 255) and pill.getpixel((0, 0))[3] == 0
+           and Image.open(os.path.join(xx, 'ah_play.png')).size == (16, 16), 'the white pill is 148 x 40 and opaque white inside, the glyph 16')
     a_n, a_d, s_n, s_d = (Image.open(os.path.join(xx, n + '.png')).convert('RGBA') for n in ('dp_add', 'dp_add_down', 'ah_shuffle', 'ah_shuffle_down'))
     plus_ink = lambda im: Image.eval(im.convert('L'), lambda v: 255 if v > 200 else 0).getbbox()   # the white glyph on the grey disc (0x2A / 0x44)
     expect(a_n.size == s_n.size == a_d.size == s_d.size == (40, 40) and a_n.getpixel((2, 19)) == s_n.getpixel((2, 19)) and a_d.getpixel((2, 19)) == s_d.getpixel((2, 19))

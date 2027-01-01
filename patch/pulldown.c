@@ -18,6 +18,7 @@
 #include "radio.h"
 #include "podcasts.h"
 #include "lvhost.h"
+#include "lvextra_pages.h"
 #include "lvcc.h"
 
 static const char *pd_name(void *w);
@@ -316,7 +317,7 @@ static void pd_run(unsigned id) {
         if (!lvh_player_radio()) rn_open(); /* the Home bar's card for a station (a stopped one too) */
     } else if (id == PD_ACT_RD_MY || id == PD_ACT_RD_RECENT || id == PD_ACT_RD_SEARCH)
         radio_open_at(id == PD_ACT_RD_MY ? RD_AT_MY : id == PD_ACT_RD_RECENT ? RD_AT_RECENT : RD_AT_SEARCH);
-    else if (id == PD_ACT_RD_INFO && sinfo_open() != 0)
+    else if (id == PD_ACT_RD_INFO && lvradioinfo_open() != 0)
         pod_toast(TR("Not found")); /* Radio Now Playing's sheet row */
 }
 

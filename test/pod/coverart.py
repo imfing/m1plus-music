@@ -687,7 +687,7 @@ def extraction_tests(ctx):
     except UnicodeDecodeError: ok = False
     expect(ok and m.fs[bad_file(KEY)].endswith(b'end\n'), f'a long track is cut at 255 bytes on a character boundary ({line})')
 
-    # Fast direct libjpeg cache decode (pv_decode_jpeg through cc_decode): bypasses widget_load_image,
+    # Fast direct libjpeg cache decode (pv_decode_cover_jpeg through cc_decode): bypasses widget_load_image,
     # uses DCT 1/2 scaling for 55 px rows, 1:1 copy at 168 px, and Catmull-Rom smooth upscale for 264 px.
     jpg168, ref168 = picture(168, 168)
     cpath = art_file(KEY)

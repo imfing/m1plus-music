@@ -235,10 +235,7 @@ extern void homecover_cache_close(void); /* the Cache page left inside a shared 
 extern int homecover_cache_for(void *win); /* 1 when the Cache backend is currently active for win */
 extern int
 homecover_tappable(int idx); /* the Cache page's No art (2) / Missing (3) row opens a list: counted and not zero */
-extern int homecover_list_open(int idx); /* that list (patch/covlist.c); -1 when the row is not tappable */
-extern int covlist_open(
-    int kind, const unsigned short *idx,
-    unsigned n); /* patch/covlist.c: kind 0 No Art, 1 Missing Covers; idx = display positions of the album list */
+extern int homecover_list_open(int idx); /* that list (patch/lvextra_pages.c); -1 when the row is not tappable */
 extern void homecover_stat(
     int idx, char *buf,
     unsigned n); /* a value of that page: 0 Albums, 1 Covers, 2 No art, 3 Missing, 4 Old files, 5 Size, 6 Status */

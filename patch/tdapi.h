@@ -461,7 +461,6 @@ int tda_dl_cancel(const char *id);
 int tda_dl_cancel_all(void);
 int tda_dl_remove(const char *id);
 int tda_dl_remove_album(const char *album_id);
-int tda_dl_tracks(td_tracks_t *out, int *queued_out);
 int tda_dl_done_tracks(td_tracks_t *out);
 int tda_dl_albums(td_albums_t *out);
 int tda_dl_album_tracks(const char *album_id, td_tracks_t *out);

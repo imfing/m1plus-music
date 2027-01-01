@@ -1946,7 +1946,7 @@ def build_onlineart_page(page):
 
 
 
-# Software Update (patch/update.c, docs/modules/update.md): the stock navbar over one block with FIXED places (the same in every state, so nothing jumps between states), centred in the 400 px under the navbar: a 48 px glyph, 16 px, the title
+# Software Update (patch/lvextra_pages.c, docs/modules/update.md): the stock navbar over one block with FIXED places (the same in every state, so nothing jumps between states), centred in the 400 px under the navbar: a 48 px glyph, 16 px, the title
 # (22 px white, UP_TITLE_W wide), 8 px, the detail (18 px grey #AAAAAA, centred, wrapped to at most two lines, UP_TEXT_W), 24 px, a pill (UP_PILL_W x UP_PILL_H, 20 px text), 12 px, a second pill. The payload shows the parts a state has. A download runs in
 # a modal popup over the page: the Podcasts refresh dialog's scrim and card (podcasts_dialog(big=True), names up_pd_*: the title "Downloading 1.0.1", a grey line, a 6 px bar, the percentage and Cancel). Neutral white and grey, no accent colour.
 UP_ICON, UP_ICON_GAP, UP_TITLE_H, UP_TITLE_GAP, UP_TITLE_W = 48, 16, 30, 8, 288
@@ -2487,7 +2487,7 @@ def cards_volume():
 
 
 def cards_cover():
-    """The Cover page's card (patch/plcpage.c): a sensitive transparent view the payload paints (the six thumbnails and the ring in its EVT_BEFORE_PAINT) and takes the touch of, and under each thumbnail its name, pod_covl<k> (14 px centred, insensitive;
+    """The Cover page's card (patch/lvextra_pages.c): a sensitive transparent view the payload paints (the six thumbnails and the ring in its EVT_BEFORE_PAINT) and takes the touch of, and under each thumbnail its name, pod_covl<k> (14 px centred, insensitive;
     the payload makes the chosen one white and the others grey)."""
     import pod_settings as ST
     v = Widget('view', 0, 0, ST.LIST_W, ST.COVER_ITEM_H, [('name', 'pod_cover')])
@@ -3352,7 +3352,7 @@ def build_radionp_page(page):
     return root
 
 
-# Station Info (patch/radioinfo.c, docs/modules/radio.md "Station Info"): the Release Notes page's structure (the stock navbar over a stock list holding one content view the payload paints the heading and the
+# Station Info (patch/lvextra_pages.c, docs/modules/radio.md "Station Info"): the Release Notes page's structure (the stock navbar over a stock list holding one content view the payload paints the heading and the
 # label / value pairs on, wrapped by the Podcasts episode page's wrapper). Three hidden labels only carry the text styles: the station's name (22 px white), a pair's label (14 px grey), its value (18 px white).
 SI_HEAD_PX, SI_KEY_PX, SI_VAL_PX = 22, 14, 18
 

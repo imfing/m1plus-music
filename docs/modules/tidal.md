@@ -79,7 +79,7 @@ tdparse  ->  tdnet  ->  tdapi  ->  tdsrc (lib_td)  ->  LVGL pages (lib_src_t)
 - **Covers on their way:** a tapped cover or tile becomes the head of the page it opens and goes back on Back
   (`lvtd_tap_from`, [one page over another](lvgl.md#one-page-over-another)); headings, songs and links slide.
 - **Shelf covers:** all shelves share a few pictures (`SHELF_POOL`), as a feed has more covers than memory allows. A
-  shelf must be worked on (`lvtd_shelf_work`) only near the view, or it takes pictures from those that show.
+  shelf must be worked on (`lvtd_shelf_work_burst`) only near the view, or it takes pictures from those that show.
 - **Few requests:** a shelf whose heading opens the whole list holds only the first few (`LVTD_SHELF_FEW`) and asks for
   the covers in view. Of a Discover or genre list only the first page is read; the rest follows when the list is opened
   (`tda_explore_rest`).

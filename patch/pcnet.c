@@ -3035,7 +3035,7 @@ int pn_unsubscribe_show(const char *root, const pc_show_t *s) {
     return 2;
 }
 
-/* Software Update (patch/update.c is the page; docs/modules/update.md)
+/* Software Update (patch/lvextra_pages.c is the page; docs/modules/update.md)
  *
  * Two jobs of the one worker slot (PN_KIND_UPDATE). The check asks GitHub where /releases/latest goes and reads the tag from that address: the answer is not followed and nothing else is read. The download fetches
  * that tag's update.bin (/releases/download/<tag>/update.bin, never "latest": the file is the version the page showed) into /mnt/mmc/update.bin.part, checks that the package says it is that version, and only

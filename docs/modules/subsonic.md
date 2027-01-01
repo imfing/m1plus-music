@@ -2,7 +2,7 @@
 
 **Sources:** `patch/sbnet.c`, `patch/sbparse.c`, `patch/sblyr.c`, `patch/sbapi.c`, `patch/sbcache.c`,
 `patch/sbauto.c`, `patch/libsrc.c`, `patch/sbsrc.c`, `patch/lvnd.c` (root, Genres and Folders pages), `patch/lvndsrv.c` (Server and Sign In pages), `patch/ndroot.c` /
-`ndfolders.c` / `ndserver.c` (entries).
+`ndserver.c` (entries).
 
 Subsonic (Navidrome, Gonic, Airsonic and any compatible server) is a **library source**: the root page is a card page, and
 the library pages are our own Albums, album, Artists, Playlists, Songs and search pages showing the server's music.

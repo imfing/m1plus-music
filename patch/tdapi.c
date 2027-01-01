@@ -1726,35 +1726,6 @@ int tda_dl_remove_album(const char *album_id) {
     return removed > 0 ? removed : -1;
 }
 
-int tda_dl_tracks(td_tracks_t *out, int *queued_out) {
-    int i, qn = 0, dn = 0, k = 0;
-    out->v = (td_track_t *)0, out->n = 0;
-    if (queued_out) *queued_out = 0;
-    td_ensure_loaded();
-    td_dl_ensure_loaded();
-    td_lock();
-    if (td.dl_q)
-        for (i = 0; i < TD_DL_QMAX; ++i)
-            if (td.dl_q[i].state) ++qn;
-    dn = td.dl_done_n;
-    if (qn + dn > 0) {
-        out->v = (td_track_t *)calloc((unsigned)(qn + dn), sizeof *out->v);
-        if (out->v) {
-            if (td.dl_q) {
-                for (i = 0; i < TD_DL_QMAX; ++i)
-                    if (td.dl_q[i].state == TD_DL_ACTIVE) out->v[k++] = td.dl_q[i].t;
-                for (i = 0; i < TD_DL_QMAX; ++i)
-                    if (td.dl_q[i].state == TD_DL_WAIT) out->v[k++] = td.dl_q[i].t;
-            }
-            for (i = dn - 1; i >= 0; --i) out->v[k++] = td.dl_done[i].t;
-            out->n = k;
-        }
-    }
-    td_unlock();
-    if (queued_out) *queued_out = out->v ? qn : 0;
-    return out->n;
-}
-
 int tda_dl_done_tracks(td_tracks_t *out) {
     int i, dn = 0, k = 0;
     out->v = (td_track_t *)0, out->n = 0;

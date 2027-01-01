@@ -623,7 +623,7 @@ def cache_tests(ctx):
 
 
 def covlist_tests(ctx):
-    """The No art / Missing rows of the Cache page: tappable only when counted and not zero; homecover_list_open delegates to covlist_open -> lvcovlist_open with the matching album indices."""
+    """The No art / Missing rows of the Cache page: tappable only when counted and not zero; homecover_list_open calls lvcovlist_open with the matching album indices."""
     expect = ctx.expect
     ART = '/mnt/mmc/.m1plus/covers'
     PAGE = 29
@@ -684,10 +684,6 @@ def covlist_tests(ctx):
     expect(r == 0 and m.opened_lists == [(1, [2, 4, 6, 7], 4)], f'Missing Covers opens lvcovlist_open(1, [2,4,6,7], 4) ({m.opened_lists})')
     r = open_list(m, 2)
     expect(r == 0 and m.opened_lists == [(0, [3, 5], 2)], f'No Art opens lvcovlist_open(0, [3,5], 2) ({m.opened_lists})')
-    # 3. Direct covlist_open delegates straight to lvcovlist_open (including empty list)
-    m.opened_lists.clear()
-    r = m.call(PSYMS['covlist_open'], a0=1, a1=0, a2=0, count=3000000)
-    expect(r == 0 and m.opened_lists == [(1, [], 0)], f'covlist_open delegates directly to lvcovlist_open ({m.opened_lists})')
 
 
 def files_tests(ctx):
@@ -1148,7 +1144,7 @@ def check_tests(ctx):
 
 
 def unsupported_tests(ctx):
-    """Settings Files' Unsupported Files (patch/setfiles.c, patch/covlist.c kind 2, patch/m1plus.c; docs/modules/settings-files.md): the fixed table of retired
+    """Settings Files' Unsupported Files (patch/setfiles.c, patch/lvextra_pages.c kind 2, patch/m1plus.c; docs/modules/settings-files.md): the fixed table of retired
     files is the list of tools/pod_pages.py RETIRED_FILES, named nowhere else in patch/, never a guard file or a setting file; setfiles_old_* count/present/delete;
     Delete Unsupported Files deletes them all after a confirm, and says so when there are none."""
     expect, P = ctx.expect, pod_pages

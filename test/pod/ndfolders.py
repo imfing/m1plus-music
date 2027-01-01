@@ -1,5 +1,4 @@
-"""Subsonic Folders fixtures (imported by test/pod/lvnd.py), the built m1plus_ndfolders asset, and nd_folders_open
-delegation to patch/lvnd.c (lvnd_folders_open)."""
+"""Subsonic Folders fixtures (imported by test/pod/lvnd.py and test/pod/lvnet.py) and the page's entry in the page table."""
 import os
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import pod_pages
@@ -37,25 +36,4 @@ def asset(ctx):
            'the page is in the page table (after the root, no rows for the Settings binder)')
 
 
-def open_delegation(ctx):
-    """nd_folders_open delegates directly to lvnd_folders_open without opening any AWTK window."""
-    expect = ctx.expect
-    for rc in (0, -1):
-        m = SA.machine()
-        seen = []
-        orig = m._hook
-        at = PSYMS['lvnd_folders_open']   # noqa: F821
-        m.handlers[at] = 'lvnd_folders_open_trap'
-        def hook(u, address, size, d, _orig=orig, _at=at, _rc=rc, _seen=seen):
-            if address != _at: return _orig(u, address, size, d)
-            _seen.append(1)
-            u.reg_write(UC_MIPS_REG_V0, _rc & 0xffffffff)
-            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
-        m._hook = hook
-        m.calls = []
-        got = m.call(PSYMS['nd_folders_open'], count=2000000) & 0xffffffff   # noqa: F821
-        expect(seen == [1] and got == (rc & 0xffffffff) and not [c for c in m.calls if c[0] == 'window_open'],
-               f'nd_folders_open delegates to lvnd_folders_open (rc={rc}, got={got:#x}, seen={seen})')
-
-
-SECTIONS = [asset, open_delegation]
+SECTIONS = [asset]

@@ -34,6 +34,7 @@
 #include "songinfo.h"
 #include "songops.h"
 #include "lvhost.h"
+#include "lvextra_pages.h"
 #include "lvlyr.h"
 #include "queueshare.h"
 
@@ -1387,7 +1388,7 @@ static void lvp_more_act(int act) {
         return;
     }
     if (act == MORE_RD_INFO) {
-        sinfo_open();
+        lvradioinfo_open();
         return;
     }
     rec = cc_playing();

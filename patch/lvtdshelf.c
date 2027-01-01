@@ -293,11 +293,6 @@ int lvtd_shelf_work_burst(lvtd_shelf *s, unsigned t0, int *left) {
     return did;
 }
 
-int lvtd_shelf_work(lvtd_shelf *s) {
-    int left = LVTD_BURST_MAX;
-    return lvtd_shelf_work_burst(s, time_now_ms(), &left);
-}
-
 void lvtd_shelf_retry(lvtd_shelf *s) {
     int k;
     if (!s->win) return;
@@ -465,11 +460,6 @@ int lvtd_songs_work_burst(lvtd_songs *s, unsigned t0, int *left) {
         lvc_redraw();
     }
     return did;
-}
-
-int lvtd_songs_work(lvtd_songs *s) {
-    int left = LVTD_BURST_MAX;
-    return lvtd_songs_work_burst(s, time_now_ms(), &left);
 }
 
 void lvtd_songs_retry(lvtd_songs *s) {

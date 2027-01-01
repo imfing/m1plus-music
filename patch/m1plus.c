@@ -505,7 +505,7 @@ static int on_row(void *ctx, void *e) {
     else if (row->action == ACT_LOCKINFO)
         lockinfo_open(); /* patch/relnotes.c: the instructions, a Release Notes page (nothing when it will not open) */
     else if (row->action == ACT_UPDATE)
-        update_open(); /* patch/update.c: our page; the check, the download and the hand-over to the firmware's TF card update */
+        lvupdate_open(); /* patch/lvextra_pages.c: our page; the check, the download and the hand-over to the firmware's TF card update */
     else if (row->action == ACT_CLEARCACHE)
         clear_ask(); /* a confirm dialog, then the cache files are removed in steps */
     else if (row->action == ACT_CLEARDUR)
@@ -513,7 +513,7 @@ static int on_row(void *ctx, void *e) {
     else if (row->action == ACT_SFDEL)
         setfiles_delete_ask(row->arg - INFO_SF); /* Settings Files: a confirm, then that file is deleted */
     else if (row->action == ACT_SFOLD)
-        covlist_open(2, (const unsigned short *)0, 0); /* Settings Files: the Unsupported Files list */
+        lvcovlist_open(2, (const unsigned short *)0, 0); /* Settings Files: the Unsupported Files list */
     else if (row->action == ACT_SFDELALL)
         unsupported_delete_ask(); /* Settings Files: a confirm, then every retired file is deleted */
     else if (row->action == ACT_RESETALL)

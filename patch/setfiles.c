@@ -8,7 +8,7 @@
  *
  * Unsupported Files: the retired table below names the settings files older builds left behind (each with its .tmp sibling). setfiles_open
  * checks them with access() once, as the page opens, and keeps the result in memory: the page's count (setfiles_old_count) and the list
- * (patch/covlist.c, setfiles_old_present / setfiles_old_name) read nothing, and a delete (setfiles_old_delete, setfiles_old_delete_all)
+ * (patch/lvextra_pages.c, setfiles_old_present / setfiles_old_name) read nothing, and a delete (setfiles_old_delete, setfiles_old_delete_all)
  * unlinks and checks again. The guard files and the current setting files are never in the table (tests: unsupported_tests).
  */
 #include "offsets.inc"

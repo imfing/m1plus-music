@@ -106,7 +106,7 @@ The `dm_*` phases run one slice per tick of a page timer on Home, never in paint
 - **Queue** (`dm_play_at`; disc, row, Play, Shuffle): missing files are left out; the kept rows are pushed in mix order
   into a small deque that `*pdeq_showlist` points at for one `loadSongList` call. The start song is found by path and
   CUE start, since names and paths can be shared. The queue has class `0xf001` and the memory-playback record is left
-  alone: Resume restores the saved queue, and stock's fallback uses library order. No `classinfo[1]`, `NAV_TITLE`,
+  alone: Auto-Resume restores the saved queue, and stock's fallback uses library order. No `classinfo[1]`, `NAV_TITLE`,
   `allmusic_page` or `0xff13`.
 - **Limit:** the mix file has no CUE start, so which tracks of one image are in a mix is the query's order. Keeping the
   builder's pick needs a format change.

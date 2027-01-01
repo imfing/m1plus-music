@@ -436,7 +436,7 @@ def image_tests(ctx):
         if got != want_raw:
             bad.append((nm, kind, next((i, tuple(raw[i * 4:i * 4 + 4]), tuple(got[i * 4:i * 4 + 4]), tuple(want_raw[i * 4:i * 4 + 4])) for i in range(im.width * im.height) if got[i * 4:i * 4 + 4] != want_raw[i * 4:i * 4 + 4])))
     expect(not bad, f'{n} images of the built tree through the C match tools/palette.py pixel for pixel ({bad[:6]})')
-    expect(how['glyph'] > 100 and how['whole'] >= 10 and how['glass'] >= 10 and how[None] > 100, f'the tree has glyphs that flip, glass plates, plates that flip whole and images that stay ({how}); {len(big)} larger ones are checked by the model only')
+    expect(how['glyph'] > 100 and how['whole'] >= 10 and how['glass'] >= 8 and how[None] > 100, f'the tree has glyphs that flip, glass plates, plates that flip whole and images that stay ({how}); {len(big)} larger ones are checked by the model only')
     # one image at 300 x 52 (a card piece) really through the C, to see its cost
     if PERF:
         cp = Image.open(png(d, 'pod_cd_single')).convert('RGBA')

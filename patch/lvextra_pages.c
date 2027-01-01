@@ -1070,7 +1070,7 @@ static void lvup_sync(void) {
     } else if (lvup.want == LVUA_RETRY || st == PN_U_DOWNLOADING) {
         pct = lvup.want ? 0u : pn_up_pct();
         lvup.downloading = 1;
-        /* Offer block stays visible behind the frosted download popup (matching patch/update.c). */
+        /* Offer block stays visible behind the frosted download popup. */
         lvx_subst(lvup.title, sizeof lvup.title, TR("Version %s available"), pn_up_tag());
         lvx_subst(lvup.text, sizeof lvup.text, TR("Current version: %s"), M1PLUS_TAG);
         lvx_subst(lvup.pop_title, sizeof lvup.pop_title, TR("Downloading %s"), pn_up_tag());

@@ -77,13 +77,13 @@ ACT_BOOKS = 144   # open the Audiobooks page: the books in /mnt/mmc/Audiobooks a
 ACT_FOLDERS = 37  # open the Folders page: the card's folders and audio files in our list (patch/folders.c; arg = HOME_FOLDER, where a window that will not open falls back to the stock folder_page)
 ACT_CLEARCACHE = 42  # action row (Settings > Developer > Tools): a confirm dialog, then every cached cover but Cover Flow's position is deleted in steps (patch/homecover.c homecover_clear)
 ACT_CLEARDUR = 44  # action row (Settings > Developer > Cache): a confirm dialog, then the track durations table is deleted (patch/durations.c dur_clear); Home measures the songs again
-ACT_CCLIST = 43    # value row (Settings > Developer > Cache: No art, Missing): a count, and when it is not zero a chevron and a tap that opens the plain list of those albums (arg = the INFO_CC_* of its count; patch/covlist.c)
+ACT_CCLIST = 43    # value row (Settings > Developer > Cache: No art, Missing): a count, and when it is not zero a chevron and a tap that opens the plain list of those albums (arg = the INFO_CC_* of its count; patch/lvextra_pages.c)
 ACT_BATTPCT = 36  # switch row (Settings > Battery): Battery Percentage, off by default; on shows the gauge's exact charge beside the battery outline (patch/battery.c battpct_toggle, /mnt/data/m1plus/battery-percentage)
 ACT_VREC = 38     # value row (Settings > Now Playing > Vinyl Mode): the record colour, Black or Cover (tinted from the cover); opens its picker page (arg = the page index; patch/vinyl.c vinyl_record)
 ACT_RECSET = 39   # picker row (Record): choose the colour (arg = its index in vinyl_art.RECORD_NAMES); a check shows on the chosen row (patch/vinyl.c vinyl_record_set)
 ACT_VTHEME = 40   # value row (Settings > Now Playing > Vinyl Mode): the plinth theme, Graphite or White; opens its picker page (arg = the page index; patch/vinyl.c vinyl_theme)
 ACT_VTHSET = 41   # picker row (Base): choose the theme (arg = its index in vinyl_art.THEME_NAMES); a check shows on the chosen row (patch/vinyl.c vinyl_theme_set)
-ACT_UPDATE = 45   # link row (Settings > General): Software Update, our own page (patch/update.c update_open): check GitHub for a newer release, download it to the card, hand over to the stock TF card update
+ACT_UPDATE = 45   # link row (Settings > General): Software Update, our own page (patch/lvextra_pages.c lvupdate_open): check GitHub for a newer release, download it to the card, hand over to the stock TF card update
 ACT_BG = 46       # value row (Settings > Appearance > Background): Black, Light or Auto; opens its picker page (arg = the page index); the payload shows the saved background (patch/palette.c pal_bg_mode)
 ACT_BGSET = 47    # picker row (Background): choose the background (arg 0 Black, 2 Light, 3 Auto); a check shows on the chosen row, and the choice applies at once (patch/palette.c pal_bg_set)
 ACT_ACCENT = 48    # value row (Settings > Appearance > Accent): the accent's name; opens its picker page (arg = the page index); the payload shows the saved accent (patch/palette.c pal_accent_saved)
@@ -110,7 +110,7 @@ ACT_VOLKEYS = 89  # switch row (Settings > Library > Cover Flow): Volume Buttons
 ACT_PEQ_TSAVE = 76    # the 10-Band editor's Save as Preset row (white, plain, its own card at the bottom): the name entry, then a new preset file of the curve (patch/tenband.c tb_on_save)
 ACT_ACCENTSET = 49 # picker row (Accent): choose the accent (arg = its index in ACCENT_VALUES); a check shows on the chosen row and the choice applies at once (patch/palette.c pal_accent_set)
 ACT_SFDEL = 51    # information row of Settings Files (Settings > Developer > Tools): a setting file's label and its value, like ACT_INFO, but tappable while the file is there: a confirm, then the file is deleted (arg = INFO_SF + k; patch/setfiles.c setfiles_delete)
-ACT_SFOLD = 52    # value row of Settings Files: Unsupported Files, the count of retired files (arg = INFO_SFOLD); a chevron and a tap that opens their list (patch/covlist.c kind 2) only while the count is not zero
+ACT_SFOLD = 52    # value row of Settings Files: Unsupported Files, the count of retired files (arg = INFO_SFOLD); a chevron and a tap that opens their list (patch/lvextra_pages.c kind 2) only while the count is not zero
 ACT_SFDELALL = 53 # action row of Settings Files: Delete Unsupported Files, a confirm, then every retired file is deleted (patch/m1plus.c unsupported_delete_ask)
 ACT_AZRAIL = 77   # switch row (Settings > Library): Index Rail, on by default; on shows the A-Z rail and its bubble on the A-Z lists (patch/azlist.c azrail_toggle, /mnt/data/m1plus/appearance-index-rail)
 ACT_AZHEAD = 78   # switch row (Settings > Library): Section Headers, on by default; off drops the section letters and the pinned header and closes the rows up (patch/azlist.c azhead_toggle, /mnt/data/m1plus/appearance-headers)
@@ -217,7 +217,7 @@ ACT_SWAPKEYS = 196    # switch row (Buttons & Power): Swap Prev / Next, off by d
 ACT_SEEKKEYS = 225    # switch row (Buttons & Power): Hold to Seek, on by default; long-press prev/next seeks anywhere including screen off (patch/keyspower.c kp_seek_toggle and kp_seek_boot, /mnt/data/m1plus/buttons-seek)
 ACT_HOMESWIPE = 234   # switch row (Buttons & Power): Swipe Up for Home, on by default; off leaves a swipe up from the bottom edge to the page (patch/keyspower.c kp_home_toggle, /mnt/data/m1plus/home-swipe)
 ACT_VOLTAP = 219      # switch row (Buttons & Power): Tap for Volume, on by default; off makes the status bar tap do nothing (patch/volume.c vol_tap_toggle and vol_tap_open, /mnt/data/m1plus/volume-tap)
-ACT_COVNAME = 220     # switch row (the Cover page): Name on Cover, the playlist's PLC_FLAG_NAME (patch/plcpage.c plcpage_name; dimmed and inert while Albums is chosen)
+ACT_COVNAME = 220     # switch row (the Cover page): Name on Cover, the playlist's PLC_FLAG_NAME (patch/lvextra_pages.c plcpage_name; dimmed and inert while Albums is chosen)
 ACT_CFSTART = 221     # value row (Settings > Library > Cover Flow > Start At): Playing Album (default), Last Position or First Album (the saved file /mnt/data/m1plus/coverflow-start); opens its picker page (arg = the page index; patch/coverflow.c coverflow_start)
 ACT_CFBAR = 223       # switch row (Settings > Library > Cover Flow > Slider): on by default; off, the main Cover Flow page has no row of ticks (the saved file /mnt/data/m1plus/coverflow-slider; patch/coverflow.c coverflow_bar)
 ACT_CFSTARTSET = 222  # picker row (Start At): choose Playing Album (arg 0), Last Position (1) or First Album (2); a check shows on the chosen row (patch/coverflow.c coverflow_start_set)
@@ -404,7 +404,7 @@ class VolumeCard:
 
 
 class CoverCard:
-    """The Cover page's thumbnail card (patch/plcpage.c, docs/modules/plcover.md "Cover page"): a transparent sensitive view the payload paints (six thumbnails in two rows of three and the selection ring) with the six style names under them as labels."""
+    """The Cover page's thumbnail card (patch/lvextra_pages.c, docs/modules/plcover.md "Cover page"): a transparent sensitive view the payload paints (six thumbnails in two rows of three and the selection ring) with the six style names under them as labels."""
 
 
 class HSliders:
@@ -680,7 +680,7 @@ PSBOOTVOL_PAGE_INDEX = page_index('m1plus_psbootvol')
 PSBAL_PAGE_INDEX = page_index('m1plus_psbal')
 PSXFEED_PAGE_INDEX = page_index('m1plus_psxfeed')   # the Crossfeed picker (last in PAGE_ORDER: no other page's number moved)
 PSXFADE_PAGE_INDEX = page_index('m1plus_psxfade')   # the Crossfade page (last in PAGE_ORDER: no other page's number moved)
-PLCOVER_PAGE_INDEX = page_index('m1plus_plcover')   # a playlist's Cover page (patch/plcpage.c; last in PAGE_ORDER: no other page's number moved)
+PLCOVER_PAGE_INDEX = page_index('m1plus_plcover')   # a playlist's Cover page (patch/lvextra_pages.c; last in PAGE_ORDER: no other page's number moved)
 LYRSIZE_PAGE_INDEX = page_index('m1plus_lyrsize')   # the Lyrics Text Size picker
 CFSTART_PAGE_INDEX = page_index('m1plus_cfstart')   # the Cover Flow Start At picker
 NPPOS_PAGE_INDEX = page_index('m1plus_npcentre')   # the Center Info picker
@@ -889,7 +889,7 @@ CACHE_PAGE = Page('m1plus_cache', 'm1plus_cache_page', 'Cache', layout=[
     Row('Clear Track Durations', ACT_CLEARDUR),
 ])
 
-# The plain list behind the Cache page's No art / Missing rows (patch/covlist.c, docs/modules/homecover.md "Cache page"): the Albums page's asset without its toggle and Cover Flow button, the title set by the payload.
+# The plain list behind the Cache page's No art / Missing rows (patch/lvextra_pages.c, docs/modules/homecover.md "Cache page"): the Albums page's asset without its toggle and Cover Flow button, the title set by the payload.
 COVLIST = Page('m1plus_covlist', 'm1plus_covlist_page', 'Missing Covers', kind='covlist')
 
 # Settings > Developer > Tools > Settings Files (patch/setfiles.c, docs/modules/settings-files.md): the payload's own files as read when the page opens. The labels are the file names (identifiers, not translated).
@@ -1101,7 +1101,7 @@ PODCASTS = Page('m1plus_podcasts', 'm1plus_podcasts_page', 'Podcasts', kind='pod
 BOOKS = Page('m1plus_books', 'm1plus_books_page', 'Audiobooks', kind='books')
 RADIO = Page('m1plus_radio', 'm1plus_radio_page', 'Radio', kind='radio')
 RADIONP = Page('m1plus_radionp', 'm1plus_radionp_page', 'Radio', kind='radionp')
-RADIOINFO = Page('m1plus_radioinfo', 'm1plus_radioinfo_page', 'Station Info', kind='radioinfo')   # patch/radioinfo.c: Radio Now Playing's Station Info
+RADIOINFO = Page('m1plus_radioinfo', 'm1plus_radioinfo_page', 'Station Info', kind='radioinfo')   # patch/lvextra_pages.c: Radio Now Playing's Station Info
 
 # Get Info (patch/songinfo.c, docs/modules/songinfo.md): a track's details, opened from the track rows' "..." sheet.
 SONGINFO = Page('m1plus_songinfo', 'm1plus_songinfo_page', 'Get Info', kind='songinfo')
@@ -1127,7 +1127,7 @@ VU_PAGE = Page('m1plus_vu', 'm1plus_vu_page', 'VU Meter Mode', kind='vu')
 # More dialog, not from a menu row).
 ONLINEART = Page('m1plus_onlineart', 'm1plus_onlineart_page', 'Cover & Lyrics', kind='onlineart')
 
-# Software Update (patch/update.c, docs/modules/update.md): the stock navbar over one centred block the payload fills (a glyph, a title, an explanation, a progress bar and one pill); opened by the Settings > General > About row.
+# Software Update (patch/lvextra_pages.c, docs/modules/update.md): the stock navbar over one centred block the payload fills (a glyph, a title, an explanation, a progress bar and one pill); opened by the Settings > General > About row.
 UPDATE = Page('m1plus_update', 'm1plus_update_page', 'Software Update', kind='update')
 
 # Release Notes (patch/relnotes.c): the offered release's notes behind the Software Update page's second pill; the stock navbar over a scrolling text, opened from that page only.
@@ -1401,7 +1401,7 @@ PLAYSET_PAGE = Page('m1plus_playset', 'm1plus_playset_page', 'Playback', layout=
     Row('Play Mode', ACT_PLAYMODE, PSMODE_PAGE_INDEX),
     Row('Continue Playing', ACT_NEXTALBUM, NEXTALBUM_PAGE_INDEX),
     Row('Folder Skip', ACT_FOLDERSKIP),
-    Row('Resume', ACT_MEMPLAY, PSMEM_PAGE_INDEX),
+    Row('Auto-Resume', ACT_MEMPLAY, PSMEM_PAGE_INDEX),
     Hdr('Transitions'),
     Row('Gapless', ACT_GAPLESS),
     Row('Crossfade', ACT_XFADE, PSXFADE_PAGE_INDEX),
@@ -1429,7 +1429,7 @@ PSOUTPUT_PAGE = Page('m1plus_psoutput', 'm1plus_psoutput_page', 'Output', layout
     Row('Digital Output', ACT_DIGITAL),
 ])
 PSMODE_PAGE = Page('m1plus_psmode', 'm1plus_psmode_page', 'Play Mode', layout=[Row(v, ACT_PLAYMODESET, i) for i, v in enumerate(PLAYMODE_VALUES)])
-PSMEM_PAGE = Page('m1plus_psmem', 'm1plus_psmem_page', 'Resume', layout=[Row(v, ACT_MEMPLAYSET, i) for i, v in enumerate(MEMPLAY_VALUES)])
+PSMEM_PAGE = Page('m1plus_psmem', 'm1plus_psmem_page', 'Auto-Resume', layout=[Row(v, ACT_MEMPLAYSET, i) for i, v in enumerate(MEMPLAY_VALUES)])
 PSGAIN_PAGE = Page('m1plus_psgain', 'm1plus_psgain_page', 'Gain', layout=[Row(v, ACT_GAINSET, i) for i, v in enumerate(GAIN_VALUES)])
 PSRG_PAGE = Page('m1plus_psrg', 'm1plus_psrg_page', 'ReplayGain', layout=[Row(v, ACT_RGSET, i) for i, v in enumerate(REPLAYGAIN_VALUES)])
 XFEED_VALUES = ('Off', 'Low', 'Medium', 'High')   # patch/stereo.h STEREO_OFF .. STEREO_HIGH (the user's choice; the player's effective level is 0 on Line Out and a USB DAC)
@@ -1595,7 +1595,7 @@ TENPREAMP_PAGE.layout = [Row('Auto', ACT_PEQ_PAUTO), Note('Auto reduces the leve
 
 # The Navidrome root page (patch/ndroot.c, tools/pod_nd.py): the menu rows, the Server row, the footer and the shared empty state. It binds its own rows, so it is not a cards page (no rows for patch/m1plus.c).
 NDROOT_PAGE = Page('m1plus_ndroot', 'm1plus_ndroot_page', 'Subsonic', kind='ndroot')
-NDFOLDERS_PAGE = Page('m1plus_ndfolders', 'm1plus_ndfolders_page', 'Folders', kind='ndfolders')   # the Subsonic Folders browser (patch/ndfolders.c, tools/pod_nd.py build_folders): one window for every level
+NDFOLDERS_PAGE = Page('m1plus_ndfolders', 'm1plus_ndfolders_page', 'Folders', kind='ndfolders')   # the Subsonic Folders browser (patch/lvnd.c, tools/pod_nd.py build_folders): one window for every level
 
 # The Navidrome Server page (patch/ndserver.c, tools/pod_ndserver.py): two cards of the Settings look, the login's three fields and Sync Now / Sign Out. It binds its own rows, so it is not a cards page
 # (no rows for patch/m1plus.c): `layout` is only the asset's.

@@ -87,8 +87,7 @@ def album_machine(n=8, album=ALBUM, artist=ARTIST, rgb=RED, cover='file', titles
     m.load_image = 0
     for w in WIDGETS: Machine.widget(m, w)
     m.canvas = m.alloc(0x80); m.oy_canvas = m.canvas
-    m.images = {'p_default': (24, 24, bytes((0x40, 0x40, 0x40, 255)) * (24 * 24)), 'unselect': (26, 26, struct.pack('<I', 0xff111111) * 676), 'selected': (26, 26, struct.pack('<I', 0xff2222ee) * 676),
-                'ah_wave': (12, 12, b''.join(struct.pack('<I', 0xff0000ee if 4 <= x < 7 else 0xff000000) for y in range(12) for x in range(12)))}   # (a bar at columns 4..6, flattened over black as cc_decode gives it)
+    m.images = {'p_default': (24, 24, bytes((0x40, 0x40, 0x40, 255)) * (24 * 24)), 'unselect': (26, 26, struct.pack('<I', 0xff111111) * 676), 'selected': (26, 26, struct.pack('<I', 0xff2222ee) * 676)}
     m.setword(SEL_VEC, m.alloc(8))
     m.stock_songlist = True
     recs = []
@@ -143,8 +142,8 @@ def asset_tests(ctx):
     for icon in ('ah_nav_back', 'pod_nav_more', 'ah_nav_play'):
         expect(os.path.exists(os.path.join(xx, icon + '.png')) and os.path.exists(os.path.join(xx, icon + '_down.png')),
                f'{icon} and {icon}_down are in the tree')
-    expect(all(os.path.exists(os.path.join(xx, n + '.png')) for n in ('sg_bar_add', 'sg_bar_add_down', 'sg_bar_add_off', 'sg_bar_del', 'sg_bar_del_off', 'sg_selall_glass')),
-           'select mode glass capsule and Select All pill images are in the tree')
+    expect(all(os.path.exists(os.path.join(xx, n + '.png')) for n in ('sg_bar_add', 'sg_bar_add_down', 'sg_bar_add_off', 'sg_bar_del', 'sg_bar_del_off')),
+           'select mode glass capsule images are in the tree')
 
 
 SECTIONS = [asset_tests]

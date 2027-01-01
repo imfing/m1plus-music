@@ -30,7 +30,7 @@ class LVND(L.LVN, SS.SM):
             self.put('/mnt/mmc/.m1plus/sb-summary.bin', b'')
         self.opened = []
         for fn in ('albums_open_src', 'artists_open_src', 'songs_open_src', 'playlists_open_src',
-                   'search_open_src', 'nd_server_open', 'nd_signin_open', 'nd_sync_now', 'nd_folders_open'):
+                   'search_open_src', 'nd_server_open', 'nd_signin_open', 'nd_sync_now', 'lvnd_folders_open'):
             if fn in PSYMS:
                 self.handlers[PSYMS[fn]] = fn
         for p in os.listdir(XX):
@@ -46,7 +46,7 @@ class LVND(L.LVN, SS.SM):
                     'search_open_src', 'nd_server_open', 'nd_signin_open', 'nd_sync_now'):
             self.opened.append((name, a0, a1))
             u.reg_write(L.UC_MIPS_REG_V0, 0); u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA)); return
-        if name == 'nd_folders_open' and not getattr(self, '_real_folders', False):
+        if name == 'lvnd_folders_open' and not getattr(self, '_real_folders', False):
             self.opened.append((name, 0, 0))
             u.reg_write(L.UC_MIPS_REG_V0, 0); u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA)); return
         super()._hook(u, address, size, _)
@@ -59,10 +59,10 @@ class LVND(L.LVN, SS.SM):
         return opened
 
     def open_folders(self):
-        self.handlers.pop(PSYMS['nd_folders_open'], None)
+        self.handlers.pop(PSYMS['lvnd_folders_open'], None)
         self.thread = None
         self.calls = []
-        assert self.call(PSYMS['nd_folders_open'], count=BIG) == 0
+        assert self.call(PSYMS['lvnd_folders_open'], count=BIG) == 0
         opened = list(self.calls)
         self.settle()
         return opened, self.thread
@@ -246,8 +246,8 @@ def root_tests(ctx):
     m.tap_at(236, 25); m.settle()
     m.tap_at(200, 78); m.settle()
     expect([x[0] for x in m.opened] == ['nd_sync_now'], f'card row 0 triggers Sync Now once idle ({m.opened})')
-    wants = ['albums_open_src', 'artists_open_src', 'songs_open_src', 'playlists_open_src', 'nd_folders_open', 'nd_folders_open', 'songs_open_src', 'songs_open_src']
-    m.handlers[PSYMS['lvnd_genres_open']] = 'nd_folders_open'   # (noted as the Folders tile is)
+    wants = ['albums_open_src', 'artists_open_src', 'songs_open_src', 'playlists_open_src', 'lvnd_folders_open', 'lvnd_folders_open', 'songs_open_src', 'songs_open_src']
+    m.handlers[PSYMS['lvnd_genres_open']] = 'lvnd_folders_open'   # (noted as the Folders tile is)
     for k, want in enumerate(wants):
         at = tile_at(m, k)
         expect(at is not None, f'tile {k} is on the screen')

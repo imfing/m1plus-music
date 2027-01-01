@@ -37,7 +37,7 @@ void lvtd_feed_read(lvtd_feed *f); /* its rows as they are now; what was there s
 void lvtd_feed_item(const lvtd_feed *f, int row, lvc_item *out);
 int lvtd_feed_tap(lvtd_feed *f, int row, int sub); /* sub -1: LVC_TAP. 1: a song's menu is up */
 int lvtd_feed_work_burst(lvtd_feed *f, int first, unsigned t0, int *left);
-int lvtd_feed_work(lvtd_feed *f, int first); /* first: the page's row of its row 0. As lvtd_shelf_work */
+int lvtd_feed_work(lvtd_feed *f, int first); /* first: the page's row of its row 0. As lvtd_shelf_work_burst */
 void lvtd_feed_retry(lvtd_feed *f); /* re-check missing or pending covers on return */
 void lvtd_feed_end(lvtd_feed *f);
 

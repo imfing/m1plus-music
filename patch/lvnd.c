@@ -359,7 +359,7 @@ static void lvr_open_tile(int k) {
         lvnd_genres_open();
         break;
     case LVR_FOLDERS:
-        nd_folders_open();
+        lvnd_folders_open();
         break;
     case LVR_FAVORITES:
         songs_open_src(&lib_nd, LS_FAVORITES, TR("Favorites"));

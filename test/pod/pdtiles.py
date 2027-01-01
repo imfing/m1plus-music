@@ -482,7 +482,7 @@ class PT(SF):
         self.lvh_player_ret, self.lvh_queue_ret, self.lvh_radio_ret = 0, 0, 0
         self.u.mem_write(pod.DATA['WIFI_FLAG'][0], b'\0')
         self.u.mem_write(pod.DATA['BT_FLAG'][0], b'\0')
-        for n in ('lvcc_open', 'lvcc_is_open', 'lvh_player', 'lvh_queue', 'lvh_player_radio', 'pm_goto', 'podcasts_goto', 'books_goto', 'radio_open_at', 'sinfo_open', 'rn_open'):
+        for n in ('lvcc_open', 'lvcc_is_open', 'lvh_player', 'lvh_queue', 'lvh_player_radio', 'pm_goto', 'podcasts_goto', 'books_goto', 'radio_open_at', 'lvradioinfo_open', 'rn_open'):
             self.handlers[PSYMS[n]] = n
 
     def _hook(self, u, address, size, _):
@@ -498,7 +498,7 @@ class PT(SF):
         elif name == 'podcasts_goto': self.calls.append(('podcasts_goto', self.read_cstr(a0) if a0 else None, a1)); ret = 0
         elif name == 'books_goto': self.calls.append(('books_goto', self.read_cstr(a0) if a0 else None)); ret = 0
         elif name == 'radio_open_at': self.calls.append(('radio_open_at', a0)); ret = 0
-        elif name == 'sinfo_open': self.calls.append(('sinfo_open',)); ret = self.sinfo_ret
+        elif name == 'lvradioinfo_open': self.calls.append(('lvradioinfo_open',)); ret = self.sinfo_ret
         elif name == 'rn_open': self.calls.append(('rn_open',)); ret = 0
         elif name == 'airplayGetFlag': ret = self.airplay
         elif name in ('stop_player', 'switch_wifitransport'): self.calls.append((name, a0)); ret = 0
@@ -678,9 +678,9 @@ def own_tests(ctx):
         m = PT([H]); calls = m.exec_action(act)
         expect(('radio_open_at', at) in calls, f'radio action {act} calls radio_open_at({at}) ({calls})')
     m = PT([H]); calls = m.exec_action(PD_ACT_RD_INFO)
-    expect(('sinfo_open',) in calls and toasts(m) == [], f'PD_ACT_RD_INFO calls sinfo_open ({calls})')
+    expect(('lvradioinfo_open',) in calls and toasts(m) == [], f'PD_ACT_RD_INFO calls lvradioinfo_open ({calls})')
     m = PT([H]); m.sinfo_ret = 1; calls = m.exec_action(PD_ACT_RD_INFO)
-    expect(('sinfo_open',) in calls and toasts(m) == ['Not found'], 'PD_ACT_RD_INFO toasts Not found when sinfo_open fails')
+    expect(('lvradioinfo_open',) in calls and toasts(m) == ['Not found'], 'PD_ACT_RD_INFO toasts Not found when lvradioinfo_open fails')
 
     # -- AirPlay and DLNA (pd_toggle_net): calls stock's switch, toasts when turned on without Wi-Fi
     SW = (('AirPlay', PD_AIRPLAY, 'AIRPLAY_FLAG', 'airplay_switch'), ('DLNA', PD_DLNA, 'DLNA_FLAG', 'dlna_switch'))

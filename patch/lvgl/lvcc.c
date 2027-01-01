@@ -810,10 +810,6 @@ void lvcc_redraw(void) {
     if (vcc.root) lv_obj_invalidate(vcc.root);
 }
 
-void lvcc_request_dismiss(void) {
-    if (!vcc.closing && !vcc.dismissed) vcc_start_open(0, VCC_CLOSE_MS);
-}
-
 int lvcc_scrim_opa(void) {
     int opa;
     if (!vcc.m) return 0;

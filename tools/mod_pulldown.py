@@ -13,9 +13,6 @@ dropdown_dialog.bin) carries its own copy of the status bar (view_sysbar) and th
                  Playback / System Setting): 71 x 36 boxes (stock 57 x 40) 5 px under the disc, top aligned, word-wrapped,
                  16 px #B0B0B0 (disabled #555555; stock 18 / 16 px white)
   img_*, label_* the tile images 56 x 56 (stock 50) round the stock centres, rows 100 apart as stock: x 21 / 95 / 169 / 243, y 11 / 111; no card under them, the discs sit on the panel
-  pod_grabber    an image (drop_grabber: Now Playing's 36 x 5 pill, white at alpha 110, baked) at (142, 328) in the dialog, insensitive
-  pod_cc2        page 2 (the pull-down has two pages, a left / right swipe swaps them whole): a view at (10, 44) 300 x 274 holding the cards pod_cc2_top (Now Playing), _left (four discs), _right1 (Equalizer),
-                 _right2 (Sleep) (flat #1C1C1E, radius 26 / 22) with their widgets (CC2_LABELS, CC2_IMAGES, CC2_DISCS, CC2_TEXTS), and pod_cc2_dot0 / _dot1: 6 px page dots at (151 / 163, 319), images drop_dot_on / drop_dot_off; all hidden and insensitive, patch/pulldown.c shows them
   the dialog     background black at 92 % (PANEL_ALPHA; stock #141414); the status bar copy stays opaque black
 
 pgbar_battery shows no number there (show_text false, stock), the slider and the icons have no text.
@@ -63,7 +60,6 @@ CAP_DX, CAP_DY, CAP_H = -7, TILE_PX + 5, 36             # a caption box from its
 CAP_MT, CAP_SPACER, CAP_MARGINS = 2, 2, ('margin_left', 'margin_right', 'margin_bottom')
 BL_Y, BL_R = 265, 26                                    # the brightness card's y in the dialog (the slider inside keeps stock's screen y 266 .. 316) and radius; it is ROW_H high, CARD_W wide, at CARD_X
 STOCK_BL = ((10, 266, 300, 50), (20, 15, 20, 20), (260, 15, 20, 20), (50, 0, 200, 50))   # stock's view_backlight and its image0, image1, slider_backlight (pinned)
-GRAB = ('pod_grabber', 142, 328, 36, 5, 'drop_grabber')    # the grabber, a child of the dialog: name, x, y, w, h, image (the dialog is 340 high); a baked, antialiased copy of Now Playing's pill (mod_icons DROP_GRABBER)
 IMGS = ('img_wifiswitch', 'img_btswitch', 'img_keylockswitch', 'img_gainswitch', 'img_usbmode', 'img_outputswitch', 'img_playset', 'img_sysset')   # TILES' images, in the same order
 STOCK_X, STOCK_Y = (24, 98, 172, 246), (14, 114)        # where the stock tiles are (pinned)
 TILES = ('label_wifi', 'label_bt', 'label_lock', 'label_gain', 'label_usbmode', 'label_outputway',
@@ -165,7 +161,7 @@ def restyle_backlight(root):
     check(all(kids) and bl.children == kids and kids[2].type == 'slider', 'view_backlight is not stock\'s (image0, image1, slider_backlight)')
     check(tuple((w.x, w.y, w.w, w.h) for w in [bl] + kids) == STOCK_BL, f'view_backlight\'s stock places are not the pinned ones: {[(w.x, w.y, w.w, w.h) for w in [bl] + kids]}')
     check(bl.get('style:normal:bg_image') == 'backlight_bg' and kids[2].get('max') in (None, '100'), 'view_backlight: unexpected stock look or slider range')
-    check((CARD_X, ST.CARD_W, ST.ROW_H) == (10, 300, 52) and BL_Y + pod_ui.BRIGHT_SLIDER_Y == STOCK_BL[0][1] and BL_Y + ST.ROW_H + 8 <= GRAB[2], 'the brightness card is not where this step puts it')
+    check((CARD_X, ST.CARD_W, ST.ROW_H) == (10, 300, 52) and BL_Y + pod_ui.BRIGHT_SLIDER_Y == STOCK_BL[0][1], 'the brightness card is not where this step puts it')
     for key in [k for k, _ in bl.props if k.startswith('style:')]: bl.remove(key)
     for st in STATES:
         bl.set(f'style:{st}:bg_color', SURFACE_RGB); bl.set(f'style:{st}:border_width', '0'); bl.set(f'style:{st}:round_radius', str(BL_R))

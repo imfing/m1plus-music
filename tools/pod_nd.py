@@ -111,7 +111,7 @@ def build(page):
 
 
 def build_folders(page):
-    """The Folders browser (patch/ndfolders.c, docs/modules/subsonic.md "Folders"): the local Folders page's look (tools/pod_ui.py build_folders_page) over the Artists page's index: the glass navbar with Back, the
+    """The Folders browser (patch/lvnd.c, docs/modules/subsonic.md "Folders"): the local Folders page's look (tools/pod_ui.py build_folders_page) over the Artists page's index: the glass navbar with Back, the
     small title and Now Playing's disc (no "..."), a stock list holding one content view that paints the rows, the large title and the hidden Play / Shuffle pills in it, the A-Z letters and rail beside it, the
     state line and the loading spinner, the row "..." sheet last."""
     from pod_ui import (Widget, styled, large_title, navbar, stock_list, nav_fade, hidden, sg_pill, row_menu, azlist_labels, azlist_rail, wf_image, label, style_labels, room_y,
@@ -132,7 +132,7 @@ def build_folders(page):
                      hidden(sg_pill('btn_shuffle', o['SG_PILL_X1'], o['SG_PILL_Y'], 'Shuffle', 'sg_shuffle', down=SG_PILL_PRESS_RGB))]
     sv.children.append(grid)
     root.children.append(lv)
-    root.children.append(nav_fade(shown=False))   # patch/ndfolders.c shows it while yoffset > 0
+    root.children.append(nav_fade(shown=False))   # patch/lvnd.c shows it while yoffset > 0
     root.children.append(hidden(label('label_status', 10, room_y(30), SCREEN_W - 20, 30, '', 20, HINT_RGB)))
     root.children.append(hidden(wf_image('nf_spin', (SCREEN_W - WF_SPIN_PX) // 2, room_y(WF_SPIN_PX), WF_SPIN_PX, WF_SPIN_PX, 'wf_spin0', 'default')))   # the spinner under the large title
     root.children += style_labels((('label_row_title', LIST_TITLE_PX, INK_RGB),))

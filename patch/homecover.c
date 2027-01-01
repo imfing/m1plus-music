@@ -12,6 +12,7 @@
 #include "common.h"
 #include "i18n.h"
 #include "lvhome.h"
+#include "lvextra_pages.h"
 #include "pins.h"
 
 #define P(w, off) (*(void **)((char *)(w) + (off)))
@@ -1152,8 +1153,8 @@ void homecover_stat(int idx, char *buf, unsigned n) {
 /* The No art (idx 2) and Missing (idx 3) rows open a list when counted and not zero. */
 int homecover_tappable(int idx) { return cp.win && cp.phase == CP_DONE && (idx == 2 ? cp.noart : cp.missing) > 0; }
 
-/* The list of those albums (patch/covlist.c); -1 when the row is not tappable. */
+/* The list of those albums (patch/lvextra_pages.c); -1 when the row is not tappable. */
 int homecover_list_open(int idx) {
     if (!homecover_tappable(idx)) return -1;
-    return covlist_open(idx == 3, idx == 3 ? cp.im : cp.in, idx == 3 ? cp.nim : cp.nin);
+    return lvcovlist_open(idx == 3, idx == 3 ? cp.im : cp.in, idx == 3 ? cp.nim : cp.nin);
 }

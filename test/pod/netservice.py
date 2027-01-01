@@ -99,7 +99,7 @@ def page_tests(ctx):
     expect([mod_icons.CARD_GLYPHS[k] for k in ('Network Services', 'AirPlay', 'DLNA', 'Wi-Fi Transfer')] == ['network', 'airplay', '+dlna:filled', 'folder-sync'], 'the glyphs: Network Services is Lucide network (not the Chromecast-like cast)')
     expect(mod_icons.HERO_ICONS == {'pod_hero_wifi': 'wifi'} and mod_icons.HERO_PX == 36 and os.path.exists(os.path.join(mod_icons.PNG, 'pod_hero_wifi.png')) and os.path.exists(os.path.join(mod_icons.PNG, 'pod_ci_network.png'))
            and not os.path.exists(os.path.join(mod_icons.PNG, 'pod_ci_cast.png')), 'the hero glyph image and the network card glyph exist, the cast one is gone')
-    expect(mod_icons.SONGS_IMAGES['wt_qr'][:3] == ('qr-code', (0xAA, 0xAA, 0xAA), 14) and os.path.exists(asset_path('wt_qr')), 'the pill\'s glyph: Lucide qr-code, 14 px, the label\'s grey')
+    expect(mod_icons.SONGS_IMAGES['wt_qr'][:3] == ('qr-code', (0xAA, 0xAA, 0xAA), 14) and os.path.exists(os.path.join(mod_icons.PNG, 'wt_qr.png')), 'the pill\'s glyph: Lucide qr-code, 14 px, the label\'s grey')
 
     def page(net=1, **kw):
         m = NS(net=net, **kw)
@@ -119,7 +119,8 @@ def page_tests(ctx):
     # the layout model, glyph PNG, constants and font width
     from awtk_text import Ttf, awtk_width
     import pod_settings as ST
-    g = asset_image('wt_qr')
+    from PIL import Image
+    g = Image.open(os.path.join(mod_icons.PNG, 'wt_qr.png')).convert('RGBA')
     expect(ST.PILL_DROP == mod_icons.WT_QR_DROP == 1
            and g.size == (14, 16) and g.getchannel('A').crop((0, 14, 14, 16)).getbbox() is None and g.getchannel('A').crop((0, 0, 14, 14)).getbbox() == (0, 0, 14, 14),
            'the glyph PNG carries 2 clear rows under it, so the glyph stays centred on the pill')

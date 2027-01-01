@@ -895,21 +895,11 @@ int lve_scrolling(void) {
     return hom.s.down || hom.s.drag || hom.s.coast || hom.held || hom.on_bar || hom.across || hom.hand ||
            lvd_moving() || lvm_moving();
 }
-int lve_open_up(void) { return lvm_up() || hom.held; }
 
 int lve_cell_box(int cell, int *x, int *y, int *side) {
     if (!hom.m || cell < 0 || cell >= LVE_BAR) return 0;
     *side = side_of(cell);
     return *side > 0 && place(cell, x, y);
-}
-
-int lve_mix_box(int *x, int *y, int *w, int *h) {
-    int sy;
-    if (!hom.m || !hom.m->mix) return 0;
-    sy = hom.mix_y + DM_TOP - hom.s.off;
-    if (sy + DM_H <= 0 || sy >= LVU_H) return 0;
-    *x = DM_X, *y = sy, *w = DM_W, *h = DM_H;
-    return 1;
 }
 
 static int cover_at(int *x, int *y, int *side) {

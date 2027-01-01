@@ -1692,7 +1692,7 @@ static void *nd_queue_row(const lib_src_t *s, void *rec) {
     return q;
 }
 
-/* The confirm dialog's buttons become Cancel (left, btn_cancel) and Download (right, btn_enter), found by the dialog's name once it is up (Software Update's way, patch/update.c). */
+/* The confirm dialog's buttons become Cancel (left, btn_cancel) and Download (right, btn_enter), found by the dialog's name once it is up (Software Update's way, patch/lvextra_pages.c). */
 static int nl_relabel(const void *timer) {
     void *wm = window_manager(), *dlg = wm ? widget_lookup(wm, SHOT_DIALOG, 1) : (void *)0, *b;
     (void)timer;

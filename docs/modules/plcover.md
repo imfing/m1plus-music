@@ -41,7 +41,7 @@ tops are dark enough.
 
 ## Cover page
 
-Opened from the header cover in the playlist's Edit mode ([songs](songs.md)) by `plcpage_open`; local stock playlists
+Opened from the header cover in the playlist's Edit mode ([songs](songs.md)) by `lvplcover_open`; local stock playlists
 only, and not part of the Settings page tree. Six thumbnails with the chosen one ringed, the **Name on Cover** switch
 (inert for Albums) and the note "Colours come from the albums in this playlist.".
 

@@ -49,7 +49,6 @@ int pv_shrink_png(const char *src, const char *dst);
  * into ar_push / 1:1 copy / cc_smooth. Returns 1 on success, 0 on any unsupported input or error (caller falls back to
  * widget_load_image). */
 int pv_decode_cover_jpeg(const char *path, unsigned size, int box, unsigned *out, unsigned fit, cc_picture_t *pic);
-int pv_decode_jpeg(const char *path, unsigned size, int box, unsigned *out);
 /* Fast direct libjpeg decode of a local JPEG into tw x th RGBA8888 (e.g. portrait wallpaper thumbnails) using DCT
  * scaling and streaming area-average resampling. Returns 1 on success, 0 on unsupported input or error. */
 int pv_decode_rect_jpeg(const char *path, unsigned tw, unsigned th, unsigned *out);

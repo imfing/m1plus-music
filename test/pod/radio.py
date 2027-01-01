@@ -1324,32 +1324,6 @@ def entry_machine(**kw):
 INFO_CSV = ('name,url,url_resolved,favicon,country,codec,bitrate\nLogo FM,http://a.example/s,,https://l.example/a.png,Germany,MP3,128\n'
             'Bare FM,http://b.example/s,,,,,0\n')
 
-def _trap_lvradioinfo(m, rc=0):
-    seen = []
-    orig = m._hook
-    at = PSYMS['lvradioinfo_open']
-    m.handlers[at] = 'lvradioinfo_open_trap'
-
-    def hook(u, address, size, d):
-        if address != at: return orig(u, address, size, d)
-        seen.append(1)
-        u.reg_write(UC_MIPS_REG_V0, rc & 0xffffffff)
-        u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
-
-    m._hook = hook
-    return seen
-
-def info_tests(ctx):
-    """12a. Station Info: sinfo_open forwards directly to lvradioinfo_open (LVGL)."""
-    expect = ctx.expect
-    for rc in (0, -1):
-        m = machine()
-        seen = _trap_lvradioinfo(m, rc)
-        m.calls.clear()
-        got = m.call(PSYMS['sinfo_open'], count=4000000) & 0xffffffff
-        expect(seen == [1] and got == (rc & 0xffffffff) and ('window_open', 'm1plus_radioinfo') not in m.calls,
-               f'sinfo_open forwards directly to lvradioinfo_open (rc={rc}, got={got:#x})')
-
 def entry_tests(ctx):
     """12. Stock Now Playing entry hook (patch/radionp.c): rn_open, rn_open_if_active, rn_backtoplayer (hook 17), m1_open_now_playing, m1_on_player and Home Now Playing row."""
     expect = ctx.expect
@@ -1595,7 +1569,7 @@ def retry_tests(ctx):
     expect(r == E['OK'] and 'pthread_create' in m.names(), 'rd_fetch: a podcast download running alone (no job) does not refuse the fetch: it starts beside it')
 
 def icy_tests(ctx):
-    """21. ICY stream metadata (patch/icy.c, patch/icy.h, patch/radio.c, radionp.c, radioinfo.c, minibar.c):
+    """21. ICY stream metadata (patch/icy.c, patch/icy.h, patch/radio.c, radionp.c, lvextra_pages.c, minibar.c):
     hciplayer's read-only tap (HTTP mp_msg + HTTPS av_opt_set), pins, parser edge cases, and end-to-end UI."""
     expect = ctx.expect
     import json, mod_player
@@ -1825,4 +1799,4 @@ def icy_tests(ctx):
     m.call(PSYMS['rd_start_player'], count=40000000)
     expect(ICY_FILE not in m.fs, 'local playback handover unlinks ICY mark')
 
-SECTIONS = [parsers_tests, table_tests, play_tests, poll_tests, stop_tests, reroute_tests, fetch_tests, card_tests, asset_tests, helpers_tests, logo_tests, info_tests, entry_tests, nowifi_tests, retry_tests, icy_tests]
+SECTIONS = [parsers_tests, table_tests, play_tests, poll_tests, stop_tests, reroute_tests, fetch_tests, card_tests, asset_tests, helpers_tests, logo_tests, entry_tests, nowifi_tests, retry_tests, icy_tests]
