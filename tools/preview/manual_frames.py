@@ -81,6 +81,11 @@ def raw(im, w, h=None):
     im = im.convert('RGBA').resize((w, h or w), Image.LANCZOS); return (*im.size, im.tobytes())
 
 
+def jpeg(im, side):
+    """A JPEG file's bytes, for the pages that decode their covers themselves."""
+    out = io.BytesIO(); im.convert('RGB').resize((side, side), Image.LANCZOS).save(out, 'JPEG', quality=92); return out.getvalue()
+
+
 def cover(album):
     path = M.cover_file(album)
     if path: return Image.open(path)

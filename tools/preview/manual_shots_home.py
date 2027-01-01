@@ -129,10 +129,12 @@ def queue_history(h):
 def cover_lookup(h):
     A = h.sibling('lvonlineart'); m = F.machine(A.LVOA)
     names = ('Off the Wall', M.NOW.album, 'Bad', 'Dangerous', 'Loud', 'Hot Pink', 'Future Nostalgia')
-    for i, n in enumerate(names): m.images[f'file://{A.OA.ART_DIR}/a{i}.jpg'] = F.raw(F.cover(n), A.TILE)
     m.open_track(); m.settle()
     for _ in range(12):
-        if m.thread: m.work()
+        if m.thread:
+            m.work()
+            for i, n in enumerate(names):   # (the test site answers every cover with one picture, and the page decodes the file itself)
+                if f'{A.OA.ART_DIR}/a{i}.jpg' in m.fs: m.fs[f'{A.OA.ART_DIR}/a{i}.jpg'] = F.jpeg(F.cover(n), 500)
         m.poll()
     return F.rest(m)
 
