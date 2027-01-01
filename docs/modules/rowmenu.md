@@ -14,13 +14,16 @@ returns the tapped row (`rowmenu_tap`).
 - A hold (`RM_LONG_MS`) opens the same menu with the finger still down; the release does nothing. Folders has the hold
   only ([folders](folders.md)). Podcasts and Audiobooks have their own sheets ([podcasts](podcasts.md),
   [audiobooks](audiobooks.md)).
-- Track sheet ([ui-rules](ui-rules.md)): **Pin / Unpin Song**, **Add to Playlist**, **Favorite** / **Undo Favorite**,
-  **Get Info** | **Play Next**, **Play After** (not "Play Last") | **Remove from Playlist**. No Go to Album or Artist.
+- Track sheet ([ui-rules](ui-rules.md)), two swipeable pages, the same in every list: **Go to Album**, **Go to Artist**,
+  **Add to Playlist**, **Favorite** / **Undo Favorite** | **Play Next**, **Play After** (not "Play Last"); then
+  **Pin / Unpin Song**, **Get Info** | **Remove from Playlist**. A row the song cannot have is missing, its page stays:
+  the break is fixed (`RM_PAGE`), not by the count. A server's song has [a few other rows](#a-library-sources-rows).
 - Destructive rows are red, and no accent tints their glyph.
 
 ## Actions
 
-Pin shows for card songs only ([pins](pins.md#album-long-press-and-song-pins)). Remove from Playlist shows only on a page
+Go to Album and Go to Artist need the tag, and inside an album page there is no Go to Album (`no_album`); they open what
+Now Playing's do ([playmore](playmore.md#go-to-album--artist)). Pin shows for card songs only ([pins](pins.md#album-long-press-and-song-pins)). Remove from Playlist shows only on a page
 that registered it (`rowmenu_set_remove`) for a playlist song record (`REC_ID` over 100).
 
 - **The menu works on a copy of the row's record**, so a list read again under it cannot pull the row away. It also
@@ -34,10 +37,11 @@ that registered it (`rowmenu_set_remove`) for a playlist song record (`REC_ID` o
 ## A library source's rows
 
 `rowmenu_open_src` with a source shows the same sheet for a Navidrome or TIDAL track ([subsonic](subsonic.md),
-[tidal](tidal.md)): Download / Cancel Download / Remove Download (for sources with `LS_CAP_DOWNLOAD`),
-TIDAL's own-playlist `Add to Playlist` (and `Remove from Playlist` inside owned TIDAL playlists), the
-server's favourite (no stock call), no Pin, `Go to Track Radio` on TIDAL tracks, and `Go to Album`
-(omitted inside an album page via `no_album`) / `Go to Artist` when known. Play Next / After pass the source's
+[tidal](tidal.md)), from the same `rm_track_rows`. Add to Playlist is the server's own playlists and Favorite the
+server's star, no stock call. The second page has **Go to Track Radio** and **Download** / **Cancel Download** in place
+of Pin; **Remove Download** is at its end, red, above Remove from Playlist (an own playlist). On TIDAL the star's words
+are **Add to Collection** / **Remove from Collection**, as its page is called, in every menu and toast
+(`ls_fav_word`). Play Next / After pass the source's
 queue record to `upnext_add`, which skips the file test for a known stream address; an undownloaded DSD track
 asks `ls_dsd_confirm`, and Remove Download asks first everywhere (`ls_remove_dl`). Get Info reads the source's data for a
 server record.
@@ -47,7 +51,8 @@ server record.
 `rowmenu_open_rows` opens a bound menu from a table of rows; the callback runs once the sheet has closed. The album and
 playlist forms (`rowmenu_album_rows`, `rowmenu_playlist_rows`) are Play, Shuffle | Pin, Add to Playlist | Play Next, Play
 After, run by `pins_album_act` / `pins_playlist_act` ([pins](pins.md)). Artist, song and folder pins, and Folders rows,
-have their own shorter tables.
+have their own shorter tables. A server's album has one table for its page's card and a hold on it in TIDAL's Downloads
+(`lvt_srv_rows`, `lvt_srv_act`).
 
 `rowmenu_t.no_next` (Folders, while `upnext_refusal` would refuse) leaves Play Next and Play After out. The Queue page
-builds its own sheet ([queue](queue.md)).
+builds its own sheet in the same order ([queue](queue.md)).

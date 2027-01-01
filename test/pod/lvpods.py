@@ -277,7 +277,7 @@ def act_tests(ctx):
     # the episode's sheet
     m.act(HOLD, m.row('Bravo 2'))
     words = [w for w, _ in m.sheet()]
-    expect(words == ['Play', 'Remove Download', 'Save Episode', 'Mark as Played'], f'an episode on the card ({words})')
+    expect(words == ['Play', 'Save Episode', 'Mark as Played', 'Remove Download'], f'an episode on the card ({words})')
     m.pick('Mark as Played')
     expect(m.items()[m.row('Bravo 2')][3] & GREY, 'marked: the row is grey')
     m.act(HOLD, m.row('Bravo 2'))
@@ -726,7 +726,7 @@ def episode_tests(ctx):
     m.act(OPEN, m.row('Bravo 2'))
     expect(m.titles() == [] and m.pill() == '20m', f'one on the card: its length ({m.titles()}, {m.pill()})')
     m.act(MORE)
-    expect([w for w, _ in m.sheet()] == ['Play', 'Remove Download', 'Save Episode', 'Mark as Played'], f'episode "..." sheet ({m.sheet()})')
+    expect([w for w, _ in m.sheet()] == ['Play', 'Save Episode', 'Mark as Played', 'Remove Download'], f'episode "..." sheet ({m.sheet()})')
     calls = m.pick('Save Episode')
     expect([c for c in calls if c[0] == 'addMyFav'], 'Save')
     calls = m.act(PILL)

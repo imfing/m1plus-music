@@ -436,7 +436,12 @@ static void *lvk_hist_rec(const qh_entry *e) {
 }
 
 static void lvk_fav_toggle(void *rec) {
-    int was = fs_has_rec(rec) != 0;
+    const lib_src_t *src = ls_rec_source(rec);
+    int was = src ? lvp_fav(rec) > 0 : fs_has_rec(rec) != 0;
+    if (src) {
+        ls_favorite(src, rec, was);
+        return;
+    }
     if (was)
         deleteMusicFromFav(rec);
     else
@@ -445,9 +450,23 @@ static void lvk_fav_toggle(void *rec) {
     lvh_toast(TR(was ? "Removed from Favorites" : "Added to Favorites"), 1500);
 }
 
-static void lvk_menu(int a) {
+/* The rows of a song of a list (patch/rowmenu.c) in their order, then Remove from Queue. fav: -1 for a song that cannot be one, which has no playlists either. */
+static void lvk_sheet(const lib_src_t *src, const char *album, const char *artist, int fav, int remove) {
     static lvl_choice c[8] __attribute__((section(".scratch")));
     int n = 0;
+    if (fav >= 0) {
+        if (*album) lvk_add_choice(c, &n, TR("Go to Album"), "player_albuminfo", LVK_ALBUM, 0, 0);
+        if (*artist) lvk_add_choice(c, &n, TR("Go to Artist"), "player_songerinfo", LVK_ARTIST, 0, 0);
+        lvk_add_choice(c, &n, TR("Add to Playlist"), "rm_ic_add", LVK_ADD, 0, 0);
+        lvk_add_choice(c, &n, TR(ls_fav_word(src, fav)), fav ? "rm_ic_unfav" : "rm_ic_fav", LVK_FAV, 0, 0);
+    }
+    lvk_add_choice(c, &n, TR("Play Next"), "rm_ic_next", RMQ_NEXT, n > 0, 0);
+    lvk_add_choice(c, &n, TR("Play After"), "rm_ic_after", RMQ_AFTER, 0, 0);
+    if (remove) lvk_add_choice(c, &n, TR("Remove from Queue"), RM_RED_GLYPH, RMQ_REMOVE, 1, 1);
+    lvm_sheet(c, n, LYQ_PICK);
+}
+
+static void lvk_menu(int a) {
     if (a < 0) {
         const qh_entry *e = lvk_hent(a);
         int fav = 0;
@@ -486,19 +505,13 @@ static void lvk_menu(int a) {
                 }
             }
         }
-        lvk_add_choice(c, &n, TR("Play Next"), "rm_ic_next", RMQ_NEXT, 0, 0);
-        lvk_add_choice(c, &n, TR("Play After"), "rm_ic_after", RMQ_AFTER, 0, 0);
-        lvk_add_choice(c, &n, TR(fav ? "Undo Favorite" : "Favorite"), fav ? "rm_ic_unfav" : "rm_ic_fav", LVK_FAV, 1, 0);
-        lvk_add_choice(c, &n, TR("Add to Playlist"), "rm_ic_add", LVK_ADD, 0, 0);
-        if (e->album[0]) lvk_add_choice(c, &n, TR("Go to Album"), "player_albuminfo", LVK_ALBUM, 1, 0);
-        if (e->artist[0]) lvk_add_choice(c, &n, TR("Go to Artist"), "player_songerinfo", LVK_ARTIST, !e->album[0], 0);
-        lvm_sheet(c, n, LYQ_PICK);
+        lvk_sheet((const lib_src_t *)0, e->album, e->artist, fav, 0);
         return;
     }
     {
         void *rec = lvk_rec(a);
-        const char *path, *alb, *art;
-        int srv, spoken, fav, nav_hair = 1;
+        const char *path;
+        int spoken;
         if (!rec) {
             lvk_read(1);
             return;
@@ -506,21 +519,9 @@ static void lvk_menu(int a) {
         if (lvk_marks()) lyq_changed(1); /* (the DLNA service may have started since the look) */
         if (!lvk.m.edit || a >= lvk.m.n) return;
         lvk.mid = (unsigned)I(rec, REC_PATH), lvk.menu_row = a, lvk.menu_base = lvk.base;
-        path = cc_str(rec, REC_PATH), alb = cc_str(rec, REC_ALBUM), art = cc_str(rec, REC_ARTIST);
-        srv = qp_srv(rec), spoken = pc_is_path(path) || bk_is_path(path);
-        fav = !srv && !spoken && !qp_stream() && fs_has_rec(rec) != 0;
-        lvk_add_choice(c, &n, TR("Play Next"), "rm_ic_next", RMQ_NEXT, 0, 0);
-        lvk_add_choice(c, &n, TR("Play After"), "rm_ic_after", RMQ_AFTER, 0, 0);
-        if (!srv && !spoken && !qp_stream()) {
-            lvk_add_choice(c, &n, TR(fav ? "Undo Favorite" : "Favorite"), fav ? "rm_ic_unfav" : "rm_ic_fav", LVK_FAV, 1,
-                           0);
-            lvk_add_choice(c, &n, TR("Add to Playlist"), "rm_ic_add", LVK_ADD, 0, 0);
-            if (*alb)
-                lvk_add_choice(c, &n, TR("Go to Album"), "player_albuminfo", LVK_ALBUM, nav_hair, 0), nav_hair = 0;
-            if (*art) lvk_add_choice(c, &n, TR("Go to Artist"), "player_songerinfo", LVK_ARTIST, nav_hair, 0);
-        }
-        lvk_add_choice(c, &n, TR("Remove from Queue"), RM_RED_GLYPH, RMQ_REMOVE, 1, 1);
-        lvm_sheet(c, n, LYQ_PICK);
+        path = cc_str(rec, REC_PATH);
+        spoken = pc_is_path(path) || bk_is_path(path);
+        lvk_sheet(ls_rec_source(rec), cc_str(rec, REC_ALBUM), cc_str(rec, REC_ARTIST), spoken ? -1 : lvp_fav(rec), 1);
     }
 }
 
@@ -563,10 +564,9 @@ static void lvk_pick(int act) {
             if (act == LVK_FAV) {
                 lvk_fav_toggle(rec);
             } else if (act == LVK_ADD) {
-                if (picker_open_rec(CLASS_ALL_SONGS, rec) > 0) return;
+                if (ls_rec_source(rec) ? ls_pl_pick_rec(rec) == 0 : picker_open_rec(CLASS_ALL_SONGS, rec) > 0) return;
             } else if (act == LVK_ALBUM || act == LVK_ARTIST) {
-                if (!pm_goto_names(cc_str(rec, REC_ALBUM), cc_str(rec, REC_ARTIST), act == LVK_ARTIST))
-                    pod_toast(TR("Not found"));
+                if (!pm_goto_rec(rec, act == LVK_ARTIST)) pod_toast(TR("Not found"));
                 return;
             } else {
                 r = qp_row_act((unsigned)(lvk.base + a), (unsigned)lvk.base, lvk.count, (unsigned)lvk.m.n, act);

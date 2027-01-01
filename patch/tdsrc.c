@@ -747,6 +747,24 @@ void *tds_queue_rows(const td_track_t *v, int n) {
     return (void *)0;
 }
 
+void *tds_queue_list(void *list) {
+    unsigned count = list ? deque_size(list) : 0, i, n = 0;
+    int online = get_wifisignal() > 0;
+    td_track_t *v = count ? (td_track_t *)calloc(count, sizeof *v) : (td_track_t *)0;
+    void *q = (void *)0;
+    if (count && !v) {
+        pod_toast(TR("Not enough memory"));
+        return (void *)0;
+    }
+    if (!online) (void)tda_list_gen();
+    for (i = 0; i < count; ++i)
+        if (td_playable(&lib_td, deque_at(list, i), online)) tdl_from_rec(deque_at(list, i), &v[n++]);
+    if (n) q = tds_queue_rows(v, (int)n);
+    if (!q) pod_toast(TR(n ? "Not enough memory" : "Connect to Wi-Fi first"));
+    free(v);
+    return q;
+}
+
 int tds_playing(const char *id) {
     void *rec = cc_playing();
     return id && id[0] && rec && !strcmp(tda_rec_track(I(rec, REC_ID)), id);
@@ -784,8 +802,6 @@ void *tds_track_album(void *rec) {
     return tds_album_row(&a);
 }
 
-void *tds_playing_album(void) { return tds_track_album(cc_playing()); }
-
 static void *tdl_artist_one(const char *id, const char *name) {
     td_artist_t a;
     void *q;
@@ -804,8 +820,6 @@ void *tds_track_artist(void *rec) {
     if (!tds_track(rec, &t)) return (void *)0;
     return tdl_artist_one(t.artist_id, t.artist);
 }
-
-void *tds_playing_artist(void) { return tds_track_artist(cc_playing()); }
 
 int tds_track_has_album(void *rec) {
     td_track_t t;
@@ -960,6 +974,12 @@ int tds_album_has_artist(void *rec) {
     if (!rec || (m[0] != 'a' && m[0] != 'D')) return 0;
     tdl_field(m, 2, aid, sizeof aid);
     return aid[0] != 0;
+}
+
+void tds_album_cover(void *rec, char *out, unsigned cap) {
+    const char *m = tdl_meta(rec);
+    out[0] = 0;
+    if (m[0] == 'a' || m[0] == 'D') tdl_field(m, 1, out, cap);
 }
 
 void *tds_album_artist(void *rec) {

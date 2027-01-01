@@ -56,9 +56,9 @@ static int pm_src_open(const lib_src_t *src, void *d, int artist, void *below) {
     return r;
 }
 
-static int pm_lookup_src(void *dlg, int artist, const lib_src_t *src) {
-    void *d = src == &lib_td ? (artist ? tds_playing_artist() : tds_playing_album())
-                             : (artist ? sbs_playing_artist() : sbs_playing_album());
+static int pm_lookup_src(void *dlg, void *track, int artist, const lib_src_t *src) {
+    void *d = src == &lib_td ? (artist ? tds_track_artist(track) : tds_track_album(track))
+                             : (artist ? sbs_queue_artist(track) : sbs_queue_album(track));
     if (!d) {
         pod_toast(TR("Not found"));
         return RET_STOP;
@@ -88,7 +88,7 @@ static int pm_go_album(void *ctx) {
     if (!track) return RET_OK;
     {
         const lib_src_t *src = ls_rec_source(track);
-        if (src) return pm_lookup_src(ctx, 0, src);
+        if (src) return pm_lookup_src(ctx, track, 0, src);
     }
     name = cc_str(track, REC_ALBUM);
     row = cc_find_album(name);
@@ -120,7 +120,7 @@ static int pm_go_artist(void *ctx) {
     if (!track) return RET_OK;
     {
         const lib_src_t *src = ls_rec_source(track);
-        if (src) return pm_lookup_src(ctx, 1, src);
+        if (src) return pm_lookup_src(ctx, track, 1, src);
     }
     name = cc_str(track, REC_ARTIST);
     if (!*name) return RET_OK;
@@ -157,6 +157,14 @@ int pm_goto_names(const char *album, const char *artist_name, int go_artist) {
         pm_local_open(row);
         return 1;
     }
+}
+
+int pm_goto_rec(void *rec, int artist) {
+    const lib_src_t *src = ls_rec_source(rec);
+    if (!src) return pm_goto_names(cc_str(rec, REC_ALBUM), cc_str(rec, REC_ARTIST), artist);
+    pm_no_np = !navigator_window_is_exist("playing_page");
+    pm_lookup_src((void *)0, rec, artist, src);
+    return 1;
 }
 
 /* Go to Artist (1) / Go to Album (0) for the playing track (LVGL Now Playing & Control Center). */

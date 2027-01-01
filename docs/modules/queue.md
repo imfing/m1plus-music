@@ -46,7 +46,7 @@ Any other local music queue has History in that block instead (`qp_hshow_row`: n
 or server tracks): songs played before, newest next to the header, from the [play log](qhist.md), without the
 playing song.
 
-- **Sheet:** Play Next, Play After, Favorite, Add to Playlist, Go to Album, Go to Artist. No Remove. It owns a
+- **Sheet:** the song's rows of [a list](rowmenu.md) (`lvk_sheet`). No Remove. It owns a
   copy of the entry, so a History reload cannot retarget it.
 - **Clear** (History's own) empties the log with a 4 s Undo that restores the snapshot plus newer plays in one
   atomic write.
@@ -136,8 +136,9 @@ Check the returned status, not the queue. `rowmenu_upnext_toast` owns the texts:
 
 - On editable rows (`qp_can_edit`): hold the handle (`HANDLE_MS`) to drag and reorder, with auto-scroll; a fast
   flick on the handle scrolls instead. Swipe left removes (with Undo), swipe right is Play Next.
-- Long press: Play Next, Play After, Favorite, Add to Playlist, Go to Album, Go to Artist (local music), Remove
-  from Queue. A DLNA refusal toasts.
+- Long press: Go to Album, Go to Artist, Add to Playlist, Favorite | Play Next, Play After | Remove from Queue. A
+  server's song leads to the server's pages, playlists and star; spoken audio and streams have the last three only. A
+  DLNA refusal toasts.
 - **Row identity:** drag, swipe and sheet remember the row's `REC_PATH` pointer and the play position
   (`lvk_held`), so a stale gesture never edits another track.
 

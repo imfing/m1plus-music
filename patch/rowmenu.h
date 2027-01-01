@@ -1,4 +1,4 @@
-/* The track rows' "..." menu: Play Next, Play After, Add to Playlist, Favorite, Get Info (patch/rowmenu.c, docs/modules/rowmenu.md).
+/* The track rows' "..." menu (patch/rowmenu.c, docs/modules/rowmenu.md).
  * Shared by the pages of songs: the page's view shows the rows it is given (rowmenu_bind_view) and hands a tapped one back (rowmenu_tap).
  */
 #pragma once
@@ -40,10 +40,14 @@ typedef struct {
     int act;
 } rowmenu_row_t;
 #define RM_GROUP {(const char *)0, (const char *)0, -1}
+#define RM_PAGE (-2) /* the act of a break after which the sheet's second page starts (the track sheet only) */
 
-#define RM_RED_GLYPH "pod_ic_remove_red" /* Remove from Playlist: its words are red too */
+#define RM_RED_GLYPH "pod_ic_remove_red" /* Remove from Playlist / Queue */
+#define RM_TRASH_GLYPH "pod_ic_trash_red" /* Remove Download on a sheet */
+#define RM_TRASH_CARD_GLYPH "pod_ic_vstrash" /* and on a card */
+int rowmenu_red(const char *glyph); /* one of those: the row's words are red too */
 
-/* The page shows the menu: n rows, translated, and RM_GROUP breaks, as the popup or as the sheet; rows NULL: the menu closes. A row tapped is
+/* The page shows the menu: n rows, translated, and RM_GROUP / RM_PAGE breaks, as the popup or as the sheet; rows NULL: the menu closes. A row tapped is
  * rowmenu_tap with its act; one closed by a touch beside it rowmenu_close. */
 typedef void (*rowmenu_show_fn)(const rowmenu_row_t *rows, int n, int popup);
 
@@ -116,12 +120,12 @@ static inline int rowmenu_on(const rowmenu_t *rm) { return rm->on; }
 void *rowmenu_make_bmp(void *win, const char *image, unsigned size, unsigned rgb);
 
 /* Opens the sheet for the row `row` whose record is `rec`; `add` is the page's Add to Playlist; src is the row's library source (NULL or &lib_stock: the card's library).
- * 1 when the menu is open, 0 when it cannot be (not bound, open already, no memory). The five rows: Play Next, Play After (the source's queue record through upnext_add; an undownloaded DSD row asks
+ * 1 when the menu is open, 0 when it cannot be (not bound, open already, no memory). A source's rows: Play Next, Play After (the source's queue record through upnext_add; an undownloaded DSD row asks
  * "Download to Play?" first), Download / Cancel Download / Remove Download by the row's state, Favorite / Undo Favorite (the source's star), Get Info (the page for the source's data). */
 int rowmenu_open_src(rowmenu_t *rm, int row, void *rec, rowmenu_add_fn add, const lib_src_t *src);
 
 /* Closes the menu and drops the row copy. */
 void rowmenu_close(rowmenu_t *rm);
 
-/* The page's Remove from Playlist (a stock playlist's songs page, patch/songs.c): the sheet then has the row last (after Pin Song when that shows) for a playlist song record (PL_SONG_ROW). Call after rowmenu_bind_view; NULL takes it away. */
+/* The page's Remove from Playlist (a stock playlist's songs page, patch/songs.c): the sheet then has the row last for a playlist song record (PL_SONG_ROW). Call after rowmenu_bind_view; NULL takes it away. */
 void rowmenu_set_remove(rowmenu_t *rm, rowmenu_remove_fn fn);

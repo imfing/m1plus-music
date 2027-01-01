@@ -434,31 +434,27 @@ void lvt_end(void *win) {
 /* The row menu's rows in LVGL's menu, or none: it closes. */
 static void lvt_show(const rowmenu_row_t *rows, int n, int popup) {
     lvl_choice c[LVL_CHOICES];
-    int i, k = 0, hair = 0;
+    int i, k = 0, hair = 0, split = 0;
     if (!rows) {
         lvm_close();
         return;
     }
     for (i = 0; i < n && k < LVL_CHOICES; ++i) {
         if (!rows[i].text) {
-            hair = k > 0;
+            if (rows[i].act == RM_PAGE) split = k;
+            hair = k > split;
             continue;
         }
         memset(&c[k], 0, sizeof c[k]);
         c[k].label = rows[i].text, c[k].icon = rows[i].glyph, c[k].id = (short)rows[i].act;
-        c[k].red = rows[i].glyph && !strcmp(rows[i].glyph, RM_RED_GLYPH);
+        c[k].red = (unsigned char)rowmenu_red(rows[i].glyph);
         c[k++].hair = (unsigned char)hair, hair = 0;
     }
     if (popup)
         lvm_card(c, k, LVM_ROW);
-    else if (k > 8) {
-        int split = k / 2, best = 99;
-        for (i = 3; i < k - 1; ++i)
-            if (c[i].hair && (i > k / 2 ? i - k / 2 : k / 2 - i) < best)
-                split = i, best = i > k / 2 ? i - k / 2 : k / 2 - i;
-        c[split].hair = 0;
+    else if (split)
         lvm_sheet_pages(c, split, c + split, k - split, LVM_ROW);
-    } else
+    else
         lvm_sheet(c, k, LVM_ROW);
 }
 
@@ -539,7 +535,8 @@ const lvd_model *lvt_load(void *win, unsigned cls, void *row) {
     lvt.m.cover = lvt.cover;
     lvt.m.swipe = lvt.s.src ? 2 : 3;
     lvt.m.no_more = lvt.s.src && !(lvt.s.src->caps & (LS_CAP_DOWNLOAD | LS_CAP_FAV_ITEM)) && !lvt_has_artist();
-    lvt.m.sw_next = TR("Play Next"), lvt.m.sw_fav = TR("Favorite"), lvt.m.sw_unfav = TR("Undo Favorite");
+    lvt.m.sw_next = TR("Play Next"), lvt.m.sw_fav = TR(ls_fav_swipe_word(lvt.s.src, 0)),
+    lvt.m.sw_unfav = TR(ls_fav_swipe_word(lvt.s.src, 1));
     if (!lvt_picture() && !lvt.s.src) lvt.need_cover = 1, lvt_cover_job();
     lvt.next = time_now_ms() + LVT_REST_MS, lvt.lengths = 1;
     return &lvt.m;
@@ -655,68 +652,100 @@ static void lvt_select(void) {
     }
 }
 
-static void lvt_goto_artist(void) {
-    if (lvt.s.src) {
-        const lib_src_t *src = lvt.s.src;
-        void *rec = lvt.row ? deque_at(lvt.row, 0) : (void *)0;
+#define LVT_IC_UNFAV (RMA_EXPORT + 1)
+static const char *const lvt_card_ic[LVT_IC_UNFAV + 1] = {
+    [RMA_ARTIST] = "pod_ic_vsartist", [RMA_FAV] = "pod_ic_vsfav",     [LVT_IC_UNFAV] = "pod_ic_vsunfav",
+    [RMA_NEXT] = "pod_ic_vsnext",     [RMA_AFTER] = "pod_ic_vsafter", [RMA_SELECT] = "pod_ic_vsdownload",
+    [RMA_EXPORT] = "pod_ic_vsexport", [RMA_INFO] = "pod_ic_vsinfo",   [RMA_DELETE_DL] = RM_TRASH_CARD_GLYPH,
+};
+static const char *const lvt_sheet_ic[LVT_IC_UNFAV + 1] = {
+    [RMA_ARTIST] = "player_songerinfo", [RMA_FAV] = "rm_ic_fav",     [LVT_IC_UNFAV] = "rm_ic_unfav",
+    [RMA_NEXT] = "rm_ic_next",          [RMA_AFTER] = "rm_ic_after", [RMA_SELECT] = "rm_ic_dl",
+    [RMA_EXPORT] = "pod_ic_export",     [RMA_INFO] = "rm_ic_info",   [RMA_DELETE_DL] = RM_TRASH_GLYPH,
+};
+
+int lvt_srv_rows(const lib_src_t *src, void *rec, int songs, int sheet, rowmenu_row_t *rows) {
+    const char *const *ic = sheet ? lvt_sheet_ic : lvt_card_ic;
+    int n = 0, dl = songs && src == &lib_td && tds_is_dl_album(rec);
+    ls_row_t x;
+    memset(&x, 0, sizeof x);
+    if (src->row) src->row(src, rec, &x);
+    if (src == &lib_td ? tds_album_has_artist(rec) : src == &lib_nd && sbs_album_has_artist(rec))
+        rows[n++] = (rowmenu_row_t){"Go to Artist", ic[RMA_ARTIST], RMA_ARTIST};
+    if (src->caps & LS_CAP_FAV_ITEM && x.fav >= 0)
+        rows[n++] = (rowmenu_row_t){ls_fav_word(src, x.fav), ic[x.fav ? LVT_IC_UNFAV : RMA_FAV], RMA_FAV};
+    if (songs && (src == &lib_td || src == &lib_nd)) {
+        if (n) rows[n++] = (rowmenu_row_t)RM_GROUP;
+        rows[n++] = (rowmenu_row_t){"Play Next", ic[RMA_NEXT], RMA_NEXT};
+        rows[n++] = (rowmenu_row_t){"Play After", ic[RMA_AFTER], RMA_AFTER};
+    }
+    if (n) rows[n++] = (rowmenu_row_t)RM_GROUP;
+    if (dl)
+        rows[n++] = (rowmenu_row_t){"Export", ic[RMA_EXPORT], RMA_EXPORT};
+    else if (songs && src->caps & LS_CAP_DOWNLOAD)
+        rows[n++] = (rowmenu_row_t){"Download", ic[RMA_SELECT], RMA_SELECT};
+    if (src == &lib_td) rows[n++] = (rowmenu_row_t){"Album Info", ic[RMA_INFO], RMA_INFO};
+    if (dl) {
+        rows[n++] = (rowmenu_row_t)RM_GROUP;
+        rows[n++] = (rowmenu_row_t){"Remove Download", ic[RMA_DELETE_DL], RMA_DELETE_DL};
+    }
+    return n && !rows[n - 1].text ? n - 1 : n;
+}
+
+static void lvt_srv_queue(const lib_src_t *src, void *list, int after) {
+    void *q;
+    int r = upnext_refusal();
+    if (!r) {
+        q = ls_queue_list(src, list);
+        if (!q) return;
+        r = upnext_add(q, after);
+        deque_destroy(q);
+    }
+    rowmenu_upnext_toast(r, after);
+}
+
+int lvt_srv_act(const lib_src_t *src, void *rec, void *list, int act) {
+    ls_row_t x;
+    if (act == RMA_ARTIST) {
         void *d = src == &lib_td ? tds_album_artist(rec) : src == &lib_nd ? sbs_album_artist(rec) : (void *)0;
-        if (!d) {
+        if (d)
+            albums_open_src(src, deque_at(d, 0)), deque_destroy(d);
+        else
             pod_toast(TR("Not found"));
-            return;
-        }
-        albums_open_src(src, deque_at(d, 0));
-        deque_destroy(d);
-        return;
+    } else if (act == RMA_FAV) {
+        memset(&x, 0, sizeof x);
+        src->row(src, rec, &x);
+        ls_favorite(src, rec, x.fav > 0);
+    } else if (act == RMA_NEXT || act == RMA_AFTER) {
+        lvt_srv_queue(src, list, act == RMA_AFTER);
+    } else if (act == RMA_SELECT) {
+        if (list) src->act(src, list, LS_ACT_DOWNLOAD_ALL);
+    } else if (act == RMA_EXPORT) {
+        src->act(src, rec, LS_ACT_EXPORT);
+    } else if (act == RMA_DELETE_DL) {
+        return ls_remove_dl(src, rec) == 0;
+    } else if (act == RMA_INFO) {
+        char cov[TD_COVER];
+        tds_album_cover(rec, cov, sizeof cov);
+        lvtd_info_open(1, src->rec_id(src, rec), cc_str(rec, REC_ALBUM), cc_str(rec, REC_ARTIST), cov);
     }
-    if (*lvt.artist) {
-        char name[sizeof lvt.artist];
-        memcpy(name, lvt.artist, sizeof name);
-        if (!pm_goto_names((const char *)0, name, 1)) pod_toast(TR("Not found"));
-    }
+    return 0;
 }
 
 static void lvt_more_act(int row, int act) {
     int r;
     (void)row;
     if (!lvt.on) return;
-    if (act == RMA_ARTIST) {
-        lvt_goto_artist();
+    if (lvt.s.src) {
+        void *rec = lvt.row ? deque_at(lvt.row, 0) : (void *)0;
+        int gone = rec && tds_is_dl_album(rec); /* (asked first: the page may drop the row with the download) */
+        if (rec && lvt_srv_act(lvt.s.src, rec, lvt.m.count ? lvt.list : (void *)0, act) && gone) lvh_back();
         return;
     }
-    if (lvt.s.src) {
-        if (act == RMA_INFO && lvt.s.src == &lib_td && lvt.row) {
-            void *rec = deque_at(lvt.row, 0);
-            const char *id = lvt.s.src->rec_id(lvt.s.src, rec), *m = cc_str(rec, REC_META);
-            char cov[TD_COVER];
-            unsigned i = 0;
-            cov[0] = 0;
-            if ((m[0] == 'a' || m[0] == 'D') && m[1] == '\t') {
-                const char *p = m + 2;
-                while (*p && *p != '\t' && i + 1 < sizeof cov) cov[i++] = *p++;
-                cov[i] = 0;
-            }
-            lvtd_info_open(1, id, lvt.title, lvt.artist, cov);
-            return;
-        }
-        if (act == RMA_FAV) {
-            void *rec = deque_at(lvt.row, 0);
-            ls_row_t x;
-            memset(&x, 0, sizeof x);
-            if (lvt.s.src->row) lvt.s.src->row(lvt.s.src, rec, &x);
-            ls_favorite(lvt.s.src, rec, x.fav > 0);
-            return;
-        }
-        if (act == RMA_EXPORT && lvt.row) {
-            lvt.s.src->act(lvt.s.src, deque_at(lvt.row, 0), LS_ACT_EXPORT);
-            return;
-        }
-        if (act == RMA_DELETE_DL && lvt.s.src == &lib_td && lvt.row) {
-            void *rec = deque_at(lvt.row, 0);
-            int album = tds_is_dl_album(rec);
-            if (ls_remove_dl(lvt.s.src, rec) == 0 && album) lvh_back();
-            return;
-        }
-        if (lvt.m.count) lvt.s.src->act(lvt.s.src, lvt.list, LS_ACT_DOWNLOAD_ALL);
+    if (act == RMA_ARTIST) {
+        char name[sizeof lvt.artist];
+        memcpy(name, lvt.artist, sizeof name);
+        if (*name && !pm_goto_names((const char *)0, name, 1)) pod_toast(TR("Not found"));
         return;
     }
     if (!lvt.m.count) return;
@@ -741,24 +770,9 @@ static void lvt_more_act(int row, int act) {
 
 static void lvt_more(void) {
     int pinned = *lvt.pname && pins_has_album(lvt.pname), n = 0;
-    rowmenu_row_t rows[RM_ROWS + 3];
+    rowmenu_row_t rows[LVT_SRV_ROWS];
     if (lvt.s.src) {
-        int td_dl_alb = lvt.s.src == &lib_td && lvt.row && tds_is_dl_album(deque_at(lvt.row, 0));
-        if (lvt_has_artist()) rows[n++] = (rowmenu_row_t){"Go to Artist", "pod_ic_vsartist", RMA_ARTIST};
-        if (td_dl_alb && lvt.m.count) {
-            rows[n++] = (rowmenu_row_t){"Export", "pod_ic_vsexport", RMA_EXPORT};
-            rows[n++] = (rowmenu_row_t){"Remove Download", "pl_ic_delete", RMA_DELETE_DL};
-        } else if ((lvt.s.src->caps & LS_CAP_DOWNLOAD) && lvt.m.count)
-            rows[n++] = (rowmenu_row_t){"Download", "pod_ic_vsdownload", RMA_SELECT};
-        if (lvt.s.src == &lib_td) rows[n++] = (rowmenu_row_t){"Album Info", "pod_ic_vsinfo", RMA_INFO};
-        if (lvt.s.src->caps & LS_CAP_FAV_ITEM) {
-            ls_row_t x;
-            memset(&x, 0, sizeof x);
-            if (lvt.s.src->row) lvt.s.src->row(lvt.s.src, deque_at(lvt.row, 0), &x);
-            if (x.fav >= 0)
-                rows[n++] = (rowmenu_row_t){x.fav ? "Undo Favorite" : "Favorite",
-                                            x.fav ? "pod_ic_vsunfav" : "pod_ic_vsfav", RMA_FAV};
-        }
+        if (lvt.row) n = lvt_srv_rows(lvt.s.src, deque_at(lvt.row, 0), lvt.m.count, 0, rows);
         if (n) rowmenu_open_rows(&lvt.pop, 0, rows, n, lvt_more_act);
         return;
     }

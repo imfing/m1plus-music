@@ -96,7 +96,7 @@ and Shuffle "Can't play", a song whose file is gone "File not found".
   ([recent-albums](recent-albums.md)): a hold on an album (not All Songs or "Unknown Album") opens the album sheet, run
   by `pins_album_act`. Add to Playlist marks all the album's tracks and opens the [picker](picker.md).
 - **Album page "..."** (`lvt_more`): Select | Pin / Unpin Album, Add to Playlist | Play Next, Play After. No pin row for
-  an untitled album; a source's page has Download only.
+  an untitled album; a source's page has [its own rows](album-page.md).
 - **Recently Played** on Home has the same sheet ([recent](recent.md)).
 
 **Song pins:** key = FNV-1a of the path, case kept. A CUE image's tracks share the file, so a song is path and
@@ -104,8 +104,8 @@ and Shuffle "Can't play", a song whose file is gone "File not found".
 `<start>@/path` (1 to 9 digits, no leading zero). Name = title. Tap and Play start the album from that track. The album
 is found from the song's own library record first (`pn_song_album`), then the saved cover key, title and path, so a
 changed representative track or cover key does not break the pin. A record with no album tag is stock's "Unknown
-Album" row (`REC_ID` -1). The entry is **Pin Song** / **Unpin Song** first on the [track sheet](rowmenu.md), for card
-songs only.
+Album" row (`REC_ID` -1). The entry is **Pin Song** / **Unpin Song** on the [track sheet](rowmenu.md)'s second page,
+for card songs only.
 
 ## Artist pins
 

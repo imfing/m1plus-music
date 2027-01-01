@@ -2541,14 +2541,16 @@ def navigation_tests(ctx):
     r = m.call(PSYMS['album_open_src'], a0=lib_td, a1=O['CLASS_ALBUMS'], a2=alb_rec, count=BIG)
     _drain(m); m.settle(); m.tick(20)
     expect(r == 0, f'TIDAL album page opens ({r})')
-    # Track "..." inside an album page omits Go to Album and fits all 8 rows on one page
+    # The track sheet is the same in every view; inside an album only Go to Album is missing
+    PAGE2 = ['Go to Track Radio', 'Download', 'Get Info']
     m.tap_at(290, 372); m.tick(20)
-    expect(L.menu(m) == ['Download', 'Add to Playlist', 'Favorite', 'Go to Track Radio', 'Get Info', 'Go to Artist', 'Play Next', 'Play After'],
-           f'TIDAL album track sheet omits Go to Album and includes Download, Add to Playlist, Go to Track Radio + Go to Artist ({L.menu(m)})')
+    first = L.menu(m); drag(m, 260, 360, 60, 360); m.settle(); m.tick(20)
+    expect(first == ['Go to Artist', 'Add to Playlist', 'Add to Collection', 'Play Next', 'Play After'] and L.menu(m) == PAGE2,
+           f'a track of an album page: no Go to Album ({first}, {L.menu(m)})')
     m.tap_at(160, 60); m.tick(20)
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.tick(20)
-    expect(L.menu(m) == ['Go to Artist', 'Download', 'Album Info', 'Favorite'],
-           f'TIDAL album "..." offers Go to Artist, Download, Album Info and Favorite ({L.menu(m)})')
+    expect(L.menu(m) == ['Go to Artist', 'Add to Collection', 'Play Next', 'Play After', 'Download', 'Album Info'],
+           f'TIDAL album "...": where it leads, the queue, then the rest ({L.menu(m)})')
     go_urls.clear(); m.thread = None
     L.pick(m, 'Go to Artist')
     _drain(m); m.settle(); m.tick(20)
@@ -2561,10 +2563,9 @@ def navigation_tests(ctx):
     m.tick(40); m.settle(); _drain(m)
     expect(any('a1b2c3d4/e5f6/1111/2222/333344445555/320x320.jpg' in u for u in go_urls),
            f'artist page automatically fetches newly discovered artist photo ({go_urls})')
-    # Artist "..." menu offers Go to Artist Radio, Similar Artists and Favorite
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.tick(20)
-    expect(L.menu(m) == ['Go to Artist Radio', 'Similar Artists', 'Favorite'],
-           f'TIDAL artist "..." offers Go to Artist Radio, Similar Artists and Favorite ({L.menu(m)})')
+    expect(L.menu(m) == ['Go to Artist Radio', 'Similar Artists', 'Add to Collection'],
+           f'TIDAL artist "..." offers Go to Artist Radio, Similar Artists and Add to Collection ({L.menu(m)})')
     _drain(m); go_urls.clear(); m.calls.clear()
     ar_calls = L.pick(m, 'Go to Artist Radio')
     _drain(m); m.settle(); m.tick(20)
@@ -2574,7 +2575,7 @@ def navigation_tests(ctx):
            f'Go to Artist Radio opens playlist page and fetches /artists/9/radio ({go_urls})')
     m.call(PSYMS['tda_free_tracks'], a0=desc, count=BIG)
 
-    # Track "..." outside an album (e.g. Songs list) splits cleanly into a 2-page sheet so no row is clipped
+    # The same sheet outside an album
     m = LVTD(signed_in=True)
     m.curl_site = go_site
     m.thread = None
@@ -2582,15 +2583,15 @@ def navigation_tests(ctx):
     m.call(PSYMS['songs_open_src_in'], a0=lib_td, a1=2, a2=pl_scope, a3=m.cstr('Main LP'), count=BIG)
     _drain(m); m.settle(); m.tick(40)
     m.tap_at(290, 130); m.tick(20)
-    expect(L.menu(m) == ['Download', 'Add to Playlist', 'Favorite', 'Go to Track Radio', 'Get Info'],
-           f'TIDAL track sheet page 1 in Songs list has Download, Add to Playlist, Favorite, Radio, Get Info ({L.menu(m)})')
+    expect(L.menu(m) == ['Go to Album', 'Go to Artist', 'Add to Playlist', 'Add to Collection', 'Play Next', 'Play After'],
+           f'a track of a list: where it leads and the queue first ({L.menu(m)})')
     drag(m, 260, 360, 60, 360); m.settle(); m.tick(20)
-    expect(L.menu(m) == ['Go to Album', 'Go to Artist', 'Play Next', 'Play After'],
-           f'TIDAL track sheet page 2 has Go to Album, Go to Artist, Play Next and Play After ({L.menu(m)})')
-    # Go to Album from track sheet page 2 opens album 77
+    expect(L.menu(m) == PAGE2, f'the second page is the album page\'s ({L.menu(m)})')
+    drag(m, 60, 360, 260, 360); m.settle(); m.tick(20)
+    # Go to Album opens album 77
     go_calls = L.pick(m, 'Go to Album')
     expect(('window_open', 'm1plus_lvgl') in go_calls, f'track Go to Album opens LVGL album window ({[c for c in go_calls if c[0] == "window_open"]})')
-    # Go to Track Radio from track sheet page 1 opens radio playlist page fetching /tracks/771/radio
+    # Go to Track Radio from the second page opens radio playlist page fetching /tracks/771/radio
     m = LVTD(signed_in=True)
     m.curl_site = go_site
     m.thread = None
@@ -2598,6 +2599,7 @@ def navigation_tests(ctx):
     m.call(PSYMS['songs_open_src_in'], a0=lib_td, a1=2, a2=pl_scope, a3=m.cstr('Main LP'), count=BIG)
     _drain(m); m.settle(); m.tick(40)
     m.tap_at(290, 130); m.tick(20)
+    drag(m, 260, 360, 60, 360); m.settle(); m.tick(20)
     go_urls.clear(); m.thread = None
     tr_calls = L.pick(m, 'Go to Track Radio')
     _drain(m); m.settle(); m.tick(20)
@@ -5218,6 +5220,149 @@ def dl_quality_albums_rename_tests(ctx):
     expect(any('title=New%20Name' in b for _, b in ren_ops) and new_t == 'New Name',
            f'tda_playlist_rename posts new title and updates local collection ({ren_ops}, {new_t!r})')
 
+def _queue_calls(m):
+    """What upnext_add is given from here on: (the songs' addresses, after)."""
+    got = []
+    def seen(u, *_):
+        rows = m.deques.get(u.reg_read(UC_MIPS_REG_A0), [])
+        got.append(([m.read_cstr(m.word(r + O['REC_PATH'])) for r in rows], u.reg_read(UC_MIPS_REG_A1)))
+    m.u.hook_add(UC_HOOK_CODE, seen, begin=PSYMS['upnext_add'], end=PSYMS['upnext_add'])
+    return got
+
+
+def _opened(m, fn, reg):
+    """The address of the record each call of a page opener is given; the page itself is not built."""
+    got = []
+    def seen(u, *_):
+        got.append(m.read_cstr(m.word(u.reg_read(reg) + O['REC_PATH'])))
+        u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+    m.u.hook_add(UC_HOOK_CODE, seen, begin=PSYMS[fn], end=PSYMS[fn])
+    return got
+
+
+def album_sheet_tests(ctx):
+    """A TIDAL album's page card and a hold on it in Downloads: the same rows in the same order; Play Next / After queue the songs that can play, Go to Artist leads on, Remove Download is last and red."""
+    expect = ctx.expect
+    rows = lambda m: [(m.read_cstr(m.word(at)), m.u.mem_read(at + 16, 1)[0]) for at in (PSYMS['mnu'] + 20 * i for i in range(m.word(PSYMS['mnu'] + 240)))]
+    def site(url, opts):
+        if '/albums/77/tracks' in url:
+            return {'code': 200, 'body': json.dumps({'items': [{'id': 770 + i, 'title': f'Song {i}', 'artist': {'id': 9, 'name': 'Art'}, 'album': {'id': 77, 'title': 'Main LP'},
+                                                                'duration': 180, 'trackNumber': i, 'streamReady': True} for i in (1, 2, 3)]}).encode()}
+        return {'code': 200, 'body': EMPTY_BODY}
+    def up(dl=(), **kw):
+        m = LVTD(signed_in=True)
+        m.thread, m.curl_site = None, site
+        m.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+        for i in dl:
+            p = _track(m, f'77{i}', title=f'Song {i}')
+            for off, v in ((TD_ID + TD_TEXT, 'Art'), (TD_ID + 2 * TD_TEXT, '9'), (TD_ID + 2 * TD_TEXT + TD_ID, 'Main LP'), (TD_ID + 3 * TD_TEXT + TD_ID, '77')):
+                m.u.mem_write(p + off, v.encode())
+            m.fs[f'{DL_ROOT}/cache/77{i}_q2.flac'] = _fake_flac(8192)
+            m.call(PSYMS['tda_dl_add'], a0=p, count=BIG)
+        return m
+    def page(m):
+        rec = _rec_at(m, 'td://77', meta='a\t\t9\t3\t540', title='Main LP', album='Main LP', artist='Art')
+        m.call(PSYMS['album_open_src'], a0=PSYMS['lib_td'], a1=O['CLASS_ALBUMS'], a2=rec, count=BIG)
+        _drain(m); m.settle(); m.tick(20)
+        return m
+    toast = lambda calls: [c[1] for c in calls if c[0] == 'toast']
+    card = lambda m: (m.tap_at(O['NAV_VIEW_X'] + 23, 25), m.tick(20))
+    for after, word in enumerate(('Play Next', 'Play After')):
+        m = page(up()); got = _queue_calls(m)
+        card(m); L.pick(m, word); m.settle()
+        expect(got == [(['td://771', 'td://772', 'td://773'], after)], f'{word} of an album page queues its three songs ({got})')
+        m.destroy()
+    # offline the songs on the card only; none of them: why not, and nothing queued
+    m = page(up(dl=(2,))); m.wifi = 0; got = _queue_calls(m)
+    card(m); L.pick(m, 'Play Next'); m.settle()
+    expect([g[0] for g in got] == [['td://772']], f'without Wi-Fi only what is on the card ({got})')
+    m.destroy()
+    m = page(up()); m.wifi = 0; got = _queue_calls(m)
+    card(m); calls = L.pick(m, 'Play Next')
+    expect(not got and toast(calls) == ['Connect to Wi-Fi first'], f'nothing on the card: {toast(calls)} ({got})')
+    m.destroy()
+    # the toasts of the star
+    m = page(up()); said = []
+    for word in ('Add to Collection', 'Remove from Collection'):
+        card(m); said += toast(L.pick(m, word)); m.settle(); m.tick(10)
+    expect(said == ['Added to Collection', 'Removed from Collection'], f'the album goes in and out of the collection ({said})')
+    m.destroy()
+
+    WANT = [('Go to Artist', 0), ('Add to Collection', 0), ('Play Next', 0), ('Play After', 0), ('Export', 0), ('Album Info', 0), ('Remove Download', 1)]
+    m = up(dl=(1, 2))
+    rec = m.deques[m.call(PSYMS['tds_dl_albums'], count=BIG)][0]
+    m.call(PSYMS['album_open_src'], a0=PSYMS['lib_td'], a1=0, a2=rec, count=BIG); m.settle(); m.tick(20)
+    card(m)
+    expect(rows(m) == WANT, f'the card of a downloaded album ({rows(m)})')
+    m.destroy()
+    def downloads():
+        m = up(dl=(1, 2))
+        m.call(PSYMS['songs_open_src'], a0=PSYMS['lib_td'], a1=5, a2=m.cstr('Downloads'), count=BIG); m.settle()
+        m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle(); L.pick(m, 'Albums'); m.settle(); m.tick(20)
+        return m
+    def hold(m):
+        m.point('down', 80, 150); m.tick(50); m.point('up', 80, 150); m.tick(20)
+    for wifi in (4, 0):
+        m = downloads(); m.wifi = wifi; got = _queue_calls(m)
+        hold(m)
+        expect(rows(m) == WANT, f'a hold in Downloads has the same rows (Wi-Fi {wifi}: {rows(m)})')
+        L.pick(m, 'Play After'); m.settle()
+        expect(got == [(['td://771', 'td://772'], 1)], f'its songs go to the queue (Wi-Fi {wifi}: {got})')
+        m.destroy()
+    m = downloads(); m.confirm_yes = True; m.u.mem_map(L.WIN, 0x1000)
+    hold(m); L.pick(m, 'Remove Download'); m.settle(); m.tick(10)
+    expect(m.call(PSYMS['lsg_album'], a0=0, count=BIG) == 0 and _dl_count(m) == 0, 'Remove Download takes the album out of the list')
+    m.destroy()
+    m = downloads(); hold(m)
+    seen = _opened(m, 'albums_open_src', UC_MIPS_REG_A1)
+    L.pick(m, 'Go to Artist'); m.settle()
+    expect(seen == ['td://9'], f'Go to Artist opens the album\'s artist ({seen})')
+    m.destroy()
+
+
+def queue_sheet_tests(ctx):
+    """A TIDAL song's row in the Queue has the rows of the song in a list; they act on the server's side."""
+    expect = ctx.expect
+    def up():
+        m = L.playing(); m.install_libcstl()
+        m.fs['/mnt/data/tidal.conf'] = _signed_conf_bytes()
+        m.thread = None
+        q = []
+        for i in (1, 2, 3):
+            p = _track(m, f'77{i}', title=f'Song {i}')
+            for off, v in ((TD_ID + TD_TEXT, 'Art'), (TD_ID + 2 * TD_TEXT, '9'), (TD_ID + 2 * TD_TEXT + TD_ID, 'Main LP'), (TD_ID + 3 * TD_TEXT + TD_ID, '77')):
+                m.u.mem_write(p + off, v.encode())
+            rid = m.call(PSYMS['tda_queue_add'], a0=p)
+            q.append(_rec_at(m, f'td://77{i}', rid=rid, meta='t\t200\t\t\t\t0', title=f'Song {i}', album='Main LP', artist='Art'))
+        m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])] = q
+        m.play_pos = 0
+        m.tap_at(288, 420); m.settle(); m.tick(60)
+        return m
+    def hold(m):
+        m.point('down', 120, L.qrow(0)); m.tick(45); m.point('up', 120, L.qrow(0)); m.tick(20)
+        return L.menu(m)
+    m = up(); words = hold(m)
+    expect(words == ['Go to Album', 'Go to Artist', 'Add to Playlist', 'Add to Collection', 'Play Next', 'Play After', 'Remove from Queue'], f'the sheet ({words})')
+    calls = L.pick(m, 'Add to Collection'); m.settle(); m.tick(10)
+    expect([c[1] for c in calls if c[0] == 'toast'] == ['Added to Collection'] and m.call(PSYMS['tda_is_fav_track'], a0=m.cstr('772'), count=BIG) == 1 and not m.fav_rows,
+           f'the song goes to the collection, not to the card\'s favourites ({m.fav_rows})')
+    words = hold(m)
+    expect('Remove from Collection' in words, f'and can be taken out ({words})')
+    m.destroy()
+    for word, fn, want in (('Go to Album', 'album_open_src', 'td://77'), ('Go to Artist', 'albums_open_src', 'td://9')):
+        m = up(); hold(m)
+        seen = _opened(m, fn, UC_MIPS_REG_A2 if fn == 'album_open_src' else UC_MIPS_REG_A1)
+        L.pick(m, word); m.settle()
+        expect(seen == [want], f'{word} opens the held song\'s, not the playing one\'s ({seen})')
+        m.destroy()
+    m = up(); hold(m)
+    picked = []
+    m.u.hook_add(UC_HOOK_CODE, lambda u, *_: picked.append(m.read_cstr(u.reg_read(UC_MIPS_REG_A1))), begin=PSYMS['ls_pl_pick'], end=PSYMS['ls_pl_pick'])
+    L.pick(m, 'Add to Playlist'); m.settle()
+    expect(picked == ['772'], f'Add to Playlist is the server\'s ({picked})')
+    m.destroy()
+
+
 def _settings_row(m, title):
     """The row of TIDAL's settings (or its picker) with this title, and its item."""
     item = m.alloc(128)
@@ -6370,6 +6515,8 @@ SECTIONS = [
     artist_releases_tests,
     artist_page_tests,
     navigation_tests,
+    album_sheet_tests,
+    queue_sheet_tests,
     audio_prefetch_tests,
     download_commit_tests,
     hires_download_tests,

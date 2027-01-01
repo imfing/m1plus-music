@@ -355,8 +355,8 @@ static void lvar_card(void) {
     lvl_choice c[3];
     c[n++] = (lvl_choice)LVS_CHOICE("Go to Artist Radio", "pod_ic_vsradio", LVAR_RADIO, 0, 0);
     if (lvar.by->similar) c[n++] = (lvl_choice)LVS_CHOICE("Similar Artists", "pod_ic_vsartist", LVAR_SIMILAR, 0, 0);
-    c[n++] = (lvl_choice)LVS_CHOICE(fav ? "Undo Favorite" : "Favorite", fav ? "pod_ic_vsunfav" : "pod_ic_vsfav",
-                                    LVAR_FAV, 0, 0);
+    c[n++] =
+        (lvl_choice)LVS_CHOICE(ls_fav_word(lvar.by->lib, fav), fav ? "pod_ic_vsunfav" : "pod_ic_vsfav", LVAR_FAV, 0, 0);
     lvm_card(c, n, LVL_PICK);
 }
 

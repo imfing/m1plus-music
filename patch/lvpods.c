@@ -1983,7 +1983,7 @@ static int lpc_fill_sheet(const int *rows, int n, int off, const pc_show_t *s, c
     static const char *const glyph[SR_PIN + 1] = {
         [SR_SPEED] = "pc_ic_speed",      [SR_REFRESH] = "pc_ic_refresh", [SR_SELECT] = "pc_ic_select",
         [SR_MARKALL] = "pc_ic_check",    [SR_UNSUB] = "pc_ic_unsub",     [SR_DL] = "pc_ic_down",
-        [SR_RM] = "pc_ic_trash",         [SR_MARK] = "pc_ic_check",      [SR_UNMARK] = "pc_ic_undo",
+        [SR_RM] = "pod_ic_trash_red",    [SR_MARK] = "pc_ic_check",      [SR_UNMARK] = "pc_ic_undo",
         [SR_IMPORT] = "pc_ic_import",    [SR_SAVE] = "pod_ic_save",      [SR_ORDER] = "pod_ic_order",
         [SR_FILTER] = "pod_ic_filter",   [SR_PLAY] = "pod_ic_play",      [SR_GOSHOW] = "pod_ic_podcasts",
         [SR_PLAYLATEST] = "pod_ic_play", [SR_PIN] = "rm_ic_pin",         [SR_DELPLAYED] = "pod_ic_trash_red",
@@ -1996,7 +1996,7 @@ static int lpc_fill_sheet(const int *rows, int n, int off, const pc_show_t *s, c
         char *value = lpc.value[off + i];
         memset(c, 0, sizeof *c);
         value[0] = 0;
-        c->id = (short)id, c->icon = glyph[id], c->red = id == SR_UNSUB || id == SR_DELPLAYED;
+        c->id = (short)id, c->icon = glyph[id], c->red = id == SR_UNSUB || id == SR_DELPLAYED || id == SR_RM;
         c->label = word[id] ? TR(word[id]) : "";
         if (id == SR_SELECT && lpc.level == LPL_DLS) c->label = TR("Select");
         if (id == SR_SELECT && lpc.level == LPL_SUBS) c->label = TR("Select Shows");
@@ -2023,7 +2023,7 @@ static int lpc_fill_sheet(const int *rows, int n, int off, const pc_show_t *s, c
                     snprintf(value, 48, "%s", TR("Never refreshed"));
             }
         }
-        if (id == SR_UNSUB) c->hair = 1;
+        if (id == SR_UNSUB || id == SR_RM) c->hair = i > 0;
         if (id == SR_DL) pg_dl_label(e, value, 48), c->label = value, value = (char *)"";
         if (id == SR_SAVE) c->label = TR(saved ? "Unsave Episode" : "Save Episode");
         if (id == SR_PIN) {

@@ -11,7 +11,7 @@ for AirPlay, DLNA, HiFi, Tidal and fallback; hook 7 (`dialog_playmore_dialog_ini
 `lvp_build_sheet` holds the rows and their conditions.
 
 - **Music, two swipeable pages.** Page 1: Go to Album, Go to Artist, Add to Playlist (none of the three on
-  streams; Add disabled on a Subsonic stream), Display Mode, Sleep Timer ([sleeptimer](sleeptimer.md)). Page 2:
+  streams), Go to Track Radio (a server's song), Display Mode, Sleep Timer ([sleeptimer](sleeptimer.md)). Page 2:
   Playback Speed (in place; refused above 48 kHz and on DSD), A-B Repeat, [Cover & Lyrics](onlineart.md) (needs
   Wi-Fi and a local track), [Get Info](songinfo.md), Delete. Get Info and Delete are disabled on streams. Delete
   keeps the track's key from when the sheet opened, so a track change under the sheet cannot delete another file;
@@ -25,7 +25,7 @@ for AirPlay, DLNA, HiFi, Tidal and fallback; hook 7 (`dialog_playmore_dialog_ini
 
 ## Go to Album / Artist
 
-`pm_goto` is shared with the [Control Center](pulldown.md). Subsonic tracks open the source's pages
+`pm_goto` is shared with the [Control Center](pulldown.md); `pm_goto_rec` is the same for any song of the queue. Subsonic tracks open the source's pages
 ([subsonic](subsonic.md), "Not found" if not cached). Local tracks open the Album page, or the
 [artist](artists.md), with `SONGER_FLAG` set so a track tap returns to the Now Playing already on the stack; it is
 cleared on `EVT_DESTROY`.

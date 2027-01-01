@@ -713,11 +713,6 @@ int sbs_playing_stream(void) {
     return rec && sbc_is_path(P(rec, REC_PATH));
 }
 
-int sbs_playing_ours(void) {
-    void *rec = cc_playing();
-    return rec && sba_rec_track(I(rec, REC_ID))[0];
-}
-
 /* The hook (tools/pod.py PLAYREC_SITE, payload hook 28): stock's add_playrecord, called by on_wm_idle_status once per track start, writes the queue record of a list play into recentplay and oftenplay
  * (/mnt/data/database.db). A stream's record is not written (no dead row in the card's Recently Played and Most Played). The test is
  * the path alone, so it holds without the queue map; a downloaded file is a file and is written as any other. With the kill switch it is stock's call. */
@@ -765,7 +760,7 @@ static void *nl_album_of(void *rec, char *artist_id, int from_qmap) {
     return nl_done(q);
 }
 
-void *sbs_playing_album(void) { return nl_album_of(cc_playing(), (char *)0, 1); }
+void *sbs_queue_album(void *rec) { return nl_album_of(rec, (char *)0, 1); }
 
 static void *nl_artist_one(const char *aid, const char *name) {
     void *q = (void *)0;
@@ -791,11 +786,11 @@ static void *nl_artist_one(const char *aid, const char *name) {
 
 /* Its artist, as a list of one artist record: the artist of the cached album row (by id; the Artists list's row when it has one, else a row of the id and the album's artist name), or, for an album the
  * sync does not have, the Artists list's row of the track's artist name (ASCII case-insensitive). NULL when neither is known. */
-void *sbs_playing_artist(void) {
-    void *rec = cc_playing(), *al, *q;
+void *sbs_queue_artist(void *rec) {
+    void *al, *q;
     char aid[SBA_ID];
     const char *name;
-    if (!rec || !sbs_playing_ours()) return (void *)0;
+    if (!rec || !sba_rec_track(I(rec, REC_ID))[0]) return (void *)0;
     al = nl_album_of(rec, aid, 1);
     name = aid[0] && al ? cc_str(deque_at(al, 0), REC_ARTIST) : cc_str(rec, REC_ARTIST);
     q = nl_artist_one(aid, name);
@@ -1691,6 +1686,27 @@ static int nl_pl_remove(void *scope, void *rec, unsigned ver) {
 }
 
 const ls_pl_t sbs_pl = {nl_pl_own, nl_pl_list, nl_pl_create, nl_pl_add, nl_pl_rename, nl_pl_del, nl_pl_remove};
+
+/* A DSD file that is not on the card is left out: it is never streamed. */
+void *sbs_queue_list(void *list) {
+    unsigned count = list ? deque_size(list) : 0, i, n = 0;
+    int online = get_wifisignal() > 0, mark = sba_queue_mark(), ok = 1;
+    sba_track_t *t = (sba_track_t *)calloc(1, sizeof *t);
+    void *q = t ? nl_new() : (void *)0;
+    for (i = 0; q && ok && i < count; ++i) {
+        void *rec = deque_at(list, i);
+        if (!nl_playable(&lib_nd, rec, online)) continue;
+        nl_from_rec(rec, t);
+        ok = sbs_push_track(q, t);
+        n += (unsigned)ok;
+    }
+    free(t);
+    if (q && ok && n && deque_size(q) == n) return q;
+    sba_queue_cut(mark);
+    if (q) deque_destroy(q);
+    pod_toast(TR(q && ok && !n ? "Connect to Wi-Fi first" : "Not enough memory"));
+    return (void *)0;
+}
 
 const lib_src_t lib_nd = {"navidrome",
                           nd_list,

@@ -193,6 +193,9 @@ const ls_pl_t *ls_pl(const lib_src_t *src); /* NULL: the stock library, which ha
 int ls_pl_own(const lib_src_t *src, void *scope);
 int ls_pl_pick(const lib_src_t *src, const char *ids,
                const char *name); /* Add to Playlist's page (patch/lvtdauth.c); name is what New Playlist proposes */
+int ls_pl_pick_rec(void *rec); /* the same for a server's song in the play queue */
+/* The queue records of the songs of `list` that can play now (upnext_add), a deque the caller destroys; NULL when none can, with the reason shown. */
+void *ls_queue_list(const lib_src_t *src, void *list);
 
 /* The DSD "Download to Play?" confirm: for the row `at` of `list` (at < 0: the row the source's last play answered -2 for, a random Shuffle start) it asks in the stock confirm dialog (Cancel / Download, the
  * title and size in the text); Download queues the file through src->act(LS_ACT_DOWNLOAD). 1 when a download was asked for, else 0. Pages call it when so_play_src returns -2; patch/sbsrc.c. */
@@ -201,6 +204,10 @@ int ls_dsd_confirm(const lib_src_t *src, void *list, int at);
 /* Favorite / Undo Favorite for the record through src->act(LS_ACT_FAVORITE, or LS_ACT_UNFAVORITE when `was`), with the toast of a success ("Added to Favorites" / "Removed from Favorites" by `was`, the state the caller showed; the source toasts a refusal).
  * The row sheet's Favorite and Now Playing's star on a server track. Returns the act's result (0 done). */
 int ls_favorite(const lib_src_t *src, void *rec, int was);
+/* The key of that row's words: TIDAL's page is called Collection, the others' Favorites. src NULL: the stock library. */
+const char *ls_fav_word(const lib_src_t *src, int on);
+/* The same for a swiped row's strip, which has no room for TIDAL's words. */
+const char *ls_fav_swipe_word(const lib_src_t *src, int on);
 
 /* Remove Download for the record (a track, or a Tidal album with its downloads) through src->act(LS_ACT_DELETE_DL), after
  * a question. The act's result: 0 removed; -1 also when the answer was Cancel. rec may be gone when it returns. */

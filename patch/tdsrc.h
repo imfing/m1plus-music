@@ -7,12 +7,11 @@
 extern const lib_src_t lib_td;
 
 const char *tds_cover_url(char *out, unsigned key);
-void *tds_playing_album(void);
 void *
 tds_album_row(const td_album_t *a); /* a list of that album alone (caller destroys the deque), NULL without memory */
 void *tds_tracks_list(const td_track_t *v, int n); /* as LS_SONGS lists them (caller destroys the deque) */
 void *tds_playlist_row(const td_album_t *a); /* a playlist held as one (lvtd_shelf) */
-void *tds_playing_artist(void);
+void tds_album_cover(void *rec, char *out, unsigned cap); /* its image id, "" none */
 int tds_album_has_artist(void *rec);
 void *tds_album_artist(void *rec);
 int tds_track_has_album(void *rec);
@@ -32,6 +31,7 @@ int tds_track_place(void *rec); /* where the row stood in its source's own order
 void *tds_dl_albums(void); /* deque of downloaded albums (meta 'D'), newest first; NULL when none */
 void *tds_artist_row(const char *id, const char *name, const char *picture);
 int tds_playing(const char *id);
+void *tds_queue_list(void *list); /* ls_queue_list */
 void *tds_queue_rows(
     const td_track_t *v,
     int n); /* n records for the play queue, noted with tda_queue_add (caller destroys the deque); NULL without memory */

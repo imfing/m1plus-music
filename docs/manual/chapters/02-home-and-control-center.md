@@ -44,7 +44,7 @@ Pin up to **six** favourites—albums, playlists, songs, artists, folders or pod
 
 | Item | How to pin |
 |---|---|
-| Album, Playlist, Song or Artist | Tap **…** (or touch and hold the item) and choose **Pin Album**, **Pin Playlist**, **Pin Song** or **Pin Artist**. |
+| Album, Playlist, Song or Artist | Tap **…** (or touch and hold the item) and choose **Pin Album**, **Pin Playlist**, **Pin Song** (on the menu's second page: swipe left) or **Pin Artist**. |
 | Folder | In **Folders**, touch and hold a folder—or open it and tap **…**—and choose **Pin Folder** (top-level storage such as the SD card cannot be pinned). |
 | Podcast show | In **Podcasts**, touch and hold a show tile or a Subscriptions row, or tap **…** on the show's page, and choose **Pin Show**. |
 

@@ -772,10 +772,11 @@ int pg_rows_show(int *rows, int filter, int feed, int select, int unplayed, int 
 int pg_rows_ep(int *rows, const pc_ep_t *e, int saved, int hashed, int done, int file) {
     int n = 0;
     if (e->state == PC_LOCAL) rows[n++] = SR_PLAY;
-    if (!file) rows[n++] = e->state == PC_REMOTE ? SR_DL : SR_RM;
+    if (!file && e->state == PC_REMOTE) rows[n++] = SR_DL;
     if (saved >= 0) rows[n++] = SR_SAVE;
     if (hashed) rows[n++] = done ? SR_UNMARK : SR_MARK;
-    if (file) rows[n++] = SR_GOSHOW, rows[n++] = SR_RM;
+    if (file) rows[n++] = SR_GOSHOW;
+    if (file || e->state != PC_REMOTE) rows[n++] = SR_RM;
     return n;
 }
 

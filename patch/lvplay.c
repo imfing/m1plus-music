@@ -1693,11 +1693,10 @@ static void lvp_build_sheet(void *rec, int brief, lvl_choice *p0, int *n0, lvl_c
         if (!st) {
             lvp_add_row(p0, n0, TR("Go to Album"), (const char *)0, "player_albuminfo", MORE_ALBUM, 0, 0, 0);
             lvp_add_row(p0, n0, TR("Go to Artist"), (const char *)0, "player_songerinfo", MORE_ARTIST, 0, 0, 0);
-            if (srv) {
-                lvp_add_row(p0, n0, TR("Go to Track Radio"), (const char *)0, "pod_ic_sh_radio", MORE_RADIO, 1, 0, 0);
-                lvp_add_row(p0, n0, TR("Add to Playlist"), (const char *)0, "rm_ic_add", MORE_ADD, 0, 0, 0);
-            } else
-                lvp_add_row(p0, n0, TR("Add to Playlist"), (const char *)0, "rm_ic_add", MORE_ADD, 1, sb_st ? 2 : 0, 0);
+            lvp_add_row(p0, n0, TR("Add to Playlist"), (const char *)0, "rm_ic_add", MORE_ADD, 0, !srv && sb_st ? 2 : 0,
+                        0);
+            if (srv)
+                lvp_add_row(p0, n0, TR("Go to Track Radio"), (const char *)0, "pod_ic_sh_radio", MORE_RADIO, 0, 0, 0);
         }
         if (brief) return;
         lvp_add_row(p0, n0, TR("Display Mode"), (const char *)0, "pod_ic_mode", MORE_MODE, !st, 0, LVM_ROW_CHEV);
@@ -1773,13 +1772,8 @@ static void lvp_more_act(int act) {
     else if (act == MORE_ALBUM || act == MORE_ARTIST) {
         if (!pm_goto(act == MORE_ARTIST)) pod_toast(TR("Not found"));
     } else if (act == MORE_ADD) {
-        if (rec && ls_rec_source(rec) == &lib_td) {
-            td_track_t t;
-            if (tds_track(rec, &t) && t.id[0]) lvtd_pl_pick(t.id, "");
-            return;
-        }
-        if (ls_rec_source(rec) == &lib_nd) {
-            ls_pl_pick(&lib_nd, sbs_queue_id(rec), "");
+        if (lvp_server(rec)) {
+            ls_pl_pick_rec(rec);
             return;
         }
         if (lvp_stream()) return;

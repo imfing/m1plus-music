@@ -419,7 +419,7 @@ def search_flow_tests(ctx):
     for _ in range(34): m.us += 16000; m.tick(1)
     m.point('up', 150, 84 + 30); m.tick(4)
     expect('Add to Playlist' in L.menu(m), f'long-press on song opens LVGL sheet ({L.menu(m)})')
-    m.tap_at(160, 100); m.settle()   # close sheet
+    m.tap_at(160, 66); m.settle()   # close sheet
     # Tap first song row -> opens LVGL Now Playing right over Search
     m.tap_at(150, 84 + 30); m.settle()
     expect(m.call(PSYMS['lvp_on'], count=1000) == 1, 'tapping a song opens LVGL Now Playing over Search')

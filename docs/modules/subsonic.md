@@ -46,8 +46,7 @@ file's. DSD never streams: it plays only after a download.
   query is never overwritten by an older answer. History is `<cache>/search-history`.
 - **Row marks:** downloaded, progress ring, waiting, DSD. Marks are not tappable. An undownloaded row offline dims
   its title.
-- **Row sheet:** Play Next, Play After, Download / Cancel / Remove Download, Add to Playlist, Favorite (the server's star),
-  Go to Track Radio, Get Info ([songinfo](songinfo.md), from the cache).
+- **Row sheet:** [the one of a source's song](rowmenu.md#a-library-sources-rows).
 - **Albums and artists** can be starred from their pages; playlists cannot (the server has no star for them).
 - **Playlists** the user owns (owner is the signed-in name, or none is sent) can be created, renamed, deleted, added
   to and removed from, through the same pages and picker as TIDAL's (`ls_pl`).

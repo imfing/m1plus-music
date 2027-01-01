@@ -1357,8 +1357,8 @@ static void lsg_card(void) {
             ls_row_t x;
             memset(&x, 0, sizeof x);
             if (lsg.s.src->row) lsg.s.src->row(lsg.s.src, lsg_scope(), &x);
-            c[n] = (lvl_choice)LVS_CHOICE(x.fav ? "Undo Favorite" : "Favorite",
-                                          x.fav ? "pod_ic_vsunfav" : "pod_ic_vsfav", LSG_FAV, 0, n != 0);
+            c[n] = (lvl_choice)LVS_CHOICE(ls_fav_word(lsg.s.src, x.fav), x.fav ? "pod_ic_vsunfav" : "pod_ic_vsfav",
+                                          LSG_FAV, 0, n != 0);
             ++n;
         }
         if (n) lvm_card(c, n, LVL_PICK);
@@ -1622,9 +1622,13 @@ static void lsg_album_act(int i, int act) {
 }
 
 static void lsg_td_dl_alb_act(int i, int act) {
-    void *r = lsg_album(i);
-    if (r && act == RMA_EXPORT) lib_td.act(&lib_td, r, LS_ACT_EXPORT);
-    if (r && act == RMA_DELETE_DL && ls_remove_dl(&lib_td, r) == 0) lsg_refresh(1);
+    void *r = lsg_album(i), *one = r ? so_row_deque(r) : (void *)0, *list = (void *)0;
+    if (!one) return;
+    r = deque_at(one, 0); /* (a page that opens, or the question, may have this list read again) */
+    if (act == RMA_NEXT || act == RMA_AFTER) list = lib_td.list(&lib_td, LS_SONGS, r);
+    if (lvt_srv_act(&lib_td, r, list, act)) lsg_refresh(1);
+    if (list) deque_destroy(list);
+    deque_destroy(one);
 }
 
 static void lsg_td_queue_act(int i, int act) {
@@ -1653,9 +1657,8 @@ static void lsg_menu(int i) {
         lsg.sheet = rowmenu_open_src(rm, i, r, lsg_add, lsg.s.src);
     } else if ((r = lsg_album(i)) != 0) {
         if (lsg_td_dl()) {
-            rowmenu_row_t row[2] = {{"Export", "pod_ic_export", RMA_EXPORT},
-                                    {"Remove Download", "pod_ic_sh_trash", RMA_DELETE_DL}};
-            rowmenu_open_rows(rm, i, row, 2, lsg_td_dl_alb_act);
+            rowmenu_row_t row[LVT_SRV_ROWS];
+            rowmenu_open_rows(rm, i, row, lvt_srv_rows(&lib_td, r, 1, 1, row), lsg_td_dl_alb_act);
         } else
             rowmenu_open_album(rm, i, pins_has_album(cc_str(r, REC_ALBUM)), lsg_album_act);
     } else if (!lsg_addrow() && !lsg.rv)

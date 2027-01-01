@@ -944,7 +944,7 @@
 /* The track rows' "..." menu (patch/rowmenu.c, tools/pod_ui.py row_menu, docs/modules/rowmenu.md): each row of the album page and of the Songs page's lists ends with a grey "..." (RM_DOTS_PX px,
  * RM_DOTS_RGB) centred in a RM_MORE_W wide tap zone (flush with its right edge beside the rail) whose right edge is RM_MORE_RIGHT (the list's width); on the Songs page, while the A-Z rail is shown, RM_MORE_RIGHT_RAIL (flush with the rail's
  * touch column, which starts at SG_RAIL_X 284). The row's text ends RM_INK_GAP before the glyph's ink (the bitmap's columns from RM_INK_X on), as a chevron row's text ends 10 px before its chevron. A tap on it, or a press held RM_LONG_MS on the row, opens the sheet: RM_ROWS rows of PM_ROW_H at the window's foot, drawn by patch/lvgl/lvmenu.c. */
-#define RM_ROWS 7 /* the track sheet's rows: Play Next, Play After, Add to Playlist, Favorite, Get Info, Pin Song / Unpin Song (a song of the card only) and Remove from Playlist (a stock playlist's songs page only, rowmenu_set_remove): rowmenu_open_src leaves out the ones a track does not have */
+#define RM_ROWS 7 /* the track sheet's first slots (not their order on the sheet): Play Next, Play After, Add to Playlist, Favorite, Get Info, Pin Song / Unpin Song (a song of the card only) and Remove from Playlist (a stock playlist's songs page only, rowmenu_set_remove): rowmenu_open_src leaves out the ones a track does not have */
 #define RM_PIN_ROW 5 /* the Pin Song row's slot */
 #define RM_REMOVE_ROW 6 /* the Remove from Playlist row's slot */
 #define RM_QUEUE_ROWS 3 /* the Queue page's sheet: Play Next, Play After, Remove from Queue (docs/modules/queue.md) */

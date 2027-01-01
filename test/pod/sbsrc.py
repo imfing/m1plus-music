@@ -418,27 +418,26 @@ def play(ctx):
     F_PLAYING = 40   # lib_src_t.playing, the last member (after complete at 36)
     expect([call(m, F_PLAYING, LIB, r_) for r_ in m.deques[h][:5]] == [0, 0, 0, 1, 0], 'lib_nd.playing(rec): the page row whose server id the player is on (row 3, id t4), not a REC_PATH compare')
     # Now Playing's Go to Album / artist: the playing track's album and artist as records of the source (patch/playmore.c opens the source's pages on them)
-    def one(fn):
-        hh = m.call(PSYMS[fn], count=1 << 40)
+    def one(fn, at=3):
+        hh = m.call(PSYMS[fn], a0=m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])][at] if at is not None else 0, count=1 << 40)
         return rows(m, hh)[0] if hh else None, (rid(m, deque_row(m, hh, 0)) if hh else None)
-    expect(m.call(PSYMS['sbs_playing_ours'], count=2000000) == 1, 'sbs_playing_ours: the player is on a track a Navidrome page queued')
-    r_, i_ = one('sbs_playing_album')
+    r_, i_ = one('sbs_queue_album')
     expect(r_ and i_ == 'al1' and r_['title'] == 'Album 1' and r_['artist'] == 'An Artist' and r_['year'] == 2001 and r_['meta'].split('\t')[:3] == ['a', 'cv-al1', 'r1'],
-           f'sbs_playing_album: the cached album row of the track\'s album id ({i_}, {r_})')
-    r_, i_ = one('sbs_playing_artist')
-    expect(r_ and i_ == 'r1' and r_['title'] == 'An Artist', f'sbs_playing_artist: no Artists list yet, the row is the album\'s artist id and name ({i_}, {r_})')
+           f'sbs_queue_album: the cached album row of the track\'s album id ({i_}, {r_})')
+    r_, i_ = one('sbs_queue_artist')
+    expect(r_ and i_ == 'r1' and r_['title'] == 'An Artist', f'sbs_queue_artist: no Artists list yet, the row is the album\'s artist id and name ({i_}, {r_})')
     seed(m, 'artists.idx', 'artist', [dict(id='r0', name='Other', albums=1), dict(id='r1', name='An Artist (list)', cover='ar-r1', albums=2)])
-    r_, i_ = one('sbs_playing_artist')
+    r_, i_ = one('sbs_queue_artist')
     expect(i_ == 'r1' and r_['title'] == 'An Artist (list)' and r_['meta'].split('\t')[:3] == ['r', 'ar-r1', '2'], f'with the Artists list: its row of that id (picture, album count) ({i_}, {r_})')
     # an album the sync does not have: a row made of what the queue and the player's record know; the artist by the track's artist name, or none
     del m.fs[f'{ND}/albums.idx']
-    r_, i_ = one('sbs_playing_album')
+    r_, i_ = one('sbs_queue_album')
     expect(r_ and i_ == 'al1' and r_['title'] == 'An Album' and r_['artist'] == 'An Artist' and r_['meta'].split('\t')[1] == 'cv-t4', f'no albums cache: the album row is the id with the player\'s texts and the track\'s cover ({i_}, {r_})')
-    expect(one('sbs_playing_artist') == (None, None), 'no albums cache and no artist of that name in the list: no artist')
+    expect(one('sbs_queue_artist') == (None, None), 'no albums cache and no artist of that name in the list: no artist')
     seed(m, 'artists.idx', 'artist', [dict(id='r7', name='AN ARTIST', albums=1)])
-    expect(one('sbs_playing_artist')[1] == 'r7', 'the Artists list\'s row of the track\'s artist name, without case')
+    expect(one('sbs_queue_artist')[1] == 'r7', 'the Artists list\'s row of the track\'s artist name, without case')
     m.play_pos = -1
-    expect(m.call(PSYMS['sbs_playing_ours'], count=2000000) == 0 and one('sbs_playing_album') == (None, None) and one('sbs_playing_artist') == (None, None), 'nothing playing: not ours, no album, no artist')
+    expect(one('sbs_queue_album', None) == (None, None) and one('sbs_queue_artist', None) == (None, None), 'no record: no album, no artist')
     expect(m.call(PSYMS['sbs_playing'], a0=m.cstr('t4'), count=2000000) == 0, 'nothing playing: 0')
     expect(call(m, F_PLAYING, LIB, m.deques[h][3]) == 0, 'lib_nd.playing: nothing playing, 0')
     # Play and Shuffle set the mode; a row tap (LS_PLAY_KEEP) keeps it
@@ -1797,6 +1796,27 @@ def edits(ctx):
     expect(picked == ['x'], f'Add to Playlist is the server\'s, by the song\'s id ({picked})')
 
 
+def queue_list(ctx):
+    """A whole album to the queue (lib_nd's ls_queue_list): the songs that can play, as records of the queue map; what cannot be built leaves no place in the map."""
+    expect = ctx.expect
+    def made(wifi=4, songs=None, left=None):
+        m = machine(); m.install_libcstl()
+        h = play_setup(m, songs or [trk(1), trk(2), trk(3)])
+        m.wifi, m.calls = wifi, []
+        if left is not None: m.push_left = left
+        mark = m.call(PSYMS['sba_queue_mark'])
+        q = m.call(PSYMS['ls_queue_list'], a0=LIB, a1=h, count=1 << 40)
+        said = toasts(m)
+        ids = [m.read_cstr(m.call(PSYMS['sba_rec_track'], a0=m.word(r + REC_ID), count=1 << 30)) for r in m.deques[q]] if q else None
+        return ids, m.call(PSYMS['sba_queue_mark']) - mark, said
+    got = made()
+    expect(got == (['t1', 't2', 't3'], 3, []), f'online every song ({got})')
+    got = made(wifi=0)
+    expect(got == (None, 0, ['Connect to Wi-Fi first']), f'offline with nothing on the card: why not ({got})')
+    got = made(left=1)
+    expect(got == (None, 0, ['Not enough memory']), f'no memory half way: nothing is queued and the map is as it was ({got})')
+
+
 def sim_site(sim=(), code=None, **routes):
     """A server whose similar songs of any track are ids (code: every request fails instead)."""
     songs = [{'id': i, 'title': 'Sim ' + i, 'artist': 'Ann', 'albumId': 'al9', 'suffix': 'dsf' if i.startswith('dsd') else 'flac'} for i in sim]
@@ -1908,6 +1928,9 @@ def radio(ctx):
     expect('Sort' in words and 'Download Playlist' not in words and 'Add to Playlist' not in words, f'the radio as a whole: no download, no playlist ({words})')
     m.tap_at(30, 200); m.settle(); m.tick(40)   # outside the card
     m.tap_at(290, 370); m.tick(20)
+    m.point('down', 260, 360); m.tick(2)
+    for x in range(235, 59, -25): m.point('move', x, 360); m.tick()
+    m.point('up', 60, 360); m.settle(); m.tick(20)
     expect('Go to Track Radio' in LG.menu(m), f'a Subsonic song\'s sheet has Go to Track Radio ({LG.menu(m)})')
     LG.pick(m, 'Go to Track Radio'); arrive(m)
     expect(similar_asks(m) == ['t1', 'a1'], f'it opens that song\'s radio ({similar_asks(m)})')
@@ -1937,7 +1960,7 @@ def radio(ctx):
             expect(opened == ['x'], f'it opens the playing song\'s radio ({opened})')
 
 
-SECTIONS = [library, lyrics, rename, lists, songs, play, extras, trackcover, sheet, awake, scrobble, messages, queue_star, dlalbum, dlbatch, dlcost, dlrepeat, dlheld, dljoin, dlmemory, playrecord, stream, prefetch, edits, autoplay, radio]
+SECTIONS = [library, lyrics, rename, lists, songs, play, extras, trackcover, sheet, awake, scrobble, messages, queue_star, dlalbum, dlbatch, dlcost, dlrepeat, dlheld, dljoin, dlmemory, playrecord, stream, prefetch, edits, queue_list, autoplay, radio]
 
 
 def run(ctx):

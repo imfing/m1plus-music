@@ -12,7 +12,7 @@ DOTS, PLROW = O['RM_DOTS_PX'], O['PM_ROW_H']
 ASSET_ROWS = O['RM_ROWS']                              # the track sheet's seven rows (Remove from Playlist last)
 ASSET_H = ASSET_ROWS * PLROW
 LABEL_W = 320 - pod_ui.RM_TEXT_X - pod_ui.RM_TEXT_R    # 250: Now Playing's More sheet's label box (48..298)
-TRACK6 = [5, 2, 3, 4, None, 0, 1]   # a song of the card: Pin Song, Add to Playlist, Favorite, Get Info | Play Next, Play After
+TRACK = [8, 9, 2, 3, None, 0, 1, None, 5, 4]   # a song of the card: Go to Album, Go to Artist, Add to Playlist, Favorite | Play Next, Play After; the second page: Pin Song, Get Info
 EN = ('Play Next', 'Play After', 'Add to Playlist', 'Favorite', 'Get Info', 'Pin Song', 'Remove from Playlist')
 ADDED, STARTED, EMPTY, STREAM, FOLDER, PODCAST, MISSING, FULL, MEMORY, DLNA = 1, 2, -1, -2, -3, -4, -5, -6, -7, -8
 TOASTS = {STREAM: 'Not available while streaming', FOLDER: 'Not available for folder playback', PODCAST: 'Not available for podcasts', MISSING: 'Storage unavailable', FULL: 'Queue is full',
@@ -179,11 +179,11 @@ def bind_tests(ctx):
     expect(P.m.view and P.m.view[0] == 1, 'a menu bound as the popup shows as the popup')
 
 def menu_tests(ctx):
-    """3. A song of the card: six rows in two groups, every language fits, a touch beside it; Play Next / Play After with every status; Add to Playlist."""
+    """3. A song of the card: its rows on two pages, every language fits, a touch beside it; Play Next / Play After with every status; Add to Playlist."""
     expect = ctx.expect
     S = Sheet(); m = S.m
     for i in (0, 5):
-        expect(S.open(i) and S.acts() == TRACK6, f'row {i}: six rows in two groups ({S.words()})')
+        expect(S.open(i) and S.acts() == TRACK, f'row {i}: eight rows on two pages ({S.words()})')
         expect(m.call(PSYMS['rowmenu_open_src'], a0=S.rm, a1=1, a2=S.recs[1], count=4000000) == 0, 'open already: a second open is refused')
         S.close()
         expect(closed(m), 'a touch beside it closes it')
@@ -193,7 +193,7 @@ def menu_tests(ctx):
     raw = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw')
     font = Ttf(os.path.join(raw, 'fonts', 'default.ttf'))
     widest = max((StbText(font, pod_ui.RM_LABEL_PX).layout(dict(awtk_strings.load(os.path.join(raw, 'strings', loc + '.bin')))[k])[1], loc, k)
-                 for loc in pod_i18n.LOCALES for k in EN + ('Undo Favorite',))
+                 for loc in pod_i18n.LOCALES for k in EN + ('Undo Favorite', 'Add to Collection', 'Remove from Collection', 'Remove Download', 'Go to Album', 'Go to Artist', 'Go to Track Radio'))
     expect(widest[0] <= LABEL_W, f'the longest label ({widest[1]} {widest[2]!r}, {widest[0]:.0f} px) fits the {LABEL_W} px box')
     for after in (0, 1):
         for status in (ADDED, STARTED, EMPTY, STREAM, FOLDER, PODCAST, MISSING, FULL, MEMORY, DLNA):
@@ -211,6 +211,20 @@ def menu_tests(ctx):
     S = Sheet(); S.open(3); calls = S.tap(2)
     expect(S.m.cb_calls == [('page_add', 3)] and closed(S.m) and not toasts_in(calls) and not S.m.up_calls and [c[0] for c in calls].index('deque_destroy') < [c[0] for c in calls].index('page_add'),
            f'Add to Playlist: the page is told the row once the sheet has closed ({S.m.cb_calls})')
+
+def goto_tests(ctx):
+    """Go to Album / Go to Artist of a song of the card: the names of the row's copy, once the sheet has closed; "Not found"; a song without the tag has no such row, and rowmenu_t.no_album takes the album's away."""
+    expect = ctx.expect
+    for k, artist in ((8, 0), (9, 1)):
+        S = Sheet(); m = S.m; seen = []
+        m.u.hook_add(UC_HOOK_CODE, lambda u, *_: seen.append((m.read_cstr(u.reg_read(UC_MIPS_REG_A0)), m.read_cstr(u.reg_read(UC_MIPS_REG_A1)), u.reg_read(UC_MIPS_REG_A2), closed(m))),
+                     begin=PSYMS['pm_goto_names'], end=PSYMS['pm_goto_names'])
+        want = tuple(m.read_cstr(m.word(S.recs[3] + O[f])) for f in ('REC_ALBUM', 'REC_ARTIST'))
+        S.open(3); calls = S.tap(k)
+        expect(seen == [want + (artist, True)] and [c[0] for c in calls].count('deque_destroy') >= 1, f'{S.m.view or "closed"}: the row\'s names after the sheet has closed ({seen}, {want})')
+    for field, k in (('REC_ALBUM', 8), ('REC_ARTIST', 9)):
+        S = Sheet(); S.m.setword(S.recs[3] + O[field], S.m.cstr('')); S.open(3)
+        expect(S.acts() == [a for a in TRACK if a != k], f'a song without {field} ({S.words()})')
 
 def fav_info_tests(ctx):
     """4. Favorite (a toggle on stock's myfav: the label and the star follow the row's state at every open, checkFavExist then addMyFav / deleteMusicFromFav on the row's copy, the toast confirms) and
@@ -250,13 +264,14 @@ def source_tests(ctx):
     address, never nd://) to upnext_add; an undownloaded DSD row asks "Download to Play?"; the rest goes through src->act."""
     expect = ctx.expect
     S = Sheet(src=True); m = S.m; ok = S.open(2)
-    expect(ok and S.acts() == [2, 3, 4, None, 0, 1], f'five rows, no Pin Song: Download, Favorite, Get Info | Play Next, Play After ({S.words()})')
+    expect(ok and S.acts() == [3, None, 0, 1, None, 2, 4], f'five rows, no Pin Song: Favorite | Play Next, Play After, then Download, Get Info ({S.words()})')
     want = [(dict(), 'Download', 'rm_ic_dl', 'Favorite', 'rm_ic_fav', ACT_DOWNLOAD), (dict(dl=LS_DL_FAILED), 'Download', 'rm_ic_dl', 'Favorite', 'rm_ic_fav', ACT_DOWNLOAD),
             (dict(dl=LS_DL_WAIT), 'Cancel Download', 'rm_ic_cxdl', 'Favorite', 'rm_ic_fav', ACT_CANCEL_DL), (dict(dl=LS_DL_ACTIVE, pct=42), 'Cancel Download', 'rm_ic_cxdl', 'Favorite', 'rm_ic_fav', ACT_CANCEL_DL),
-            (dict(dl=LS_DL_DONE, fav=1), 'Remove Download', 'pc_ic_trash', 'Undo Favorite', 'rm_ic_unfav', ACT_DELETE_DL), (dict(fav=1), 'Download', 'rm_ic_dl', 'Undo Favorite', 'rm_ic_unfav', ACT_DOWNLOAD)]
+            (dict(dl=LS_DL_DONE, fav=1), 'Remove Download', 'pod_ic_trash_red', 'Undo Favorite', 'rm_ic_unfav', ACT_DELETE_DL), (dict(fav=1), 'Download', 'rm_ic_dl', 'Undo Favorite', 'rm_ic_unfav', ACT_DOWNLOAD)]
     for st, third, icon, fav, favicon, act in want:
         S = Sheet(src=True); S.state(2, **st); S.m.confirm_yes = True
         expect(S.open(2) and S.word(2) == (third, icon) and S.word(3) == (fav, favicon) and 'checkFavExist' not in S.m.names(), f'{st}: {S.word(2)}, {S.word(3)}, no stock favourite call')
+        expect(S.acts() == ([3, None, 0, 1, None, 4, None, 2] if act == ACT_DELETE_DL else [3, None, 0, 1, None, 2, 4]), f'{third}: Remove Download alone is last, in a group of its own ({S.words()})')
         calls = S.tap(2)
         expect(S.m.fake['acts'] == [(S.recs[2], act)] and closed(S.m) and not S.m.up_calls and not S.m.cb_calls and not toasts_in(calls) and not S.m.fake['queued'], f'{third}: src->act({act}) on the row, no queue and no picker ({S.m.fake["acts"]})')
     S = Sheet(src=True); S.state(2, dl=LS_DL_DONE); S.m.confirm_yes = False; S.open(2); calls = S.tap(2)
@@ -306,9 +321,9 @@ def rows_tests(ctx):
     S = Sheet(); m = S.m
     m.call(PSYMS['rowmenu_set_remove'], a0=S.rm, a1=S.fn['page_remove'], count=1000)
     S.open(2)
-    expect(S.acts() == TRACK6, 'a library song: no Remove from Playlist')
+    expect(S.acts() == TRACK, 'a library song: no Remove from Playlist')
     S.close(); m.setword(S.recs[2] + O['REC_ID'], O['PL_MAX'] + 1); S.open(2)
-    expect(S.acts() == TRACK6 + [None, 6] and S.word(6) == ('Remove from Playlist', 'pod_ic_remove_red'), f"a playlist's song: Remove from Playlist last, in a group of its own ({S.words()})")
+    expect(S.acts() == TRACK + [None, 6] and S.word(6) == ('Remove from Playlist', 'pod_ic_remove_red'), f"a playlist's song: Remove from Playlist last, in a group of its own ({S.words()})")
     calls = S.tap(6); names = [c[0] for c in calls]
     expect(m.cb_calls == [('page_remove', S.recs[2])] and closed(m) and names.index('page_remove') < names.index('deque_destroy'), f'the page gets the record, then the copy goes ({m.cb_calls})')
     # a page's own rows: the album sheet
@@ -411,8 +426,8 @@ def icon_tests(ctx):
     patch = os.path.join(ROOT, 'patch')
     twin = dict(re.findall(r'\{"([^"]+)", "(pod_ic_sh_[^"]+)"\}', open(os.path.join(patch, 'lvgl', 'lvmenu.c')).read()))
     name = re.compile(r'"((?:pod_ic|rm_ic|pc_ic|pl_ic)_[a-z_]+|player_albuminfo|player_songerinfo|p_abrepeat)"')
-    is_card = re.compile(r'lvm_card\(|rowmenu_open_rows\(&lvt\.pop|^int lva_choices\(', re.M)
-    is_sheet = re.compile(r'lvm_sheet|lvk_add_choice\(|lvp_add_row\(|rm_words\(|rowmenu_row_t|->icon = ')
+    is_card = re.compile(r'lvm_card\(|rowmenu_open_rows\(&lvt\.pop|^int lva_choices\(|lvt_card_ic\[LVT_IC_UNFAV \+ 1\]', re.M)
+    is_sheet = re.compile(r'lvm_sheet|lvk_add_choice\(|lvp_add_row\(|rm_words\(|rowmenu_row_t|->icon = |lvt_sheet_ic\[LVT_IC_UNFAV \+ 1\]')
     cards, sheets, bad = set(), set(), []
     for f in sorted(os.listdir(patch)):
         if not f.endswith('.c'): continue
@@ -424,4 +439,4 @@ def icon_tests(ctx):
     size = {n: struct.unpack('>II', open(os.path.join(mod_icons.PNG, n + '.png'), 'rb').read()[16:24]) for n in card | sheet}
     expect(set(size.values()) == {(20, 20)}, f'all on the 20 px canvas ({[n for n in size if size[n] != (20, 20)]})')
 
-SECTIONS = [asset_tests, bind_tests, menu_tests, fav_info_tests, source_tests, rows_tests, queue_tests, bar_scrim_tests, icon_tests]
+SECTIONS = [asset_tests, bind_tests, menu_tests, goto_tests, fav_info_tests, source_tests, rows_tests, queue_tests, bar_scrim_tests, icon_tests]

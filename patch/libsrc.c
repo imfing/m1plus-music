@@ -375,8 +375,29 @@ unsigned ls_caps(const lib_src_t *src) { return !src || src == &lib_stock ? LS_C
 /* Favorite / Undo Favorite through the source (LS_ACT_FAVORITE): the source toasts a refusal, a success toasts "Added to Favorites" or "Removed from Favorites" by `was` (the state the caller showed). The row sheet and Now Playing's star share it. The act result: 0 done. */
 int ls_favorite(const lib_src_t *src, void *rec, int was) {
     int r = src->act(src, rec, was ? LS_ACT_UNFAVORITE : LS_ACT_FAVORITE);
-    if (r == 0) pod_toast(TR(was ? "Removed from Favorites" : "Added to Favorites"));
+    if (r == 0)
+        pod_toast(TR(src == &lib_td ? (was ? "Removed from Collection" : "Added to Collection")
+                                    : (was ? "Removed from Favorites" : "Added to Favorites")));
     return r;
+}
+
+const char *ls_fav_word(const lib_src_t *src, int on) {
+    if (src == &lib_td) return on ? "Remove from Collection" : "Add to Collection";
+    return on ? "Undo Favorite" : "Favorite";
+}
+
+const char *ls_fav_swipe_word(const lib_src_t *src, int on) {
+    if (src == &lib_td) return on ? "Remove" : "Add";
+    return ls_fav_word(src, on);
+}
+
+int ls_pl_pick_rec(void *rec) {
+    const lib_src_t *src = ls_rec_source(rec);
+    return src ? ls_pl_pick(src, src == &lib_td ? lib_td.rec_id(&lib_td, rec) : sbs_queue_id(rec), "") : -1;
+}
+
+void *ls_queue_list(const lib_src_t *src, void *list) {
+    return src == &lib_td ? tds_queue_list(list) : src == &lib_nd ? sbs_queue_list(list) : (void *)0;
 }
 
 int ls_remove_dl(const lib_src_t *src, void *rec) {

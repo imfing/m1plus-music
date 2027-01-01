@@ -847,6 +847,10 @@ def pick(m, word):
         y = card_y(m, words.index(word))
     return m.tap_at(280, y)
 
+def sheet_page(m):
+    """The open sheet's second page."""
+    m.tick(20); m.swipe(270, 50, 5, y=360); m.settle(); m.tick(20)
+
 def cover_box(m, album):
     """Where that album's colour is: its box on the screen."""
     data, want = m.frame(), struct.pack('<I', colour(album))
@@ -1055,7 +1059,7 @@ def album_menu_tests(ctx):
     m.tap_at(290, row); m.pk_calls.clear(); pick(m, 'Add to Playlist')
     expect([c[1:] for c in m.pk_calls] == [(12, b'\x02\0')] and not menu(m), f'Add to Playlist opens the picker with that track alone ({m.pk_calls})'); m.settle()
     # closed without a choice: beside it, or pulled down; then it opens again
-    sheet = lambda: (m.tap_at(290, row), m.tick(20), H - 8 - (14 + len(menu(m)) * 44 + 6))[-1]
+    sheet = lambda: (m.tap_at(290, row), m.tick(20), H - 8 - m.word(PSYMS['mnu'] + 268))[-1]
     top = sheet(); m.up_calls.clear(); m.tap_at(160, top - 60); m.settle(); expect(not menu(m) and m.frame() == still and not m.up_calls, 'a touch beside it closes it')
     for how, y1, steps, stays in (('a short slow pull comes back', 40, 20, True), ('a flick down closes it', 60, 3, False), ('so does a long pull', 220, 40, False)):
         top = sheet(); full = m.frame(); m.point('down', 160, top + 20); m.tick(2)
@@ -3318,6 +3322,14 @@ def songs_sheet_tests(ctx):
     m.tap_row(3, x=290); m.rm('Favorite'); expect([c for c in m.calls if c[0] == 'addMyFav'] or m.fav_rows, 'Favorite adds it')
     m.pk_calls.clear(); m.tap_row(2, x=290); m.rm('Add to Playlist'); expect(len(m.pk_calls) == 1 and m.pk_calls[0][2] == b'\x04\x00', f'Add to Playlist opens the picker with one song ({m.pk_calls})')
     m.away(); expect(m.row(2) == colour(2), 'and the list is read again after it')
+    # Go to Album reads stock's list of albums: one that finds nothing leaves the page on its own songs
+    for word in ('Go to Album', 'Go to Artist'):
+        m = LVG(); m.show(); m.setword(m.songs[1] + O['REC_ALBUM'], m.cstr('No Such Album')); m.setword(m.songs[1] + O['REC_ARTIST'], m.cstr('Nobody'))
+        m.class_lists[O['CLASS_ALBUMS']] = [m.record(title='Other', album='Other', artist='Other', rid=900)]
+        m.tap_row(1, x=290); calls = pick(m, word); m.tick(3); m.settle()
+        expect([c[1] for c in calls if c[0] == 'toast'] == ['Not found'] and not [c for c in calls if c[0] == 'window_open'], f'{word}: nothing of that name ({[c[:2] for c in calls if c[0] in ("toast", "window_open")]})')
+        want = list(m.songs); m.tap_row(2); m.settle(); m.tick(3)
+        expect(m.played and m.played[0][m.played[1]] == want[2] and len(m.played[0]) == len(want), f'{word}, not found: a tap still plays the song tapped ({m.played and (m.played[1], len(m.played[0]))})')
     m = LVG(); m.show(); y = 50 + O['SG_TOP'] + 30; m.point('down', 150, y); m.tick(50); m.point('up', 150, y); m.tick(3)
     expect(m.shown_rm() and not m.played, 'a long press opens it too')
 
@@ -3342,6 +3354,8 @@ def songs_playlist_tests(ctx):
     rm_calls = []
     m.u.hook_add(UC_HOOK_CODE, lambda u, a, s, _: rm_calls.append(u.reg_read(UC_MIPS_REG_A0)),
                  begin=PSYMS['lvl_removing'], end=PSYMS['lvl_removing'])
+    sheet_page(m)
+    expect(menu(m)[-1] == 'Remove from Playlist', f'last on the second page ({menu(m)})')
     pick(m, 'Remove from Playlist'); m.tick(1)
     p1 = m.row(1, head=head)
     expect(rm_calls == [1] and ((p1 >> 8) & 0xff) > (p1 & 0xff) and ((p1 >> 8) & 0xff) > ((p1 >> 16) & 0xff),
@@ -3578,14 +3592,14 @@ def songs_playlist_search_tests(ctx):
     # Remove filtered song via "..." sheet removes the real row and updates results
     m.call(PSYMS['lsg_act'], a0=6, a1=0, count=BIG)  # LVL_DOTS on display row 0 ("七里香")
     m.settle()
-    pick(m, 'Remove from Playlist'); m.settle(); m.tick(10)
+    sheet_page(m); pick(m, 'Remove from Playlist'); m.settle(); m.tick(10)
     expect(len(m.playlist_songs[7]) == 1 and m.playlist_songs[7][0] == cn_a and model(m, 0) == 0,
            f'Remove from Playlist in find mode removes the filtered track ({len(m.playlist_songs[7])}, n={model(m, 0)})')
     # Removing the last song exits find mode back to Add Songs and pops the pushed snapshot bitmap
     type_query(m, '')
     expect(titles(m) == ['晴天'], f'clearing shows remaining song ({titles(m)})')
     m.call(PSYMS['lsg_act'], a0=6, a1=0, count=BIG); m.settle()
-    pick(m, 'Remove from Playlist'); m.settle(); m.tick(10)
+    sheet_page(m); pick(m, 'Remove from Playlist'); m.settle(); m.tick(10)
     snaps_after = sum(1 for _, bw, bh in m.bitmaps.values() if bw == 320 and bh == 450)
     expect(not has_kb(m) and len(m.playlist_songs[7]) == 0 and snaps_after == snaps_before,
            f'removing last song in find mode exits find mode and pops snapshot (kb={has_kb(m)}, snaps={snaps_before}->{snaps_after})')
@@ -3828,7 +3842,7 @@ def songs_playlist_sort_tests(ctx):
                    f'pl {pl_id}: subsequent return after complete sort skips reload ({[c[0] for c in seen]})')
             open_sort(m); pick(m, 'Artist'); m.settle()
             m.call(PSYMS['lsg_act'], a0=6, a1=0, count=BIG); m.settle()  # row 0 = Solo
-            pick(m, 'Remove from Playlist'); m.settle(); m.tick(10)
+            sheet_page(m); pick(m, 'Remove from Playlist'); m.settle(); m.tick(10)
             expect(titles(m) == ['D1T1', 'D1T2', 'D2T1', 'D2T2'],
                    f'pl {pl_id}: Remove from Playlist works while sorted by Artist ({titles(m)})')
         m.destroy()
@@ -4480,8 +4494,11 @@ def folders_m3u_tests(ctx):
 
 def folders_sheet_tests(ctx):
     expect = ctx.expect
-    m = music(); m.hold('02 Freddie Freeloader.FLAC')
-    expect(m.words() == ['Pin Song', 'Add to Playlist', 'Favorite', 'Get Info', 'Play Next', 'Play After'], f'held on a file: the track sheet ({m.words()})')
+    m = music()
+    for r in (r for d in m.deques.values() for r in d if r and m.read_cstr(m.word(r + O['REC_NAME'])) == '02 Freddie Freeloader.FLAC'):   # (stock's folder records have no tags)
+        for field in ('REC_ALBUM', 'REC_ARTIST'): m.setword(r + O[field], m.cstr(''))
+    m.hold('02 Freddie Freeloader.FLAC')
+    expect(m.words() == ['Add to Playlist', 'Favorite', 'Play Next', 'Play After'], f'held on a file: the track sheet ({m.words()})')
     calls = m.sheet('Play Next')
     expect(len(m.up_calls) == 1 and m.read_cstr(m.word(m.up_calls[0][0][0] + O['REC_NAME'])) == '02 Freddie Freeloader.FLAC' and 'loadSongList' not in names(calls), 'Play Next queues the held file; the release played nothing')
     m.hold('01 So What.flac'); m.sheet('Add to Playlist')
@@ -4912,7 +4929,7 @@ def queue_use_tests(ctx):
                f'Shuffle off follows the playing track after {"Remove" if single else "Clear"} and Undo')
         m.destroy()
     m = queued(); before = qpaths(m); m.point('down', 120, qrow(1)); m.tick(45); m.point('up', 120, qrow(1)); m.tick(20)
-    expect(menu(m) == ['Play Next', 'Play After', 'Favorite', 'Add to Playlist', 'Go to Album', 'Go to Artist', 'Remove from Queue'],
+    expect(menu(m) == ['Go to Album', 'Go to Artist', 'Add to Playlist', 'Favorite', 'Play Next', 'Play After', 'Remove from Queue'],
            f'a held row has the full queue sheet ({menu(m)})')
     pick(m, 'Play Next'); m.settle(); m.tick(20); after = qpaths(m)
     expect(after[2] == before[3] and after[3] == before[2], f'Play Next moves it up ({after[2:4]})')
@@ -5265,7 +5282,7 @@ def queue_block_tests(ctx):
            f'missing History file toasts Not found ({m.read_cstr(PSYMS["lvh_tst"])!r})')
     # C9: long-pressing a History row opens full sheet (Play Next / Play After / Favorite / Add to Playlist / Go to Album / Go to Artist)
     m.point('down', 120, hrow(0)); m.tick(45); m.point('up', 120, hrow(0)); m.tick(20)
-    expect(menu(m) == ['Play Next', 'Play After', 'Favorite', 'Add to Playlist', 'Go to Album', 'Go to Artist'],
+    expect(menu(m) == ['Go to Album', 'Go to Artist', 'Add to Playlist', 'Favorite', 'Play Next', 'Play After'],
            f'C9: History long-press opens full sheet ({menu(m)})')
     m.up_calls.clear()
     pick(m, 'Play Next'); m.settle(); m.tick(10)

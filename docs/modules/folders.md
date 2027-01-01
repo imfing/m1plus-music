@@ -103,8 +103,8 @@ at the root, on a playlist file's tracks, on a storage's own listing or on an em
 A held row opens its sheet ([rowmenu](rowmenu.md)). No hold in select mode, at the root or on a playlist file's
 row; rows inside a playlist file get the track sheet.
 
-- **An audio file**: the track sheet (Pin Song, Add to Playlist, Favorite, Get Info | Play Next, Play After).
-  The record has a file name and no tags; Favorite keys on file name, url and CUE times.
+- **An audio file**: the [track sheet](rowmenu.md). The record has a file name and no tags, so there is no Go to Album or
+  Go to Artist; Favorite keys on file name, url and CUE times.
 - **A folder**: Play, Shuffle | Pin Folder / Unpin Folder (only where `pins_folder_ok`), Add to Playlist | Play
   Next, Play After, on its **direct** audio files only, as stock's Add does.
   - The files come from stock's `toolsLoadDirectory` (`fol_listed_files`), which fills the folder deque; they are

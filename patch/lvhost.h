@@ -116,6 +116,10 @@ int lvt_home(void *rec); /* the open album is that track's */
 unsigned lvt_top(void); /* the open album page's first row, 0xRRGGBB; 0 with none */
 const unsigned *lvt_cover(void); /* its cover, AH_ART squared; NULL: none, or not yet */
 rowmenu_t *lvt_sheet(void *win); /* the window's track sheet */
+/* A server's album `rec`, for its page's card and a list's sheet: the rows (`songs`: its tracks are there), and what a taken one does, `list` its tracks. lvt_srv_act is 1 when the download was removed. */
+#define LVT_SRV_ROWS 12
+int lvt_srv_rows(const lib_src_t *src, void *rec, int songs, int sheet, rowmenu_row_t *rows);
+int lvt_srv_act(const lib_src_t *src, void *rec, void *list, int act);
 
 /* Now Playing over an LVGL page (patch/lvplay.c). */
 typedef int (*lvp_start_t)(int at, int how, void (*open)(void *queue, int idx, int cls)); /* as lvt_start */
