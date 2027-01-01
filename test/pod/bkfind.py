@@ -85,7 +85,7 @@ def work(m):
 def bd_at():
     """The address of patch/bkdl.c's static record `bd` (another file has a static of that name: PSYMS holds one of them), found by its size in the symbol table."""
     import pod   # noqa: PLC0415
-    size = DL_REC + 6 * 4 + 4
+    size = DL_REC + 7 * 4 + 4   # (pnw_dl_t, then the book)
     for line in subprocess.check_output([os.path.join(pod.LLVM, 'llvm-readelf'), '-sW', os.path.join(BUILD, 'patch.elf')], text=True).splitlines():
         f = line.split()
         if len(f) >= 8 and f[7] == 'bd' and f[2] == str(size): return int(f[1], 16)

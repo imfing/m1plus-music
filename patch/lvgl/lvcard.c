@@ -1222,7 +1222,7 @@ static void vc_on_draw(lv_event_t *e) {
     if (vc.s.end > 0) {
         int bo = lvu_scroll_bar(&vc.s);
         if (bo > 0) {
-            int bh = LV_MAX(28, vh * vh / LV_MAX(vc.content, vh));
+            int bh = LV_MAX(28, (vh - 8) * vh / LV_MAX(vc.content, vh));
             int by = C_VIEW_Y + 4 + (vh - bh - 8) * LV_CLAMP(0, vc.s.off, vc.s.end) / vc.s.end;
             lvu_put_fill(l, LVU_W - 5, by, 3, bh, lvu_pal.scroll, bo, 2);
         }
