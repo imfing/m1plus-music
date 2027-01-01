@@ -34,6 +34,7 @@
 #define TD_KEEP_PLAYLIST_S 300u /* a playlist may be edited on another device */
 #define TD_KEEP_FEED_S 3600u /* mixes, feeds, genres and an artist's releases */
 #define TD_MAX_TRACKS 2000
+#define TD_PL_ADD_MAX 100
 #define TD_MAX_ALBUMS 600
 #define TD_MAX_ARTISTS 500
 #define TD_MAX_PLAYLISTS 300
@@ -104,6 +105,7 @@ typedef struct {
     char id[TD_ID];
     char term[128];
     unsigned ver;
+    char *ids; /* TD_J_PL_ADD / TD_J_PL_CREATE: the tracks, "1,2,3"; the worker frees them after the job */
 } td_slot_t;
 
 typedef struct {
@@ -119,6 +121,7 @@ typedef struct {
     td_tracks_t tracks;
     int total; /* totalNumberOfItems when truncated at TD_MAX_TRACKS (TD_K_PLAYLIST) */
     int part; /* TD_K_EXPLORE: the first page alone, there may be more */
+    int cut; /* TD_K_MIX_ITEMS, TD_K_RADIO: fewer tracks than were asked for and TIDAL says there are */
     int *track_idx; /* original 0-based remote playlist index per track (TD_K_PLAYLIST) */
     char etag[96]; /* playlist ETag captured when TD_K_PLAYLIST was loaded */
     td_albums_t albums;
@@ -2194,10 +2197,12 @@ int tda_state(int kind, const char *key, int *code) {
 
 void tda_reopen(int kind, const char *key) {
     unsigned h = td_hash(key), i;
+    int cut = tda_cut(kind, key) && get_wifisignal() > 0;
     for (i = 0; i < TD_STATS; ++i)
         if (td.st[i].kind == kind && td.st[i].key == h &&
-            (td_stat_old(&td.st[i]) || (td.st[i].state == TD_ST_FAIL && td.st[i].code != TD_UNAUTH &&
-                                        (td.st[i].code != TD_NOWIFI || get_wifisignal() > 0)))) {
+            (td_stat_old(&td.st[i]) || (cut && td.st[i].state == TD_ST_OK) ||
+             (td.st[i].state == TD_ST_FAIL && td.st[i].code != TD_UNAUTH &&
+              (td.st[i].code != TD_NOWIFI || get_wifisignal() > 0)))) {
             td.st[i].code = TD_OK;
             __sync_synchronize();
             td.st[i].state = TD_ST_NONE;
@@ -2342,6 +2347,7 @@ static void td_detail_free_slot(td_detail_t *d) {
     tda_free_feed(&d->feed);
     free(d->bio_text), d->bio_text = (char *)0, d->bio_src[0] = 0;
     d->picture[0] = 0;
+    d->total = 0, d->part = 0, d->cut = 0;
     d->kind = 0, d->key = 0, d->lru = 0, d->ver = 0;
 }
 
@@ -2483,17 +2489,21 @@ static int td_parse_mixes_cb(const char *js, unsigned len, void *out, int max_n,
 }
 
 /* keep: when a later page fails (not for want of a session), *out_v holds the pages before it beside the error; without
- * it a failure leaves nothing. */
+ * it a failure leaves nothing.
+ * cut: the list ended before the total TIDAL gave, or max_n of it. Counted in rows as they came, as some are left out;
+ * an answer without an error can be short too. */
 static int td_fetch_paged_tot(td_conf_t *c, sbn_sink_t *sink, const char *base_q, int page_lim, int max_n,
-                              unsigned elem_sz, td_page_fn parse, int keep, void **out_v, int *out_n, int *total_out) {
+                              unsigned elem_sz, td_page_fn parse, int keep, void **out_v, int *out_n, int *total_out,
+                              int *cut) {
     char *v = (char *)calloc((unsigned)max_n, elem_sz);
     char path[288];
-    int n = 0, offset = 0, pages = 0, total = 0, r = TD_OK, refreshed = 0;
+    int n = 0, offset = 0, pages = 0, total = 0, said = 0, r = TD_OK, refreshed = 0;
     /* Enough full pages for max_n, and some to spare for short ones; a server answering a row at a time is cut off. */
     int max_pages = (max_n + page_lim - 1) / page_lim + TD_MAX_PAGES;
     int v2 = sbn_prefix(base_q, "v2/"); /* its lists come whole */
     *out_v = (void *)0, *out_n = 0;
     if (total_out) *total_out = 0;
+    if (cut) *cut = 1;
     if (!v) return TD_NOMEM;
     while (pages < max_pages && n < max_n) {
         int want = max_n - n < page_lim ? max_n - n : page_lim, got, step = 0;
@@ -2511,6 +2521,7 @@ static int td_fetch_paged_tot(td_conf_t *c, sbn_sink_t *sink, const char *base_q
             break;
         }
         if (step < got) step = got;
+        if (total > 0) said = total; /* (an empty page may come without it) */
         n += got;
         offset += step;
         ++pages;
@@ -2523,18 +2534,20 @@ static int td_fetch_paged_tot(td_conf_t *c, sbn_sink_t *sink, const char *base_q
     *out_v = td_shrink(v, n, elem_sz);
     *out_n = n;
     if (total_out) *total_out = total;
+    if (cut) *cut = r != TD_OK || offset < (said < max_n ? said : max_n);
     return r;
 }
 
 static int td_fetch_paged(td_conf_t *c, sbn_sink_t *sink, const char *base_q, int page_lim, int max_n, unsigned elem_sz,
                           td_page_fn parse, int keep, void **out_v, int *out_n) {
-    return td_fetch_paged_tot(c, sink, base_q, page_lim, max_n, elem_sz, parse, keep, out_v, out_n, (int *)0);
+    return td_fetch_paged_tot(c, sink, base_q, page_lim, max_n, elem_sz, parse, keep, out_v, out_n, (int *)0, (int *)0);
 }
 
 static int td_fetch_tracks_paged(td_conf_t *c, sbn_sink_t *sink, const char *base_q, int page_lim, int max_n,
-                                 td_track_t **out_v, int *out_n) {
+                                 td_track_t **out_v, int *out_n, int *cut) {
     void *raw = (void *)0;
-    int r = td_fetch_paged(c, sink, base_q, page_lim, max_n, sizeof **out_v, td_parse_tracks_cb, 0, &raw, out_n);
+    int r = td_fetch_paged_tot(c, sink, base_q, page_lim, max_n, sizeof **out_v, td_parse_tracks_cb, 0, &raw, out_n,
+                               (int *)0, cut);
     *out_v = (td_track_t *)raw;
     return r;
 }
@@ -2593,7 +2606,8 @@ static void td_run_sync(td_conf_t *c, sbn_sink_t *sink) {
         int ttot = 0;
         snprintf(base_q, sizeof base_q, "/users/%u/favorites/tracks?order=DATE&orderDirection=DESC&countryCode=%s",
                  c->user_id, td_cc(c));
-        r = td_fetch_paged_tot(c, sink, base_q, 50, TD_MAX_TRACKS, sizeof *tv, td_parse_tracks_cb, 0, &raw, &tn, &ttot);
+        r = td_fetch_paged_tot(c, sink, base_q, 50, TD_MAX_TRACKS, sizeof *tv, td_parse_tracks_cb, 0, &raw, &tn, &ttot,
+                               (int *)0);
         tv = (td_track_t *)raw;
         if (r != TD_OK) {
             td_stat_set(TD_K_SYNC, "", TD_ST_FAIL, r);
@@ -2695,8 +2709,9 @@ static void td_run_sync(td_conf_t *c, sbn_sink_t *sink) {
 static void td_run_detail_tracks(td_conf_t *c, sbn_sink_t *sink, int stat_kind, const char *key, const char *base_q,
                                  int page_lim, int max_n) {
     void *raw = (void *)0;
-    int tn = 0,
-        r = td_fetch_paged(c, sink, base_q, page_lim, max_n, sizeof(td_track_t), td_parse_tracks_cb, 1, &raw, &tn);
+    int tn = 0, cut,
+        r = td_fetch_paged_tot(c, sink, base_q, page_lim, max_n, sizeof(td_track_t), td_parse_tracks_cb, 1, &raw, &tn,
+                               (int *)0, &cut);
     td_track_t *tv = (td_track_t *)raw;
     if (r != TD_OK && !tn) {
         td_stat_set(stat_kind, key, TD_ST_FAIL, r);
@@ -2708,6 +2723,7 @@ static void td_run_detail_tracks(td_conf_t *c, sbn_sink_t *sink, int stat_kind, 
         free(d->tracks.v);
         d->tracks.v = tv, d->tracks.n = tn;
         d->part = max_n == page_lim && tn > 0;
+        d->cut = cut && stat_kind == TD_K_MIX_ITEMS;
     }
     td_unlock();
     td_stat_set(stat_kind, key, r == TD_OK ? TD_ST_OK : TD_ST_FAIL, r); /* FAIL: asked again when reopened */
@@ -3311,6 +3327,8 @@ enum {
     TD_MUT_RENAMED,
     TD_MUT_DELETED,
     TD_MUT_NOWIFI,
+    TD_MUT_SOME, /* a later lot of the tracks failed */
+    TD_MUT_EMPTY, /* the new playlist is there, its tracks are not */
     TD_MUT_FAIL
 };
 
@@ -3367,6 +3385,10 @@ static int td_mut_tick(const void *timer) {
             pod_toast(TR("Playlist deleted"));
         else if (code == TD_MUT_NOWIFI)
             pod_toast(TR("Connect to Wi-Fi first"));
+        else if (code == TD_MUT_SOME)
+            pod_toast(TR("Only some songs were added"));
+        else if (code == TD_MUT_EMPTY)
+            pod_toast(TR("Playlist created without songs"));
         else if (code == TD_MUT_FAIL)
             pod_toast(TR("Failed"));
         td.mut_until = (now + TD_MUT_TOAST_MS) ? (now + TD_MUT_TOAST_MS) : 1u;
@@ -3374,6 +3396,40 @@ static int td_mut_tick(const void *timer) {
     if (more || td_has_pl_job()) return RET_REPEAT;
     td.mut_timer = 0;
     return RET_OK;
+}
+
+/* The tracks ids ("1,2,3") go to the end of a playlist, TD_PL_ADD_MAX in a request: TIDAL limits it, and each request
+ * changes the ETag. What the playlist has already is left out. A single track TIDAL does not have is a failure, one of
+ * many is left out. *sent: how many TIDAL took the request for, also when a later one fails; not how many it added. */
+static int td_run_pl_add(td_conf_t *c, sbn_sink_t *sink, const char *uuid, const char *ids, int *sent) {
+    unsigned cap = TD_PL_ADD_MAX * TD_ID + 80u;
+    const char *many = strchr(ids, ',') ? "SKIP" : "FAIL";
+    char *body = (char *)calloc(cap, 1);
+    int r = TD_OK, refreshed = 0;
+    *sent = 0;
+    if (!body) return TD_NOMEM;
+    while (*ids) {
+        char path[256], etag[96];
+        const char *q = ids;
+        int n = 1;
+        td_run_waiting_song(c, sink); /* (before the ETag, which is to be fresh) */
+        while (*q && (*q != ',' || n++ < TD_PL_ADD_MAX)) ++q;
+        etag[0] = 0;
+        snprintf(path, sizeof path, "/playlists/%s?countryCode=%s", uuid, td_cc(c));
+        r = tdn_api_ex(c, (const char *)0, path, (const char *)0, (const char *)0, etag, sizeof etag, sink, &refreshed);
+        if (refreshed) td_save_conf_from_worker(c, 1);
+        if (r != TD_OK) break;
+        snprintf(path, sizeof path, "/playlists/%s/items?countryCode=%s", uuid, td_cc(c));
+        n = snprintf(body, cap, "onArtifactNotFound=%s&onDupes=SKIP&trackIds=", many);
+        memcpy(body + n, ids, (unsigned)(q - ids)), body[n + (q - ids)] = 0;
+        r = tdn_api_ex(c, "POST", path, body, etag[0] ? etag : "*", (char *)0, 0, sink, &refreshed);
+        if (refreshed) td_save_conf_from_worker(c, 1);
+        if (r != TD_OK) break;
+        for (++*sent; ids < q; ++ids) *sent += *ids == ',';
+        if (*ids) ++ids;
+    }
+    free(body);
+    return r;
 }
 
 static void td_run_job(const td_slot_t *s, sbn_sink_t *sink) {
@@ -3503,30 +3559,20 @@ static void td_run_job(const td_slot_t *s, sbn_sink_t *sink) {
         td_bump();
         break;
     case TD_J_PL_ADD: {
-        char etag[96], body[128];
-        etag[0] = 0;
-        snprintf(path, sizeof path, "/playlists/%s?countryCode=%s", s->id, td_cc(&c));
-        r = tdn_api_ex(&c, (const char *)0, path, (const char *)0, (const char *)0, etag, sizeof etag, sink,
-                       &refreshed);
-        if (refreshed) td_save_conf_from_worker(&c, 1);
-        if (r == TD_OK) {
-            snprintf(path, sizeof path, "/playlists/%s/items?countryCode=%s", s->id, td_cc(&c));
-            snprintf(body, sizeof body, "onArtifactNotFound=FAIL&onDupes=SKIP&trackIds=%s", s->term);
-            r = tdn_api_ex(&c, "POST", path, body, etag[0] ? etag : "*", (char *)0, 0, sink, &refreshed);
-            if (refreshed) td_save_conf_from_worker(&c, 1);
-            if (r == TD_OK) {
-                td_lock();
-                {
-                    td_detail_t *d = td_detail_find(TD_K_PLAYLIST, s->id);
-                    if (d) td_detail_free_slot(d);
-                    td.sync_at = 0;
-                }
-                td_unlock();
-                td_stat_clear_hash(TD_K_PLAYLIST, td_hash(s->id));
-                td_bump();
+        int sent;
+        r = td_run_pl_add(&c, sink, s->id, s->ids, &sent);
+        if (sent) {
+            td_lock();
+            {
+                td_detail_t *d = td_detail_find(TD_K_PLAYLIST, s->id);
+                if (d) td_detail_free_slot(d);
+                td.sync_at = 0;
             }
+            td_unlock();
+            td_stat_clear_hash(TD_K_PLAYLIST, td_hash(s->id));
+            td_bump();
         }
-        td_mut_post(r == TD_OK ? TD_MUT_ADDED : r == TD_NOWIFI ? TD_MUT_NOWIFI : TD_MUT_FAIL);
+        td_mut_post(r == TD_OK ? TD_MUT_ADDED : sent ? TD_MUT_SOME : r == TD_NOWIFI ? TD_MUT_NOWIFI : TD_MUT_FAIL);
         break;
     }
     case TD_J_PL_DEL: {
@@ -3642,33 +3688,26 @@ static void td_run_job(const td_slot_t *s, sbn_sink_t *sink) {
     case TD_J_PL_CREATE: {
         char enc[192], body[240];
         td_playlist_t pl;
-        int ok = 0;
+        int code = TD_MUT_FAIL;
         m1_urlenc(enc, sizeof enc, 0, s->term);
         snprintf(path, sizeof path, "/users/%u/playlists?countryCode=%s", c.user_id, td_cc(&c));
         snprintf(body, sizeof body, "title=%s&description=", enc);
         r = tdn_api(&c, "POST", path, body, sink, &refreshed);
         if (refreshed) td_save_conf_from_worker(&c, 1);
         if (r == TD_OK && tdp_playlist_one(sink->data, sink->used, &pl) && pl.id[0]) {
-            ok = 1;
+            code = TD_MUT_CREATED;
             if (!pl.creator_id) pl.creator_id = c.user_id;
-            if (s->id[0]) {
-                char etag[96], abody[128];
-                etag[0] = 0;
-                snprintf(path, sizeof path, "/playlists/%s?countryCode=%s", pl.id, td_cc(&c));
-                r = tdn_api_ex(&c, (const char *)0, path, (const char *)0, (const char *)0, etag, sizeof etag, sink,
-                               &refreshed);
-                if (refreshed) td_save_conf_from_worker(&c, 1);
-                if (r == TD_OK) {
-                    snprintf(path, sizeof path, "/playlists/%s/items?countryCode=%s", pl.id, td_cc(&c));
-                    snprintf(abody, sizeof abody, "onArtifactNotFound=FAIL&onDupes=SKIP&trackIds=%s", s->id);
-                    r = tdn_api_ex(&c, "POST", path, abody, etag[0] ? etag : "*", (char *)0, 0, sink, &refreshed);
+            if (s->ids) {
+                int sent;
+                r = td_run_pl_add(&c, sink, pl.id, s->ids, &sent);
+                if (r != TD_OK) code = sent ? TD_MUT_SOME : TD_MUT_EMPTY;
+                if (sent) { /* only TIDAL knows how many it left out; without an answer the next sync has the count */
+                    td_playlist_t now;
+                    td_run_waiting_song(&c, sink);
+                    snprintf(path, sizeof path, "/playlists/%s?countryCode=%s", pl.id, td_cc(&c));
+                    r = tdn_api(&c, (const char *)0, path, (const char *)0, sink, &refreshed);
                     if (refreshed) td_save_conf_from_worker(&c, 1);
-                    if (r == TD_OK)
-                        pl.tracks = 1;
-                    else
-                        ok = 0;
-                } else {
-                    ok = 0;
+                    if (r == TD_OK && tdp_playlist_one(sink->data, sink->used, &now)) pl.tracks = now.tracks;
                 }
             }
             td_lock();
@@ -3687,8 +3726,9 @@ static void td_run_job(const td_slot_t *s, sbn_sink_t *sink) {
             td_unlock();
             td_col_save_disk();
             td_bump();
-        }
-        td_mut_post(ok ? TD_MUT_CREATED : r == TD_NOWIFI ? TD_MUT_NOWIFI : TD_MUT_FAIL);
+        } else if (r == TD_NOWIFI)
+            code = TD_MUT_NOWIFI;
+        td_mut_post(code);
         break;
     }
     case TD_J_PL_RENAME: {
@@ -3752,10 +3792,10 @@ static void td_run_job(const td_slot_t *s, sbn_sink_t *sink) {
     case TD_J_RADIO: {
         char rkey[TD_ID + 4];
         td_track_t *tv = (td_track_t *)0;
-        int tn = 0;
+        int tn = 0, cut;
         td_radio_key(s->arg, s->id, rkey, sizeof rkey);
         snprintf(path, sizeof path, "/%s/%s/radio?countryCode=%s", s->arg ? "artists" : "tracks", s->id, td_cc(&c));
-        r = td_fetch_tracks_paged(&c, sink, path, 50, 50, &tv, &tn);
+        r = td_fetch_tracks_paged(&c, sink, path, 50, 50, &tv, &tn, &cut); /* (our radio is its first 50) */
         if (r != TD_OK) {
             td_stat_set(TD_K_RADIO, rkey, TD_ST_FAIL, r);
         } else {
@@ -3763,7 +3803,7 @@ static void td_run_job(const td_slot_t *s, sbn_sink_t *sink) {
             {
                 td_detail_t *d = td_detail_alloc(TD_K_RADIO, rkey);
                 free(d->tracks.v);
-                d->tracks.v = tv, d->tracks.n = tn;
+                d->tracks.v = tv, d->tracks.n = tn, d->cut = cut;
             }
             td_unlock();
             td_stat_set(TD_K_RADIO, rkey, TD_ST_OK, TD_OK);
@@ -3882,6 +3922,7 @@ static void *td_worker(void *arg) {
         {
             td_slot_t job = td.q[pick];
             td_run_job(&job, sink);
+            free(job.ids);
         }
         sbn_sink_trim(sink, 65536u);
         __sync_synchronize();
@@ -3900,9 +3941,11 @@ static int td_job_cuts(int job, const char *id) {
     return !td_cover_is_bad(td_hash(id));
 }
 
-static int td_enqueue_ver(int job, int stat_kind, const char *stat_key, const char *id, int arg, const char *term,
-                          unsigned ver) {
+/* ids (or NULL): *ids goes to the job and is NULL then; it stays the caller's when nothing new was queued. */
+static int td_enqueue_ids(int job, int stat_kind, const char *stat_key, const char *id, int arg, const char *term,
+                          unsigned ver, char **ids) {
     int i, slot = -1, covers = 0;
+    char *mine;
     unsigned long th = 0;
     td_ensure_loaded();
     if (get_wifisignal() <= 0 && job != TD_J_LOGOUT) {
@@ -3939,6 +3982,8 @@ static int td_enqueue_ver(int job, int stat_kind, const char *stat_key, const ch
     td.q[slot].seq = ++td.seq;
     td_str_copy(td.q[slot].id, sizeof td.q[slot].id, id ? id : "");
     td_str_copy(td.q[slot].term, sizeof td.q[slot].term, term ? term : "");
+    td.q[slot].ids = mine = ids ? *ids : (char *)0;
+    if (ids) *ids = (char *)0;
     if (stat_kind >= 0) td_stat_set(stat_kind, stat_key, TD_ST_LOAD, TD_OK);
     __sync_synchronize();
     td.q[slot].state = SLOT_WAIT;
@@ -3950,6 +3995,7 @@ static int td_enqueue_ver(int job, int stat_kind, const char *stat_key, const ch
         if (pthread_create(&th, (const void *)0, td_worker, (void *)0)) {
             td.busy = 0;
             if (__sync_bool_compare_and_swap(&td.q[slot].state, SLOT_WAIT, SLOT_FREE)) {
+                free(mine);
                 if (stat_kind >= 0) td_stat_set(stat_kind, stat_key, TD_ST_FAIL, TD_NOMEM);
                 return TD_NOMEM;
             }
@@ -3958,6 +4004,11 @@ static int td_enqueue_ver(int job, int stat_kind, const char *stat_key, const ch
         if (th) pthread_detach(th);
     }
     return TD_OK;
+}
+
+static int td_enqueue_ver(int job, int stat_kind, const char *stat_key, const char *id, int arg, const char *term,
+                          unsigned ver) {
+    return td_enqueue_ids(job, stat_kind, stat_key, id, arg, term, ver, (char **)0);
 }
 
 static int td_enqueue(int job, int stat_kind, const char *stat_key, const char *id, int arg, const char *term) {
@@ -4040,9 +4091,22 @@ int tda_fetch_mix_items(const char *mix_id) {
     return mix_id && mix_id[0] ? td_enqueue(TD_J_MIX_ITEMS, TD_K_MIX_ITEMS, mix_id, mix_id, 0, "") : TD_PARSE;
 }
 int tda_fetch_feed(const char *key) { return td_enqueue(TD_J_FEED, TD_K_FEED, key, "", 0, key); }
-static int td_mut_enqueue_ver(int job, const char *id, int arg, const char *term, unsigned ver) {
-    int r = td_enqueue_ver(job, -1, "", id, arg, term, ver);
+static int td_mut_queued(int r) {
     if (r == TD_OK && !td.mut_timer) td.mut_timer = timer_add(td_mut_tick, (void *)0, 100);
+    return r;
+}
+
+static int td_mut_enqueue_ver(int job, const char *id, int arg, const char *term, unsigned ver) {
+    return td_mut_queued(td_enqueue_ver(job, -1, "", id, arg, term, ver));
+}
+
+/* A job with tracks. Their hash is its ver, so that only the same tracks count as the same job. */
+static int td_mut_enqueue_ids(int job, const char *id, const char *term, const char *ids) {
+    char *own = strdup(ids);
+    int r;
+    if (!own) return TD_NOMEM;
+    r = td_mut_queued(td_enqueue_ids(job, -1, "", id, 0, term, td_hash(ids), &own));
+    free(own);
     return r;
 }
 
@@ -4060,9 +4124,9 @@ unsigned tda_playlist_ver(const char *uuid) {
     return v;
 }
 
-int tda_playlist_add_track(const char *uuid, const char *track_id) {
-    if (!uuid || !uuid[0] || !track_id || !track_id[0]) return TD_PARSE;
-    return td_mut_enqueue(TD_J_PL_ADD, uuid, 0, track_id);
+int tda_playlist_add_tracks(const char *uuid, const char *ids) {
+    if (!uuid || !uuid[0] || !ids || !ids[0]) return TD_PARSE;
+    return td_mut_enqueue_ids(TD_J_PL_ADD, uuid, "", ids);
 }
 int tda_playlist_remove_track(const char *uuid, int index, const char *track_id, unsigned expect_ver) {
     int match = 0;
@@ -4083,9 +4147,10 @@ int tda_playlist_remove_track(const char *uuid, int index, const char *track_id,
     }
     return td_mut_enqueue_ver(TD_J_PL_DEL, uuid, index, track_id, expect_ver);
 }
-int tda_playlist_create(const char *title, const char *add_track_id) {
+int tda_playlist_create(const char *title, const char *ids) {
     if (!title || !title[0]) return TD_PARSE;
-    return td_mut_enqueue(TD_J_PL_CREATE, add_track_id ? add_track_id : "", 0, title);
+    if (!ids || !ids[0]) return td_mut_enqueue(TD_J_PL_CREATE, "", 0, title);
+    return td_mut_enqueue_ids(TD_J_PL_CREATE, "", title, ids);
 }
 int tda_playlist_rename(const char *uuid, const char *title) {
     if (!uuid || !uuid[0] || !title || !title[0]) return TD_PARSE;
@@ -4421,6 +4486,15 @@ int tda_mix_tracks(const char *mix_id, td_tracks_t *out) {
     if ((d = td_detail_find(TD_K_MIX_ITEMS, mix_id)) != (td_detail_t *)0) n = td_copy_tracks(&d->tracks, out);
     td_unlock();
     return n;
+}
+int tda_cut(int kind, const char *key) {
+    td_detail_t *d;
+    int cut;
+    td_lock();
+    d = td_detail_find(kind, key);
+    cut = d && d->cut;
+    td_unlock();
+    return cut;
 }
 int tda_own_playlists(td_playlists_t *out) {
     int i, n = 0;

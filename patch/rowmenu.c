@@ -209,7 +209,7 @@ static void rm_td_add(rowmenu_t *rm) {
     rm->rows = (void *)0;
     rowmenu_close(rm);
     if (rows) deque_destroy(rows);
-    if (id[0]) lvtd_pl_pick(id);
+    if (id[0]) lvtd_pl_pick(id, "");
 }
 
 /* Go to Track Radio for a TIDAL track. */

@@ -321,8 +321,9 @@ unsigned tda_gen_rows(void); /* the same without the stars and the quality: a li
 unsigned tda_cover_gen(void);
 int tda_state(int kind, const char *key, int *code);
 /* A page opens on (kind, key): a failure that may pass, or an answer that is old (td_keep_s), is asked for again. What was
- * there stays on the page until the new one is. Only at an open, so that no list changes under a finger. */
+ * or came in part (tda_cut) too. What was there stays on the page until the new one is. Only at an open, so that no list changes under a finger. */
 void tda_reopen(int kind, const char *key);
+int tda_cut(int kind, const char *key); /* a mix or a radio that came in part */
 /* The user's Refresh: every list that can change is asked for again when it is opened next. */
 void tda_refresh_lists(void);
 /* Whether a page may ask for (kind, key) unprompted: never asked, or an old answer, or failed for want of Wi-Fi that is
@@ -362,10 +363,10 @@ int tda_star(int kind, const char *id, int on);
 int tda_is_fav(int kind, const char *id);
 int tda_star_track(const char *id, int on);
 int tda_is_fav_track(const char *id);
-int tda_playlist_add_track(const char *uuid, const char *track_id);
+int tda_playlist_add_tracks(const char *uuid, const char *ids); /* ids: one track or more, "1,2,3" */
 int tda_playlist_remove_track(const char *uuid, int index, const char *track_id, unsigned expect_ver);
 unsigned tda_playlist_ver(const char *uuid);
-int tda_playlist_create(const char *title, const char *add_track_id);
+int tda_playlist_create(const char *title, const char *ids); /* with these tracks, "" none */
 int tda_playlist_rename(const char *uuid, const char *title);
 int tda_playlist_delete(const char *uuid);
 int tda_tracks_total(const char *playlist_uuid); /* >loaded count when capped at TD_MAX_TRACKS, else 0 */

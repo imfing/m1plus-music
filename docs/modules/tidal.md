@@ -59,6 +59,13 @@ tdparse  ->  tdnet  ->  tdapi  ->  tdsrc (lib_td)  ->  LVGL pages (lib_src_t)
   persisted Tracks sort/filter, `Downloads` with [two views](songs.md#albums-and-songs), offline album browsing and whole-album removal, the queue as `LS_DOWNLOADING`,
   and album `MAX` badges). Track `Get Info` loads TIDAL credits in `patch/lvextra_pages.c`. `Recent Activity` records played albums, playlists, mixes, and artists (not
   page opens). List refresh checks connectivity and card availability so painting a track only reads memory.
+- **Add to Playlist** is of a track, or of a whole radio or mix from the page's "...", in the order shown. The tracks go
+  in lots (`td_run_pl_add`), as TIDAL limits a request; what the playlist has already is left out. One track TIDAL no
+  longer has fails when it is the only one, and is left out of many. So the count of a new playlist is asked for after
+  its tracks went. A song someone waits for goes before each lot. Lots that went stay when a later one fails, and so does
+  a new playlist: the toast says so, as a second try would make a second playlist. What came in part
+  (`tda_cut`: a page failed, or TIDAL gave fewer rows than its total) is loaded again instead of added. All of a radio
+  is what its page shows, the first 50 of TIDAL's.
 - **Home:** each view keeps its place. It opens on For You, without Wi-Fi on the collection, and never turns by itself
   when the Wi-Fi comes back. Discover is asked for when it is first opened, each of its parts as its place comes near
   the view. The status line shows only what the view does not say itself.

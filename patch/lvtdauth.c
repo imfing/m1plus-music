@@ -555,17 +555,21 @@ static struct {
     lvc_model m;
     lvu_nav nav[1];
     td_playlists_t pls;
-    char track_id[TD_ID];
+    char *ids; /* the tracks to add, "1,2,3" */
+    char name[KB_MAX + 1];
     char subs[32][32];
     int off;
 } lvtp __attribute__((section(".scratch")));
 
-static char lvtp_want_id[TD_ID] __attribute__((section(".scratch")));
+static struct {
+    char *ids; /* lvtp_begin takes them */
+    char name[KB_MAX + 1]; /* a copy: the caller's page is put away before lvtp_begin */
+} lvtp_want __attribute__((section(".scratch")));
 
 static void lvtp_create_done(const char *text) {
     int r;
     if (!text || !text[0]) return;
-    r = tda_playlist_create(text, lvtp.track_id);
+    r = tda_playlist_create(text, lvtp.ids);
     lvh_back();
     if (r != TD_OK) pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
 }
@@ -595,11 +599,11 @@ static void lvtp_act(int what, int arg) {
         return;
     }
     if (what == LVC_TAP && arg == 0) {
-        lvkb_prompt_open(TR("New Playlist"), TR("Playlist name"), "", TR("Create"), KB_MAX, lvtp_create_done);
+        lvkb_prompt_open(TR("New Playlist"), TR("Playlist name"), lvtp.name, TR("Create"), KB_MAX, lvtp_create_done);
         return;
     }
     if (what == LVC_TAP && arg > 0 && arg - 1 < lvtp.pls.n) {
-        int r = tda_playlist_add_track(lvtp.pls.v[arg - 1].id, lvtp.track_id);
+        int r = tda_playlist_add_tracks(lvtp.pls.v[arg - 1].id, lvtp.ids);
         lvh_back();
         if (r != TD_OK) pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
     }
@@ -611,13 +615,15 @@ static void lvtp_wake(void) { lvc_give(&lvtp.m, lvtp.off); }
 
 static void lvtp_end(void) {
     tda_free_playlists(&lvtp.pls);
+    free(lvtp.ids);
     memset(&lvtp, 0, sizeof lvtp);
 }
 
 static int lvtp_begin(void *win) {
     (void)win;
     memset(&lvtp, 0, sizeof lvtp);
-    td_str_copy(lvtp.track_id, sizeof lvtp.track_id, lvtp_want_id);
+    lvtp.ids = lvtp_want.ids, lvtp_want.ids = (char *)0;
+    td_str_copy(lvtp.name, sizeof lvtp.name, lvtp_want.name);
     tda_own_playlists(&lvtp.pls);
     lvtp.nav[0] = (lvu_nav){7, 44, LVC_BACK, "ah_nav_back", "ah_nav_back_down"};
     lvtp.m.title = TR("Add to Playlist");
@@ -629,7 +635,7 @@ static int lvtp_begin(void *win) {
     return 0;
 }
 
-int lvtd_pl_pick(const char *track_id) {
+int lvtd_pl_pick(const char *ids, const char *name) {
     static const lvh_page page = {
         .name = "tidal_pl_pick",
         .view = &lvc_view,
@@ -640,13 +646,26 @@ int lvtd_pl_pick(const char *track_id) {
         .suspend = lvtp_suspend,
         .wake = lvtp_wake,
     };
-    if (!track_id || !track_id[0]) return -1;
+    unsigned n;
+    int r;
+    if (!ids || !ids[0]) return -1;
     if (get_wifisignal() <= 0) {
         pod_toast(TR("Connect to Wi-Fi first"));
         return -1;
     }
-    td_str_copy(lvtp_want_id, sizeof lvtp_want_id, track_id);
-    return lvh_open(&page);
+    lvtp_want.ids = strdup(ids);
+    if (!lvtp_want.ids) {
+        pod_toast(TR("Not enough memory"));
+        return -1;
+    }
+    n = strlen(name);
+    if (n > KB_MAX)
+        for (n = KB_MAX; n && m1_utf8_cont(name, n);) --n;
+    memcpy(lvtp_want.name, name, n), lvtp_want.name[n] = 0;
+    r = lvh_open(&page);
+    free(lvtp_want.ids); /* (a page that did not open) */
+    memset(&lvtp_want, 0, sizeof lvtp_want);
+    return r;
 }
 
 /* ---- Artist Info (bio) & Album Info (review) reader page ---- */

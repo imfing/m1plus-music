@@ -3124,10 +3124,10 @@ def playlist_edits_tests(ctx):
         return {'code': 200, 'body': EMPTY_BODY}
     m.curl_site = pl_site
     m.thread = None
-    m.call(PSYMS['tda_playlist_add_track'], a0=m.cstr('pl-own-1'), a1=m.cstr('401'), count=BIG); _drain(m)
+    m.call(PSYMS['tda_playlist_add_tracks'], a0=m.cstr('pl-own-1'), a1=m.cstr('401'), count=BIG); _drain(m)
     post_req = [r for r in pl_reqs if '/playlists/pl-own-1/items' in r[1] and r[0] == 'POST']
     expect(len(post_req) == 1 and 'trackIds=401' in post_req[0][2],
-           f'tda_playlist_add_track sends POST with trackIds=401 ({post_req})')
+           f'tda_playlist_add_tracks sends POST with trackIds=401 ({post_req})')
     # Load playlist [A, null, B] -> displayed as [A, B]; removing display row 1 (B) MUST DELETE /items/2 with cached ETag
     m.call(PSYMS['tda_fetch_playlist'], a0=m.cstr('pl-own-1'), count=BIG); _drain(m)
     pl_reqs.clear()
@@ -3270,7 +3270,7 @@ def playlist_create_tests(ctx):
     m.curl_site = fy_site
     m.thread = None
     # Create playlist (+ add track) & Delete playlist; lvtd_pl_pick opens even with 0 playlists
-    expect(m.call(PSYMS['lvtd_pl_pick'], a0=m.cstr('771'), count=BIG) == 0,
+    expect(m.call(PSYMS['lvtd_pl_pick'], a0=m.cstr('771'), a1=m.cstr(''), count=BIG) == 0,
            'Add to Playlist picker opens even with 0 own playlists (New Playlist row)')
     m.settle(); m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
     m.call(PSYMS['tda_playlist_create'], a0=m.cstr('Road Trip'), a1=m.cstr('771'), count=BIG); _drain(m)
@@ -3285,6 +3285,182 @@ def playlist_create_tests(ctx):
     m.call(PSYMS['tda_playlist_delete'], a0=m.cstr('pl-new-1'), count=BIG); _drain(m)
     expect(any(op[0] == 'DELETE' for op in pl_ops) and m.call(PSYMS['tda_col_playlists'], a0=cp, count=BIG) == 0,
            f'tda_playlist_delete deletes own playlist and removes it from collection ({pl_ops})')
+
+
+def playlist_add_all_tests(ctx):
+    """The "..." of a radio or a mix adds all of it to one of the user's own playlists, or to a new one."""
+    expect = ctx.expect
+    m = LVTD(signed_in=True)
+    ops, refuse = [], [0]
+    songs = [('901', 'Cut B'), ('902', 'Cut C'), ('903', 'Cut A')]
+    def site(url, opts):
+        mth = opts.get(10036) or ('POST' if opts.get(10015) else 'GET')
+        body = m.read_cstr(opts[10015]) if isinstance(opts.get(10015), int) else (opts.get(10015) or '')
+        if '/radio' in url or '/mixes/' in url:
+            return {'code': 200, 'body': json.dumps({'items': [
+                {'id': i, 'title': t, 'duration': 200, 'artist': {'id': '9', 'name': 'Sim'}, 'album': {'id': '70', 'title': 'LP'}} for i, t in songs]}).encode()}
+        if '/users/' in url and '/playlists' in url and mth == 'POST':
+            ops.append(('CREATE', body))
+            return {'code': 200, 'body': json.dumps({'uuid': f'pl-{len(ops)}', 'title': 'Mine', 'numberOfTracks': 0, 'creator': {'id': 7}}).encode()}
+        if '/items' in url and mth == 'POST':
+            ops.append(('ADD', url.split('/playlists/')[1].split('/')[0], body))
+            return {'code': 500 if refuse[0] and len([o for o in ops if o[0] == 'ADD']) >= refuse[0] else 200, 'body': b'{}'}
+        if '/playlists/pl-' in url:
+            ops.append(('ETAG',))
+            return {'code': 200, 'body': b'{"uuid":"pl"}', 'head': ['ETag: "e"']}
+        return {'code': 200, 'body': EMPTY_BODY}
+    m.curl_site = site; m.thread = None
+    m.call(PSYMS['tda_playlist_create'], a0=m.cstr('Mine'), a1=m.cstr(''), count=BIG); _drain(m)
+    ops.clear()
+    def page(what):
+        if what == 'mix': m.call(PSYMS['tds_open_mix'], a0=m.cstr('mx1'), a1=m.cstr('My Mix 1'), a2=m.cstr('A, B'), a3=m.cstr(''), count=BIG)
+        else: m.call(PSYMS['tds_open_radio'], a0=int(what == 'artist'), a1=m.cstr('771'), a2=m.cstr('春泥棒' * 8), count=BIG)
+        arrive(m)
+        m.tap_at(237, 25); m.settle(); m.tick(20)
+        return L.menu(m)
+    def close():
+        m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
+    for what in ('track', 'artist', 'mix'):
+        words = page(what)
+        expect('Add to Playlist' in words and 'Download Playlist' in words, f'{what}: the menu has Add to Playlist ({words})')
+        if what == 'track':  # in the order shown
+            L.pick(m, 'Sort'); m.settle(); L.pick(m, 'Title'); arrive(m)
+            m.tap_at(237, 25); m.settle(); m.tick(20)
+        L.pick(m, 'Add to Playlist'); m.settle()
+        ops.clear()
+        m.call(PSYMS['lvtp_act'], a0=210, a1=1, count=BIG); _drain(m)  # LVC_TAP: the first playlist
+        ids = '903,901,902' if what == 'track' else '901,902,903'
+        expect([o for o in ops if o[0] == 'ADD'] == [('ADD', 'pl-1', f'onArtifactNotFound=SKIP&onDupes=SKIP&trackIds={ids}')],
+               f'{what}: all of it goes to the playlist in one request ({ops})')
+        m.destroy(); close(); m.settle()
+    # New Playlist: the radio's title proposed, cut between characters
+    page('track'); L.pick(m, 'Add to Playlist'); m.settle()
+    m.call(PSYMS['lvtp_act'], a0=210, a1=0, count=BIG)
+    raw = bytes(m.u.mem_read(PSYMS['lkp'], 0x1000))
+    expect(('春泥棒' * 7).encode() + b'\0' in raw, 'New Playlist proposes the title of the radio, whole characters of it')
+    ops.clear()
+    m.call(PSYMS['lvtp_create_done'], a0=m.cstr('Spring'), count=BIG); _drain(m)
+    expect([o[0] for o in ops] == ['CREATE', 'ETAG', 'ADD', 'ETAG'] and ops[2][2].endswith('trackIds=901,902,903'), f'and the new one gets all the songs ({ops})')
+    out = m.alloc(8)
+    m.call(PSYMS['tda_col_playlists'], a0=out, count=BIG)
+    # Many tracks go in lots, each with the ETag of its time; what failed stops the rest
+    many = [str(1000 + i) for i in range(150)]
+    def lots():
+        ops.clear(); m.call(PSYMS['tda_playlist_add_tracks'], a0=m.cstr('pl-1'), a1=m.cstr(','.join(many)), count=BIG); _drain(m)
+        return [o[0] for o in ops], [o[2].split('trackIds=')[1].split(',') for o in ops if o[0] == 'ADD']
+    kinds, sent = lots()
+    expect(kinds == ['ETAG', 'ADD'] * 2 and sent == [many[:100], many[100:]], f'150 tracks: two requests ({kinds}, {[len(s) for s in sent]})')
+    refuse[0] = 1
+    kinds, sent = lots()
+    expect(kinds == ['ETAG', 'ADD'], f'a refused lot ends it ({kinds})')
+    # Two different lots for one playlist are two jobs, the same one twice is one
+    refuse[0] = 0; ops.clear()
+    for ids in ('1,2', '1,3', '1,2'): m.call(PSYMS['tda_playlist_add_tracks'], a0=m.cstr('pl-1'), a1=m.cstr(ids), count=BIG)
+    _drain(m)
+    expect([o[2].split('trackIds=')[1] for o in ops if o[0] == 'ADD'] == ['1,2', '1,3'], f'jobs with other tracks are kept apart ({ops})')
+
+
+def playlist_add_partial_tests(ctx):
+    """What did not go whole: a mix or a radio loaded in part is not added, and a lot that failed after others is told as such."""
+    expect = ctx.expect
+    m = LVTD(signed_in=True); m.thread = None
+    ops, toasts, have, refuse, tap = [], [], [0], [()], [0]
+    orig, word = m._hook, lambda o: o[2].split('trackIds=')[1].split(',')
+    m.handlers[PSYMS['pod_toast']] = 'toast_cap'
+    def hook(u, address, size, ud):
+        if m.handlers.get(address) != 'toast_cap': return orig(u, address, size, ud)
+        toasts.append(m.read_cstr(u.reg_read(UC_MIPS_REG_A0)))
+        u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+    m._hook = hook
+    def site(url, opts):
+        mth = opts.get(10036) or ('POST' if opts.get(10015) else 'GET')
+        body = m.read_cstr(opts[10015]) if isinstance(opts.get(10015), int) else (opts.get(10015) or '')
+        if '/mixes/' in url or '/radio' in url:
+            at, lim = (int(url.split(k)[1].split('&')[0]) for k in ('offset=', 'limit=')); ops.append(('PAGE', at))
+            total = 150 if '/mixes/' in url else 75
+            if at and have[0] == 'error': return {'code': 500, 'body': b'{}'}
+            end = min(at + lim, total if have[0] in ('all', 'error') else have[0])
+            return {'code': 200, 'body': json.dumps({**({} if have[0] == 30 and at else {'totalNumberOfItems': total}), 'items': [
+                {'id': 1000 + i, 'title': 'T', 'duration': 200, 'artist': {'id': '9', 'name': 'Sim'}, 'album': {'id': '70', 'title': 'LP'}} for i in range(at, end)]}).encode()}
+        if '/tracks/777/' in url:
+            ops.append(('SONG',)); return {'code': 404, 'body': b'{}'}
+        if '/users/' in url and '/playlists' in url and mth == 'POST':
+            ops.append(('CREATE', body))
+            return {'code': 200, 'body': json.dumps({'uuid': 'pl-9', 'title': 'Mine', 'numberOfTracks': 0, 'creator': {'id': 7}}).encode()}
+        if '/items' in url and mth == 'POST':
+            ops.append(('ADD', url, body))
+            if tap[0] == len([o for o in ops if o[0] == 'ADD']): tap[0] = 0; m.nested(PSYMS['td_enqueue'], 15, -1, m.cstr(''), m.cstr('777'), 0, m.cstr(''))
+            return {'code': 500 if len([o for o in ops if o[0] == 'ADD']) in refuse[0] else 200, 'body': b'{}'}
+        if '/playlists/pl-' in url:
+            ops.append(('GET',))
+            return {'code': 200, 'body': b'{"uuid":"pl-9","title":"Mine","numberOfTracks":97}', 'head': ['ETag: "e"']}
+        return {'code': 200, 'body': EMPTY_BODY}
+    m.curl_site = site
+    kinds = lambda: [o[0] for o in ops]
+    def told():
+        toasts.clear(); m.us += 2_500_000; m.call(PSYMS['td_mut_tick'], a0=0, count=BIG)
+        return list(toasts)
+    def do(sym, *a):
+        ops.clear(); m.call(PSYMS[sym], a0=a[0], a1=a[1], count=BIG); _drain(m)
+        return told()
+    many = m.cstr(','.join(str(1000 + i) for i in range(150)))
+
+    # A song tapped during the first lot goes before the second, and the ETag is read after it
+    tap[0] = 1
+    said = do('tda_playlist_add_tracks', m.cstr('pl-9'), many)
+    expect(kinds() == ['GET', 'ADD', 'SONG', 'GET', 'ADD'] and said == ['Added to Playlist'], f'a song goes between two lots ({kinds()}, {said})')
+    # The second lot fails: some were added. The first: none
+    for bad, want in (((2,), 'Only some songs were added'), ((1,), 'Failed')):
+        refuse[0] = bad; said = do('tda_playlist_add_tracks', m.cstr('pl-9'), many)
+        expect(said == [want], f'lot {bad} refused: {want} ({said}, {kinds()})')
+    # A new playlist stays when its tracks fail, and its count is TIDAL's
+    out = m.alloc(8)
+    for bad, want, count in (((2,), 'Only some songs were added', 97), ((1,), 'Playlist created without songs', 0), ((), 'Playlist created', 97)):
+        refuse[0] = bad; said = do('tda_playlist_create', m.cstr('Mine'), many)
+        m.call(PSYMS['tda_col_playlists'], a0=out, count=BIG)
+        got = m.word(m.word(out) + 344)   # (td_playlist_t.tracks)
+        expect(said == [want] and got == count and kinds().count('CREATE') == 1, f'new playlist, lot {bad} refused: {want}, {count} tracks ({said}, {got}, {kinds()})')
+
+    # One tapped during the last lot goes before the count of a new playlist is asked for
+    tap[0] = 2; do('tda_playlist_create', m.cstr('Mine'), many)
+    expect(kinds() == ['CREATE', 'GET', 'ADD', 'GET', 'ADD', 'SONG', 'GET'], f'a song goes before the count ({kinds()})')
+
+    # A mix whose second page failed, or came empty
+    have[0] = 'error'
+    m.call(PSYMS['tds_open_mix'], a0=m.cstr('mx1'), a1=m.cstr('My Mix 1'), a2=m.cstr('A, B'), a3=m.cstr(''), count=BIG); arrive(m)
+    def add():
+        m.tap_at(237, 25); m.settle(); m.tick(20); toasts.clear(); ops.clear()
+        L.pick(m, 'Add to Playlist'); m.settle()
+    def again(then, pages):
+        have[0] = then; add(); said = list(toasts)
+        arrive(m)
+        expect(said == ['Not all songs loaded, loading again'] and kinds() == ['PAGE'] * pages, f'what came in part is loaded again, not added (then {then}: {said}, {ops})')
+    def goes(lots, what):
+        add(); ops.clear()
+        m.call(PSYMS['lvtp_act'], a0=210, a1=1, count=BIG); _drain(m)   # LVC_TAP: the first playlist
+        sent = [len(word(o)) for o in ops if o[0] == 'ADD']
+        expect(not toasts and sent == lots, f'{what} ({toasts}, {sent})')
+    again('error', 2); again(100, 2); again('all', 2)
+    goes([100, 50], 'once whole, all 150 go')
+    m.destroy(); m.call(PSYMS['lvh_back'], count=BIG); m.destroy(); m.settle()
+
+    # A radio is the first 50 that TIDAL has; fewer than that is a part of it, also when the empty page has no total
+    for tid, first in (('771', 'all'), ('772', 30)):
+        have[0] = first
+        m.call(PSYMS['tds_open_radio'], a0=0, a1=m.cstr(tid), a2=m.cstr('Song'), count=BIG); arrive(m)
+        if first != 'all': again('all', 1)
+        goes([50], f'a radio that first had {first}: 50 go')
+        m.destroy(); m.call(PSYMS['lvh_back'], count=BIG); m.destroy(); m.settle()
+
+    # Twelve playlists take every cache slot, the one of a mix that came in part too: none of them is asked for again
+    PLAYLIST, MIX, OK = 2, 13, 2   # TD_K_PLAYLIST, TD_K_MIX_ITEMS, TD_ST_OK
+    have[0] = 100; m.call(PSYMS['tda_fetch_mix_items'], a0=m.cstr('mx2'), count=BIG); _drain(m)
+    was = m.call(PSYMS['tda_cut'], a0=MIX, a1=m.cstr('mx2'), count=BIG)
+    for i in range(12): m.call(PSYMS['tda_fetch_playlist'], a0=m.cstr(f'list{i}'), count=BIG); _drain(m)
+    for i in range(12): m.call(PSYMS['tda_reopen'], a0=PLAYLIST, a1=m.cstr(f'list{i}'), count=BIG)
+    gone = m.call(PSYMS['tda_cut'], a0=MIX, a1=m.cstr('mx2'), count=BIG)
+    states = [m.call(PSYMS['tda_state'], a0=PLAYLIST, a1=m.cstr(f'list{i}'), a2=0, count=BIG) for i in range(12)]
+    expect(was == 1 and gone == 0 and states == [OK] * 12, f'a playlist in the slot of a mix that came in part is whole ({was}, {gone}, {states})')
 
 
 def search_history_tests(ctx):
@@ -3448,7 +3624,7 @@ def playlist_feedback_tests(ctx):
         return {'code': 200, 'body': b'{}'}
     m15.curl_site = mut_site
     m15.thread = None; m15.timers.clear()
-    expect(m15.call(PSYMS['tda_playlist_add_track'], a0=m15.cstr('pl-m'), a1=m15.cstr('401'), count=BIG) == 0,
+    expect(m15.call(PSYMS['tda_playlist_add_tracks'], a0=m15.cstr('pl-m'), a1=m15.cstr('401'), count=BIG) == 0,
            'playlist add enqueues cleanly')
     expect(mut_toasts == [], f'no premature success toast before server answers ({mut_toasts})')
     _drain(m15)
@@ -3458,7 +3634,7 @@ def playlist_feedback_tests(ctx):
     expect(mut_toasts == ['Failed'], f'HTTP 500 playlist add shows error toast after server reply ({mut_toasts})')
     mut_toasts.clear(); fail_post[0] = False; m15.timers.clear()
     m15.us += 2_500_000
-    m15.call(PSYMS['tda_playlist_add_track'], a0=m15.cstr('pl-m'), a1=m15.cstr('401'), count=BIG)
+    m15.call(PSYMS['tda_playlist_add_tracks'], a0=m15.cstr('pl-m'), a1=m15.cstr('401'), count=BIG)
     _drain(m15)
     mt = [cb for cb, _ in m15.timers if cb == PSYMS['td_mut_tick']]
     m15.call(mt[0], a0=0, count=BIG)
@@ -3475,8 +3651,8 @@ def playlist_feedback_tests(ctx):
             return {'code': 200, 'body': b'{"uuid":"pl-m"}', 'head': ['ETag: "e1"']}
         return {'code': 200, 'body': b'{}'}
     m15.curl_site = mut_seq_site
-    m15.call(PSYMS['tda_playlist_add_track'], a0=m15.cstr('pl-m1'), a1=m15.cstr('401'), count=BIG)
-    m15.call(PSYMS['tda_playlist_add_track'], a0=m15.cstr('pl-m2'), a1=m15.cstr('402'), count=BIG)
+    m15.call(PSYMS['tda_playlist_add_tracks'], a0=m15.cstr('pl-m1'), a1=m15.cstr('401'), count=BIG)
+    m15.call(PSYMS['tda_playlist_add_tracks'], a0=m15.cstr('pl-m2'), a1=m15.cstr('402'), count=BIG)
     _drain(m15)
     mt = [cb for cb, _ in m15.timers if cb == PSYMS['td_mut_tick']]
     expect(len(mt) == 1, f'queued playlist mutations share one toast timer ({mt})')
@@ -5047,6 +5223,8 @@ SECTIONS = [
     lyrics_prefetch_tests,
     artist_info_tests,
     playlist_create_tests,
+    playlist_add_all_tests,
+    playlist_add_partial_tests,
     search_history_tests,
     download_stats_tests,
     album_badge_tests,

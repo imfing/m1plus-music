@@ -981,6 +981,13 @@ void tds_on_open(int which, void *scope) {
     if (x.kind == TD_K_EXPLORE) tda_explore_rest(x.arg, x.path);
 }
 
+int tds_is_cut(int which, void *scope) {
+    td_scope_t x;
+    if (!scope) return 0;
+    x = td_resolve(which, scope);
+    return x.kind >= 0 && tda_cut(x.kind, x.key);
+}
+
 int tds_playlist_key(void *rec, unsigned *key, int *miss) {
     char path[80];
     int c = rec ? td_cover(&lib_td, rec, 0, path, sizeof path) : -1;

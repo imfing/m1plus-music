@@ -14,5 +14,6 @@ const char *lvtd_why(int st, int code); /* why a list is empty, by its state */
 int lvtd_artist_open(void *row); /* an artist's row, which is copied; 0 up, -1 not */
 int lvtd_auth_open(void);
 int lvtd_account_open(void);
-int lvtd_pl_pick(const char *track_id);
+/* Add to Playlist, TIDAL's own: the tracks ids ("1,2,3"); name is what New Playlist proposes, "" nothing. */
+int lvtd_pl_pick(const char *ids, const char *name);
 int lvtd_info_open(int is_album, const char *id, const char *title, const char *sub, const char *cover_uuid);

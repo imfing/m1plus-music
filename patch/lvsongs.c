@@ -115,7 +115,7 @@ static struct {
     lsrc_t s;
     void *own, *scope, *hlist; /* hlist: first PL_SCAN rows in Playlist Order when a playlist is sorted */
     unsigned dlsec[2], td_pl_ver;
-    int dlq, td_dlq, part;
+    int dlq, td_dlq, part, cut; /* cut: a mix or a radio that came in part */
     char dl_line[64];
     /* select mode (a playlist's: Edit) and Add Songs */
     m1_sel_t sel;
@@ -783,7 +783,7 @@ static int lsg_read(void) {
     lsg.sort = lsg_lib() ? *(int *)SORT_FLAG : 0;
     if (lsg.sort < 0 || lsg.sort > 4) lsg.sort = 0;
     lsg.list = lsg.first = (void *)0, lsg.count = 0;
-    lsg.dlq = lsg.td_dlq = lsg.part = 0, lsg.m.act = (const char *)0;
+    lsg.dlq = lsg.td_dlq = lsg.part = lsg.cut = 0, lsg.m.act = (const char *)0;
     lsg.m.line = lsg.m.line_icon = (const char *)0, lsg.m.link = (const char *)0;
     lsg.az.nsec = lsg.az.years = lsg.az.nrail = 0;
     if (lsg.rv) {
@@ -801,6 +801,7 @@ static int lsg_read(void) {
         if (src) { /* completeness is read before the list: one read after "complete" is the whole one */
             lsrc_mark(&lsg.s);
             lsg.part = !lsg.scope && src->complete && !src->complete(src, lsg.s.which);
+            lsg.cut = src == &lib_td && tds_is_cut(lsg.s.which, lsg_scope());
             lsg.td_pl_ver = src == &lib_td && lsg.s.which == LS_PLAYLISTS && lsg_scope()
                                 ? tda_playlist_ver(src->rec_id(src, lsg_scope()))
                                 : 0;
@@ -1265,6 +1266,39 @@ static int lsg_can_fav_playlist(void) {
     return x.fav >= 0;
 }
 
+/* A radio or a mix of TIDAL: another one tomorrow, so the whole of it can be kept in a playlist. */
+static int lsg_td_adds(void) {
+    return lsg.s.src == &lib_td && lsg_playlist() && lsg.count &&
+           (tds_is_radio_scope(lsg_scope()) || tds_is_mix_scope(lsg_scope()));
+}
+
+static void lsg_td_add_all(void) {
+    unsigned size = lsg.count * TD_ID, used = 0, i;
+    char *ids;
+    if (lsg.cut) { /* not a part of it as if it were all: the rest is asked for again */
+        if (get_wifisignal() <= 0) {
+            pod_toast(TR("Connect to Wi-Fi first"));
+            return;
+        }
+        tds_on_open(lsg.s.which, lsg_scope());
+        lsg_refresh(1);
+        pod_toast(TR("Not all songs loaded, loading again"));
+        return;
+    }
+    ids = (char *)calloc(size, 1);
+    if (!ids) {
+        pod_toast(TR("Not enough memory"));
+        return;
+    }
+    for (i = 0; i < lsg.count; ++i) {
+        void *r = lsg_raw_rec((int)i);
+        const char *id = r ? lib_td.rec_id(&lib_td, r) : "";
+        if (*id && used < size) used += (unsigned)snprintf(ids + used, size - used, "%s%s", used ? "," : "", id);
+    }
+    if (*ids) lvtd_pl_pick(ids, lsg.name);
+    free(ids);
+}
+
 static void lsg_card(void) {
     static const char *const word[4] = {"Title", "File Name", "Format", "Recently Added"};
     lvl_choice c[8];
@@ -1297,6 +1331,7 @@ static void lsg_card(void) {
         if (lsg_playlist() && lsg.count) {
             c[n] = (lvl_choice)LVS_CHOICE("Sort", "pod_ic_vssort", LSG_PL_SORT, 0, n != 0);
             c[n++].sub = TR(lsg_pl_sort_word[lsg.pl_sort]);
+            if (lsg_td_adds()) c[n++] = (lvl_choice)LVS_CHOICE("Add to Playlist", "pod_ic_vsadd", LSG_ADD, 0, 1);
             if (lsg.s.src->caps & LS_CAP_DOWNLOAD)
                 c[n++] = (lvl_choice)LVS_CHOICE("Download Playlist", "pod_ic_vsdownload", LSG_DOWNLOAD, 0, 1);
         }
@@ -1425,7 +1460,10 @@ static void lsg_pick(int id) {
         else if (!lsg.count || lsg_valid())
             songs_pin(lsg.l.pl_id, lsg.name, lsg.list, lsg.count, lsg.albums);
     } else if (id == LSG_ADD) {
-        if (!lsg.s.src && !lsg.selecting) lsg_add_rows(0, lsg.count);
+        if (lsg_td_adds())
+            lsg_td_add_all();
+        else if (!lsg.s.src && !lsg.selecting)
+            lsg_add_rows(0, lsg.count);
     } else if (id == LSG_NEXT || id == LSG_AFTER) {
         if (lsg.s.src || !lsg.count) return;
         if (!lsg_valid()) {

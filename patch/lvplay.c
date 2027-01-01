@@ -1701,7 +1701,7 @@ static void lvp_more_act(int act) {
     } else if (act == MORE_ADD) {
         if (rec && ls_rec_source(rec) == &lib_td) {
             td_track_t t;
-            if (tds_track(rec, &t) && t.id[0]) lvtd_pl_pick(t.id);
+            if (tds_track(rec, &t) && t.id[0]) lvtd_pl_pick(t.id, "");
             return;
         }
         if (lvp_stream()) return;

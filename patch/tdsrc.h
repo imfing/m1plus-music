@@ -47,5 +47,6 @@ void *tds_artist_tracks(const char *id, const char *name);
 int tds_is_releases(void *scope);
 /* A page opens on a scope: a failure that may pass, or an answer that is old, is asked for again (tda_reopen). */
 void tds_on_open(int which, void *scope);
+int tds_is_cut(int which, void *scope); /* tda_cut of a scope */
 /* A playlist's own cover as the one key of a mosaic (sbs_mosaic_keys): 1, or 0 without; miss: still on its way. */
 int tds_playlist_key(void *rec, unsigned *key, int *miss);
