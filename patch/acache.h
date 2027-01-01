@@ -34,6 +34,8 @@ int ac_clear(acache_t *c); /* every file of the folder goes; 0: files may be lef
 /* The playing song (0) and the one handed to the player ahead (1): eviction leaves files named <stem>_... or <stem>....
  * "": none. Setting 0 clears 1. Call it before the song's file is looked for. */
 void ac_keep(acache_t *c, int ahead, const char *stem);
+/* Move cached file `src` (basename `name`) to `dst` unless kept by the player. 1 moved, 0 kept or rename failed. */
+int ac_take(acache_t *c, const char *name, const char *src, const char *dst);
 void ac_prune(acache_t *c); /* oldest files go past the size */
 int ac_mb(int i); /* 512 << i; out of range: the default (1 GB) */
 int ac_size_get(acache_t *c);

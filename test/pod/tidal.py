@@ -6093,6 +6093,199 @@ def export_again_tests(ctx):
     expect(sorted(m.scans) == ['/mnt/mmc/TIDAL/Ann/Album A', '/mnt/mmc/TIDAL/Ann/Album B'] and len(m.out()) == 4, f'the library reads an album once ({m.scans})')
 
 
+def download_responsiveness_tests(ctx):
+    """Album download keeps the UI responsive: quiet counters, smooth %, no 500 ms stat(dl.idx), card swap on list read,
+    no lay_out on paint, batch UI enqueue, kept-cache protection, nice worker, buffered writes, and static Downloads row."""
+    expect = ctx.expect
+
+    # 1. Downloading a 256 KB FLAC: tda_gen / tda_gen_rows / lib_td.dl_rows stay flat during progress,
+    #    tda_dl_gen updates smoothly past 88% to 100%, worker runs at nice 10, and writes are buffered.
+    big_flac = _fake_flac(256 * 1024)
+    log, dl_gens, pct_seen, gen_seen, rows_seen, dl_rows_seen, part_writes = [], set(), [], set(), set(), set(), []
+    m = _dl_machine({'710': big_flac}, log)
+    dl_rows_fn = m.word(PSYMS['lib_td'] + 64)
+    pct_p, off_p = m.alloc(4), m.alloc(4)
+    gen0 = m.call(PSYMS['tda_gen'], count=BIG)
+    rows0 = m.call(PSYMS['tda_gen_rows'], count=BIG)
+    def on_xfer(url, sent, total):
+        gen_seen.add(m.nested(PSYMS['tda_gen']))
+        rows_seen.add(m.nested(PSYMS['tda_gen_rows']))
+        dl_rows_seen.add(m.nested(dl_rows_fn, PSYMS['lib_td'], 0))
+        dl_gens.add(m.nested(PSYMS['tda_dl_gen']))
+        m.nested(PSYMS['tda_download_row'], m.cstr('710'), pct_p, off_p)
+        pct_seen.append(struct.unpack('<i', bytes(m.u.mem_read(pct_p, 4)))[0])
+    def on_write(fd, _):
+        p = m.fds.get(fd, [''])[0]
+        if p.endswith('.part'):
+            part_writes.append(m.u.reg_read(UC_MIPS_REG_A2))
+    _hooked(m, 'write', on_write)
+    m.curl_site = _dl_site({'710': big_flac}, log, lambda url, opts, r: {**r, 'chunk': 4096, 'xfer': on_xfer})
+    m.call(PSYMS['tda_dl_add'], a0=_track(m, '710'), count=BIG)
+    dl_rows1 = m.call(dl_rows_fn, a0=PSYMS['lib_td'], a1=0, count=BIG)
+    _drain(m)
+    expect(gen_seen == {gen0}, f'download progress does not move tda_gen ({gen_seen} vs {gen0})')
+    expect(rows_seen == {rows0}, f'download progress and TD_J_DL do not move tda_gen_rows ({rows_seen} vs {rows0})')
+    expect(dl_rows_seen == {dl_rows1}, f'download progress does not move lib_td.dl_rows ({dl_rows_seen} vs {dl_rows1})')
+    expect(len(dl_gens) >= 50 and max(pct_seen) >= 99 and any(88 < p < 100 for p in pct_seen),
+           f'tda_dl_gen updates smoothly past 88% ({len(dl_gens)} ticks, max={max(pct_seen) if pct_seen else None})')
+    expect((4097, 0, 0, 10) in m.sys, f'td_worker lowers priority during downloads ({m.sys})')
+    expect(len(part_writes) <= 4 and sum(part_writes) == len(big_flac)
+           and m.fs.get(DL_ROOT + '/downloads/710_q2.flac') == big_flac,
+           f'audio writes are buffered instead of 4 KB syscalls ({len(part_writes)} writes, sum={sum(part_writes)})')
+
+    # 2. Steady-state tda_list_gen() does not stat(dl.idx) on every 500 ms poll, reloads after unmount+remount,
+    #    and td_list() reloads a card swapped while no TIDAL list was polling.
+    def make_card(tid):
+        mc = LVTD(signed_in=True)
+        mc.wifi = 0
+        mc.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+        mc.fs[f'{DL_ROOT}/cache/{tid}_q2.flac'] = _fake_flac()
+        mc.call(PSYMS['tda_dl_add'], a0=_track(mc, tid), count=BIG)
+        return {k: v for k, v in mc.fs.items() if '/tidal/dl' in k or '/tidal/downloads/' in k}
+    card_a, card_b, card_c = make_card('720'), make_card('721'), make_card('722')
+    m2 = LVTD(signed_in=True)
+    m2.wifi = 0
+    m2.stat_fs = (DL_ROOT + '/dl.idx',)
+    m2.fs.update(card_a)
+    m2.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+    m2.call(PSYMS['tda_list_gen'], count=BIG)
+    stats = []
+    orig_h2 = m2._hook
+    def stat_hook(u, address, size, ud):
+        if m2.handlers.get(address) == '__xstat':
+            p = m2.read_cstr(u.reg_read(UC_MIPS_REG_A1))
+            if p.endswith('/dl.idx'):
+                stats.append(p)
+        return orig_h2(u, address, size, ud)
+    m2._hook = stat_hook
+    for _ in range(5):
+        m2.call(PSYMS['tda_list_gen'], count=BIG)
+    expect(not stats, f'steady-state tda_list_gen does not stat dl.idx on every poll ({stats})')
+    p2, o2 = m2.alloc(4), m2.alloc(4)
+    row_st = lambda tid: m2.call(PSYMS['tda_download_row'], a0=m2.cstr(tid), a1=p2, a2=o2, count=BIG)
+    # Card removed -> swapped to B -> reinserted: tda_list_gen() reloads B
+    m2.card_mounted = False
+    m2.call(PSYMS['tda_list_gen'], count=BIG)
+    for k in list(m2.fs):
+        if '/tidal/dl' in k or '/tidal/downloads/' in k:
+            del m2.fs[k]
+    m2.fs.update(card_b)
+    m2.card_mounted = True
+    m2.call(PSYMS['tda_list_gen'], count=BIG)
+    expect(row_st('720') == 0 and row_st('721') == 3,
+           f'card remove + reinsert reloads dl.idx via tda_list_gen ({row_st("720")}, {row_st("721")})')
+    # Card swapped to C while no poll saw unmount: reading a list (lib_td.list) catches it
+    for k in list(m2.fs):
+        if '/tidal/dl' in k or '/tidal/downloads/' in k:
+            del m2.fs[k]
+    m2.fs.update(card_c)
+    list_fn = m2.word(PSYMS['lib_td'] + 4)
+    q = m2.call(list_fn, a0=PSYMS['lib_td'], a1=2, a2=0, count=BIG)  # LS_SONGS = 2
+    if q:
+        m2.call(pod.FUNCTIONS['deque_destroy'][2], a0=q, count=BIG)
+    expect(row_st('721') == 0 and row_st('722') == 3,
+           f'td_list reloads dl.idx after silent card swap ({row_st("721")}, {row_st("722")})')
+
+    # 3. LS_ACT_DOWNLOAD_ALL queues a whole album in RAM without opening cache/ or writing dl.idx on UI thread;
+    #    worker promotes unkept cached track (731) without network, but leaves player-kept cache (732) intact.
+    files = {tid: _fake_flac(8192) for tid in ('731', '732', '733', '734')}
+    log3 = []
+    m3 = _dl_machine(files, log3)
+    m3.fs[f'{DL_ROOT}/cache/731_q2.flac'] = files['731']
+    m3.fs[f'{DL_ROOT}/cache/732_q2.flac'] = files['732']
+    recs = [_rec_at(m3, f'td://{tid}', rid=-0x20000000 - i, meta='t\t180\t\t1\t2\t0', title=f'S{i}')
+            for i, tid in enumerate(('731', '732', '733', '734'), 1)]
+    # Hand 732's cached file to the player via td_local_path before draining downloads
+    out_p = m3.alloc(160)
+    expect(m3.call(PSYMS['td_local_path'], a0=recs[1], a1=out_p, a2=160, count=BIG) == 1
+           and m3.read_cstr(out_p) == f'{DL_ROOT}/cache/732_q2.flac',
+           'td_local_path hands cached 732 to player and marks it kept')
+    dq = m3.new_deque(recs)
+    m3.calls.clear()
+    rows_before = m3.call(PSYMS['tda_gen_rows'], count=BIG)
+    act_fn = m3.word(PSYMS['lib_td'] + 28)
+    rc = m3.call(act_fn, a0=PSYMS['lib_td'], a1=dq, a2=6, count=BIG)  # LS_ACT_DOWNLOAD_ALL = 6
+    cache_opens = [c for c in m3.calls if c[0] == 'open' and '/tidal/cache/' in c[1]]
+    idx_writes = [c for c in m3.calls if c[0] in ('rename', 'fsync') and '/tidal/dl' in c[1]]
+    expect(rc == 0 and m3.call(PSYMS['tda_dl_queued'], count=BIG) == 4,
+           f'LS_ACT_DOWNLOAD_ALL queues all 4 tracks ({rc}, queued={m3.call(PSYMS["tda_dl_queued"], count=BIG)})')
+    expect(not cache_opens and not idx_writes,
+           f'LS_ACT_DOWNLOAD_ALL does no cache open or dl.idx write on UI thread (opens={cache_opens}, writes={idx_writes})')
+    expect(m3.call(PSYMS['tda_gen_rows'], count=BIG) == rows_before,
+           'LS_ACT_DOWNLOAD_ALL does not bump tda_gen_rows')
+    _drain(m3)
+    asked = [e[1] for e in log3 if e[0] == 'info']
+    expect('731' not in asked and sorted(asked) == ['732', '733', '734']
+           and f'{DL_ROOT}/cache/732_q2.flac' in m3.fs
+           and all(_dl_st(m3, t) == 3 for t in ('731', '732', '733', '734')),
+           f'worker promotes unkept 731, keeps player 732 in cache/ and downloads it (asked={asked})')
+
+    # 3b. Offline UI-thread promotion (single track + album batch) still promotes a track kept by the player.
+    m3b = LVTD(signed_in=True)
+    m3b.wifi = 0
+    m3b.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+    for tid in ('761', '762', '763', '764', '765', '766'):
+        m3b.fs[f'{DL_ROOT}/cache/{tid}_q2.flac'] = _fake_flac(8192)
+    r761 = _rec_at(m3b, 'td://761', rid=-0x20000101, meta='t\t180\t\t1\t2\t0', title='K1')
+    out_p3b = m3b.alloc(160)
+    expect(m3b.call(PSYMS['td_local_path'], a0=r761, a1=out_p3b, a2=160, count=BIG) == 1,
+           'td_local_path marks cached 761 as kept before offline single-track download')
+    expect(m3b.call(PSYMS['tda_dl_add'], a0=_track(m3b, '761'), count=BIG) == 0 and _dl_st(m3b, '761') == 3,
+           'offline tda_dl_add promotes a player-kept cached track immediately')
+    alb_recs = [_rec_at(m3b, f'td://{tid}', rid=-0x20000110 - i, meta='t\t180\t\t1\t2\t0', title=f'B{i}')
+                for i, tid in enumerate(('764', '765', '766'), 1)]
+    expect(m3b.call(PSYMS['td_local_path'], a0=alb_recs[0], a1=out_p3b, a2=160, count=BIG) == 1,
+           'td_local_path marks first album track 764 as kept before offline album download')
+    dq3b = m3b.new_deque(alb_recs)
+    act_fn3b = m3b.word(PSYMS['lib_td'] + 28)
+    rc3b = m3b.call(act_fn3b, a0=PSYMS['lib_td'], a1=dq3b, a2=6, count=BIG)
+    expect(rc3b == 0 and all(_dl_st(m3b, t) == 3 for t in ('764', '765', '766')),
+           f'offline LS_ACT_DOWNLOAD_ALL promotes all 3 cached tracks even when track 1 is kept ({rc3b}, {[ _dl_st(m3b, t) for t in ("764", "765", "766") ]})')
+
+    # 4. Album page: LSRC_PAINT calls lvd_changed(0) (no lay_out) when a mark changes and skips lvd_changed when unchanged.
+    m4 = LVTD(signed_in=True)
+    m4.thread = None
+    pa = O['PA_SIZE']
+    m4.images['pc_atlas'] = (pa, pa, b'\xff' * (pa * pa * 4))
+    m4.curl_site = lambda url, opts: {
+        'code': 200,
+        'body': json.dumps({'items': [
+            {'id': 741, 'title': 'Song One', 'duration': 200, 'trackNumber': 1, 'volumeNumber': 1,
+             'artist': {'id': 9, 'name': 'Art'}, 'album': {'id': 74, 'title': 'LP'}},
+        ]}).encode(),
+    } if '/albums/74/tracks' in url else {'code': 200, 'body': EMPTY_BODY}
+    alb = _rec_at(m4, 'td://74', rid=-0x20000074, meta='a\t\t9\t1\t200\t0', title='LP', artist='Art')
+    m4.call(PSYMS['album_open_src'], a0=PSYMS['lib_td'], a1=O['CLASS_ALBUMS'], a2=alb, count=BIG)
+    arrive(m4); m4.settle()
+    changed_args = []
+    m4.u.hook_add(UC_HOOK_CODE, lambda u, address, size, ud: changed_args.append(u.reg_read(UC_MIPS_REG_A0)),
+                  begin=PSYMS['lvd_changed'], end=PSYMS['lvd_changed'])
+    # Queue track 741 -> LSRC_PAINT should update marks with lvd_changed(0), never lvd_changed(1)
+    m4.call(PSYMS['tda_dl_add'], a0=_track(m4, '741'), count=BIG)
+    m4.us += 600_000; m4.tick(5)
+    expect(changed_args == [0], f'album page LSRC_PAINT calls lvd_changed(0), not lay_out (got {changed_args})')
+    # Queue unrelated track 999 -> marks on this album unchanged, so lvd_changed is skipped entirely
+    changed_args.clear()
+    m4.call(PSYMS['tda_dl_add'], a0=_track(m4, '999'), count=BIG)
+    m4.us += 600_000; m4.tick(5)
+    expect(changed_args == [], f'album page skips lvd_changed when no visible mark changed (got {changed_args})')
+    m4.call(PSYMS['lvh_back'], count=BIG); m4.destroy()
+
+    # 5. Downloads page Downloading row uses a static icon instead of a 20 FPS full-screen spinner.
+    m5 = LVTD(signed_in=True)
+    m5.thread = None
+    m5.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+    m5.call(PSYMS['tda_dl_add'], a0=_track(m5, '751', title='Queued'), count=BIG)
+    m5.call(PSYMS['songs_open_src'], a0=PSYMS['lib_td'], a1=LS_DOWNLOADED, a2=m5.cstr('Downloads'), count=BIG)
+    m5.settle()
+    spins = []
+    m5.u.hook_add(UC_HOOK_CODE, lambda u, address, size, ud: spins.append(address),
+                  begin=PSYMS['lvu_put_spinner'], end=PSYMS['lvu_put_spinner'])
+    m5.us += 300_000; m5.tick(10)
+    expect(not spins, f'Downloads page Downloading link row draws no 20 FPS spinner ({len(spins)})')
+    m5.call(PSYMS['lvh_back'], count=BIG); m5.destroy()
+
+
 def export_mp4_tests(ctx):
     """An AAC download: moov gets an iTunes list and its chunk offsets follow the sound; fragments are copied as they are."""
     expect = ctx.expect
@@ -6237,6 +6430,7 @@ SECTIONS = [
     recent_radio_settings_tests,
     dl_quality_albums_rename_tests,
     cache_size_tests,
+    download_responsiveness_tests,
     export_tests,
     export_again_tests,
     export_page_tests,

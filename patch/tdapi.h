@@ -444,8 +444,10 @@ int tda_cache_size_set(int i);
 int tda_cache_pruning(void);
 /* Offline downloads (pinned on SD card under /mnt/mmc/.m1plus/tidal/downloads/, never LRU-evicted). */
 enum { TD_DL_NONE = 0, TD_DL_WAIT, TD_DL_ACTIVE, TD_DL_DONE };
-unsigned tda_dl_gen(void); /* moves with the queue too, at every percent */
+unsigned tda_dl_gen(void); /* moves with the queue and every download percent */
+unsigned tda_dl_rows_gen(void); /* moves when the queue or finished list changes rows (not progress) */
 unsigned tda_dl_done_gen(void); /* only when a finished download comes or goes */
+void tda_dl_check(void); /* check dl.idx / dlq.idx freshness on card when opening or reading a list */
 void tda_dl_stats(unsigned *kb_out, int *count_out);
 int tda_dl_clear(void);
 int tda_dl_state(const char *id, int *pct_out);
@@ -453,6 +455,8 @@ int tda_dl_state(const char *id, int *pct_out);
 int tda_dl_path(const char *id, char *out, unsigned cap);
 int tda_dl_file(const char *id, char *out, unsigned cap); /* the same, and removes nothing */
 int tda_dl_add(const td_track_t *track);
+/* Queue a batch (album / playlist) on the UI thread without per-track card I/O; the worker promotes cached tracks. */
+int tda_dl_add_batch(const td_track_t *tracks, int n, int *added_out, int *already_out);
 int tda_dl_cancel(const char *id);
 int tda_dl_cancel_all(void);
 int tda_dl_remove(const char *id);

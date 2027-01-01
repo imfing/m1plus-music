@@ -1363,10 +1363,7 @@ static void put_link(lv_layer_t *l, int y) {
     char fit[96];
     lvu_put_fill(l, LINK_X, y, LINK_W, LINK_H, lst.lit && lst.pressed == HIT_LINK ? lvu_pal.press : lvu_pal.surface,
                  255, LINK_R);
-    if (g)
-        lvu_put_image(l, g, LINK_X + 21 - (int)g->header.w / 2, y + (LINK_H - (int)g->header.h) / 2, 256, 255);
-    else
-        lvu_put_spinner(l, LINK_X + 21, y + LINK_H / 2, 7, lvu_host.now_ms(), 255);
+    if (g) lvu_put_image(l, g, LINK_X + 21 - (int)g->header.w / 2, y + (LINK_H - (int)g->header.h) / 2, 256, 255);
     lvu_fit(fit, sizeof fit, m->link, 18, end - vw - 8 - tx);
     lvu_put_text(l, fit, tx, y, end - vw - 8 - tx, LINK_H, 18, lvu_pal.text, LV_TEXT_ALIGN_LEFT, 1);
     if (vw) lvu_put_text(l, m->link_val, end - vw, y, vw, LINK_H, 16, lvu_pal.text2, LV_TEXT_ALIGN_RIGHT, 1);
@@ -2207,7 +2204,7 @@ static void list_step(void) {
     }
     if (now - lst.spin_at >= LVU_SPIN_STEP) {
         int full = (lst.m->spin && !lst.m->count) || (lst.m->line_icon && !lv_strcmp(lst.m->line_icon, "@spin")) ||
-                   (has_link() && !lst.m->link_icon) || lst.spin_ring;
+                   lst.spin_ring;
         if (full || lst.pending) {
             lst.spin_at = now;
             if (full)

@@ -929,7 +929,7 @@ static int lsg_read(void) {
     if (lsg_td_dl() && lsg.td_dlq > 0) {
         m1_fmt(lsg.dl_line, sizeof lsg.dl_line, TR(lsg.td_dlq == 1 ? "%d track" : "%d tracks"), lsg.td_dlq);
         lsg.m.link = TR("Downloading"), lsg.m.link_val = lsg.dl_line, lsg.m.link_ask = LSG_DL_PAGE;
-        lsg.m.link_icon = get_wifisignal() > 0 ? (const char *)0 : "nd_st_off";
+        lsg.m.link_icon = get_wifisignal() > 0 ? "nd_st_dl" : "nd_st_off";
     }
     if (lsg_playlist() && !lsg.adding && !lsg.part && n) {
         if (lsg.s.src) {

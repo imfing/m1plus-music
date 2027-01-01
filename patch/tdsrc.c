@@ -395,6 +395,7 @@ static void *td_list(const lib_src_t *s, int which, void *scope) {
     case LS_DOWNLOADING:
     case LS_SONGS: {
         td_tracks_t t;
+        tda_dl_check();
         (void)tda_list_gen();
         if (x.kind == -2)
             tda_dl_album_tracks(x.key, &t);
@@ -477,25 +478,17 @@ static int td_act(const lib_src_t *s, void *rec, int what) {
     }
     if (what == LS_ACT_DOWNLOAD_ALL) {
         unsigned n = rec ? deque_size(rec) : 0, i;
-        int added = 0, already = 0, last_err = TD_OK;
-        for (i = 0; i < n; ++i) {
-            void *r = deque_at(rec, i);
-            td_track_t tr;
-            int st, rc;
-            if (!r || I(r, REC_TYPE) != 8 || !tds_track(r, &tr) || !tr.id[0]) continue;
-            st = tda_dl_state(tr.id, (int *)0);
-            if (st == TD_DL_DONE) {
-                ++already;
-                continue;
+        int added = 0, already = 0, last_err = TD_OK, k = 0;
+        td_track_t *tv = n ? (td_track_t *)calloc(n, sizeof *tv) : (td_track_t *)0;
+        if (tv) {
+            for (i = 0; i < n; ++i) {
+                void *r = deque_at(rec, i);
+                if (r && I(r, REC_TYPE) == 8 && tds_track(r, &tv[k]) && tv[k].id[0]) ++k;
             }
-            if (st == TD_DL_WAIT || st == TD_DL_ACTIVE) continue;
-            rc = tda_dl_add(&tr);
-            if (rc == TD_OK)
-                ++added;
-            else {
-                last_err = rc;
-                if (rc == TD_NOWIFI || rc == TD_BUSY) break;
-            }
+            last_err = tda_dl_add_batch(tv, k, &added, &already);
+            free(tv);
+        } else if (n) {
+            last_err = TD_NOMEM;
         }
         if (added > 0) {
             char msg[64];
@@ -571,13 +564,13 @@ static int td_act(const lib_src_t *s, void *rec, int what) {
 
 static unsigned td_gen(const lib_src_t *s) {
     (void)s;
-    return tda_list_gen();
+    return tda_list_gen() + tda_dl_gen();
 }
 
 static unsigned td_dl_rows(const lib_src_t *s, int *queued) {
     (void)s;
     if (queued) *queued = tdl_dlq;
-    return tda_dl_gen();
+    return tda_dl_rows_gen();
 }
 
 static unsigned td_gen_rows(const lib_src_t *s) {

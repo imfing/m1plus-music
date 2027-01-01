@@ -438,6 +438,7 @@ int tdn_download_cover(const char *url, const char *final_path, sbn_sink_t *sink
 
 /* File sizes go through 32-bit off_t. No limit on the whole transfer: a stall ends it (low_limit, low_time). */
 #define TDN_AUDIO_CAP 0x7fffffffu
+#define TDN_WBUF (128u * 1024u) /* batch small curl writes into larger SD card writes */
 
 typedef struct {
     net_file_t f;
@@ -451,6 +452,8 @@ typedef struct {
     unsigned head_n;
     long long at, total; /* resumed: the bytes on the card already, and the whole file's size */
     net_head_t hd;
+    char *wbuf;
+    unsigned wlen;
 } td_dl_ctx_t;
 
 void tdn_part_drop(tdn_part_t *part) {
@@ -482,6 +485,13 @@ static unsigned tdn_audio_header(char *data, unsigned size, unsigned nmemb, void
     return size * nmemb;
 }
 
+static int tdn_audio_flush(td_dl_ctx_t *ctx) {
+    unsigned n = ctx->wlen;
+    if (!n) return 1;
+    ctx->wlen = 0;
+    return net_file_write(&ctx->f, ctx->wbuf, n) == n;
+}
+
 static unsigned tdn_audio_write(char *data, unsigned size, unsigned nmemb, void *user) {
     td_dl_ctx_t *ctx = (td_dl_ctx_t *)user;
     unsigned n = size * nmemb;
@@ -506,7 +516,19 @@ static unsigned tdn_audio_write(char *data, unsigned size, unsigned nmemb, void 
         memcpy(ctx->head + ctx->head_n, data, take);
         ctx->head_n += take;
     }
-    return net_file_write(&ctx->f, data, n);
+    if (!ctx->wbuf) return net_file_write(&ctx->f, data, n);
+    {
+        unsigned left = n;
+        const char *p = data;
+        while (left > 0) {
+            unsigned room = TDN_WBUF - ctx->wlen;
+            unsigned take = left < room ? left : room;
+            memcpy(ctx->wbuf + ctx->wlen, p, take);
+            ctx->wlen += take, p += take, left -= take;
+            if (ctx->wlen == TDN_WBUF && !tdn_audio_flush(ctx)) return 0;
+        }
+    }
+    return n;
 }
 
 static int tdn_audio_xfer(void *user, long long dltotal, long long dlnow, long long ultotal, long long ulnow) {
@@ -556,6 +578,7 @@ int tdn_download_audio_prog(const char *url, const char *final_path, const char 
     ctx.prog = prog;
     ctx.prog_user = prog_user;
     ctx.last_pct = -1;
+    ctx.wbuf = (char *)calloc(1, TDN_WBUF);
     memset(&req, 0, sizeof req);
     req.conn = conn;
     req.url = url;
@@ -571,6 +594,8 @@ int tdn_download_audio_prog(const char *url, const char *final_path, const char 
         req.range = range;
     }
     rc = net_perform(&req);
+    if (!ctx.f.why) (void)tdn_audio_flush(&ctx);
+    free(ctx.wbuf), ctx.wbuf = (char *)0;
     aborted = m1_ctok_cancelled(cancel) || rc == CURLE_ABORTED_BY_CALLBACK;
     good = ctx.f.written >= 4096 && !ctx.f.why && tdp_audio_header_ok(ctx.head, ctx.head_n, is_flac);
     ok = good && rc == CURLE_OK && req.http >= 200 && req.http < 300 && !aborted &&

@@ -358,20 +358,22 @@ static void lvt_bar(int level) { lvh_bar(lvh_mix(lvh_paper(), lvt.m.top, (unsign
 int lvt_work(void) {
     unsigned now = time_now_ms();
     if (!lvt.on) return 0;
-    if (lvt.s.src) {
-        int poll;
-        if (lsrc_confirm(&lvt.s)) return 1;
-        poll = lsrc_poll(&lvt.s);
-        if (poll == LSRC_READ) lvt_read(0);
-        if (poll == LSRC_PAINT) lvt_marks();
-        if (poll != LSRC_SAME) lvd_changed(1);
-        if (!lvt.need_cover && ls_cover_due(&lvt.s.covers))
-            lvt.need_cover = 1; /* keep the budget while decoding is deferred */
-    }
+    if (lvt.s.src && lsrc_confirm(&lvt.s)) return 1;
     lvt_bar(lvt.m.have || lvt.tone ? lvd_shown() : 0);
     if (lvd_moving()) {
         lvt.next = now + LVT_REST_MS;
         return 0;
+    }
+    if (lvt.s.src) {
+        int poll = lsrc_poll(&lvt.s);
+        if (poll == LSRC_READ) {
+            lvt_read(0);
+            lvd_changed(1);
+        } else if (poll == LSRC_PAINT && lvt_marks()) {
+            lvd_changed(0);
+        }
+        if (!lvt.need_cover && ls_cover_due(&lvt.s.covers))
+            lvt.need_cover = 1; /* keep the budget while decoding is deferred */
     }
     if ((int)(now - lvt.next) >= 0) {
         lvt.next = now + LVT_POLL_MS;

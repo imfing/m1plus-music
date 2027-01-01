@@ -242,6 +242,14 @@ static int ac_kept(acache_t *c, const char *name) {
     return 0;
 }
 
+int ac_take(acache_t *c, const char *name, const char *src, const char *dst) {
+    int moved = 0;
+    pthread_mutex_lock(c->keep_mutex);
+    if (!ac_kept(c, name)) moved = rename(src, dst) == 0;
+    pthread_mutex_unlock(c->keep_mutex);
+    return moved;
+}
+
 /* 1: a file went. */
 static int ac_prune_locked(acache_t *c) {
     void *d;

@@ -199,6 +199,7 @@ static struct {
     int dl_done_n, dl_done_cap, dl_loaded;
     unsigned dl_sig[2]; /* dl.idx as last read or written: its size and time (td_dl_moved) */
     int dl_sig_ok;
+    volatile int dl_saving; /* 1 while td_dl_save_disk holds td_dl_mutex across rename + dir fsync */
     int dlq_loaded; /* dlq.idx was read: until then nothing is queued, or the write would replace what is in it */
     td_dl_q_t *dl_q;
     volatile int dlq_dirty; /* dlq.idx is behind the queue (td_dlq_save) */
@@ -213,7 +214,7 @@ static struct {
                          * cuts it off does not cost another playbackinfo request (TIDAL limits those) */
     char dl_dash_id[TD_ID];
     unsigned dl_dash_when;
-    volatile unsigned dl_gen, dl_done_gen;
+    volatile unsigned dl_gen, dl_rows_gen, dl_done_gen;
     unsigned cov_bad[TD_COV_BAD], cov_bad_at; /* covers that did not come */
     struct {
         unsigned key;
@@ -266,7 +267,9 @@ static struct {
 } td __attribute__((section(".scratch")));
 
 static void td_lock(void) {
+    unsigned spins = 0;
     while (__sync_lock_test_and_set(&td.lock, 1)) {
+        if (++spins >= 64u) usleep(1000);
     }
 }
 static void td_unlock(void) { __sync_lock_release(&td.lock); }
@@ -304,10 +307,17 @@ static void td_col_load_disk(unsigned uid);
 static void td_col_save_disk(void);
 static void td_recent_load_disk(unsigned uid);
 static void td_dl_ensure_loaded(void);
-static void td_dl_bump(void) {
+/* Progress tick only: pages showing rings repaint; Home / Artist / Downloads lists do not rebuild. */
+static void td_dl_bump_prog(void) {
     __sync_synchronize();
     ++td.dl_gen;
-    td_mark();
+}
+
+/* Queue or finished list membership changed (enqueue, finish, cancel, remove, card reload). */
+static void td_dl_bump(void) {
+    __sync_synchronize();
+    ++td.dl_rows_gen;
+    ++td.dl_gen;
 }
 
 /* The finished downloads changed, not only what the queue shows. */
@@ -951,11 +961,15 @@ static int td_dl_moved(void) {
  * when the old file is still in place. */
 static int td_dl_save_disk(void) {
     td_dl_hdr_t h = {0x32444454u, td.dl_done_n}; /* TDD2 */
+    int r;
     if (!td.dl_loaded) return -1;
-    if (m1_card_write(CARD_DIR "/tidal", TD_DL_IDX, &h, sizeof h, td.dl_done, (unsigned)h.n * sizeof *td.dl_done) < 0)
-        return -1;
-    td.dl_sig_ok = td_dl_sig(td.dl_sig);
-    return 0;
+    td.dl_saving = 1;
+    __sync_synchronize();
+    r = m1_card_write(CARD_DIR "/tidal", TD_DL_IDX, &h, sizeof h, td.dl_done, (unsigned)h.n * sizeof *td.dl_done);
+    if (r >= 0) td.dl_sig_ok = td_dl_sig(td.dl_sig);
+    __sync_synchronize();
+    td.dl_saving = 0;
+    return r < 0 ? -1 : 0;
 }
 
 /* One pass over the downloads folder: marks the entries whose file is there and removes what a cut-off transfer left.
@@ -1050,15 +1064,22 @@ static void td_dlq_save(void) {
     td_dl_io_lock();
     td_dl_ensure_loaded_locked(); /* another card's file is not written over: its queue takes the place of ours */
     if (td.dl_loaded && td.dlq_loaded && m1_card_mounted()) {
+        int cap = 0;
         td_lock();
-        for (i = 0; td.dl_q && i < TD_DL_QMAX; ++i) n += td.dl_q[i].state != 0;
-        if (n) v = (td_track_t *)calloc((unsigned)n, sizeof *v);
-        for (i = 0; v && i < TD_DL_QMAX; ++i)
-            if (td.dl_q[i].state) v[h.n++] = td.dl_q[i].t;
+        for (i = 0; td.dl_q && i < TD_DL_QMAX; ++i) cap += td.dl_q[i].state != 0;
+        td_unlock();
+        if (cap) v = (td_track_t *)calloc((unsigned)cap, sizeof *v);
+        td_lock();
+        for (i = 0; td.dl_q && i < TD_DL_QMAX; ++i) {
+            if (!td.dl_q[i].state) continue;
+            ++n;
+            if (v && h.n < cap) v[h.n++] = td.dl_q[i].t;
+        }
+        if (n > cap) td.dlq_dirty = 1; /* queue grew while unlocked: write again on next tick */
         td_unlock();
         if (!n)
             unlink(TD_DLQ_IDX);
-        else if (v)
+        else if (v && h.n)
             (void)m1_card_write(CARD_DIR "/tidal", TD_DLQ_IDX, &h, sizeof h, v, (unsigned)h.n * sizeof *v);
         free(v);
     }
@@ -1074,7 +1095,7 @@ static void td_dlq_changed(void) {
 
 static void td_dl_read_locked(void);
 
-static int td_dl_fresh(void) { return td.dl_loaded && td.dlq_loaded && !td_dl_moved(); }
+static int td_dl_fresh(void) { return td.dl_loaded && td.dlq_loaded && (td.dl_saving || !td_dl_moved()); }
 
 static void td_dl_ensure_loaded_locked(void) {
     if (!m1_card_mounted() || td_dl_fresh()) return;
@@ -1237,7 +1258,13 @@ static int td_dl_record_done(const td_track_t *t, const char *fname, unsigned fs
 }
 
 unsigned tda_dl_gen(void) { return td.dl_gen; }
+unsigned tda_dl_rows_gen(void) { return td.dl_rows_gen; }
 unsigned tda_dl_done_gen(void) { return td.dl_done_gen; }
+
+void tda_dl_check(void) {
+    td_ensure_loaded();
+    td_dl_ensure_loaded();
+}
 
 static int td_dl_q_ensure_locked(void) {
     if (!td.dl_q) td.dl_q = (td_dl_q_t *)calloc(TD_DL_QMAX, sizeof *td.dl_q);
@@ -1365,7 +1392,7 @@ unsigned tda_list_gen(void) {
     offline = !td.was_wifi;
     card = m1_card_mounted();
     if (card) {
-        td_dl_ensure_loaded();
+        if (!td.dl_loaded || !td.dlq_loaded || !td.row_card) td_dl_ensure_loaded();
         if (offline) ac_scan(td_acache());
     }
     if (!loaded && td.dl_loaded)
@@ -1420,43 +1447,64 @@ int tda_dl_path(const char *id, char *out, unsigned cap) {
     return 0;
 }
 
+/* Promote a verified audio file from cache/ into downloads/ without network. 1 promoted, 0 not cached / kept by player / rename failed.
+ * check_kept: 1 on the worker thread (concurrent with playback start / preload), 0 on the UI thread (tda_dl_add). */
+static int td_dl_promote_file(const char *tid, int q, const char *dir, int check_kept, char *fname_out,
+                              unsigned fname_cap, char *src_out, unsigned src_cap, char *dst_out, unsigned dst_cap,
+                              long *fsz_out) {
+    char cached[160], dst[160];
+    const char *slash;
+    long fsz;
+    int moved = 0;
+    if (!dir || !tda_audio_path(tid, q, cached, sizeof cached)) return 0;
+    slash = strrchr(cached, '/');
+    fsz = td_file_size(cached);
+    if (!slash || !slash[1] || fsz < 4096) return 0;
+    snprintf(dst, sizeof dst, "%s/%s", dir, slash + 1);
+    if (check_kept) {
+        moved = ac_take(td_acache(), slash + 1, cached, dst);
+    } else {
+        moved = rename(cached, dst) == 0;
+    }
+    if (!moved) return 0;
+    if (fname_out && fname_cap) td_str_copy(fname_out, fname_cap, slash + 1);
+    if (src_out && src_cap) td_str_copy(src_out, src_cap, cached);
+    if (dst_out && dst_cap) td_str_copy(dst_out, dst_cap, dst);
+    if (fsz_out) *fsz_out = fsz;
+    return 1;
+}
+
 int tda_dl_add(const td_track_t *track) {
     char cached[160], dst[160], fname[64];
     const char *dir;
+    long fsz = 0;
     int i, slot = -1, q;
     if (!track || !track->id[0]) return TD_PARSE;
     td_ensure_loaded();
     td_dl_ensure_loaded();
     if (!m1_card_mounted() || !td.dl_loaded || !td.dlq_loaded) return TD_NET;
-    if (tda_dl_state(track->id, (int *)0) != TD_DL_NONE) return TD_OK;
+    if (td_dl_lookup(track->id, (int *)0) != TD_DL_NONE) return TD_OK;
     q = tda_dl_quality_eff();
     /* Instant zero-network promotion if already in SD auto-cache at current quality (verified valid)! */
-    if (tda_audio_path(track->id, q, cached, sizeof cached) && (dir = td_dl_dir()) != (const char *)0) {
-        const char *slash = strrchr(cached, '/');
-        long fsz = td_file_size(cached);
-        if (slash && slash[1] && fsz >= 4096) {
-            td_str_copy(fname, sizeof fname, slash + 1);
-            snprintf(dst, sizeof dst, "%s/%s", dir, fname);
-            if (rename(cached, dst) == 0) {
-                int r = td_dl_record_done(track, fname, (unsigned)fsz);
-                if (r != 0) {
-                    (void)rename(dst, cached);
-                    return r;
-                }
-                {
-                    char stem[AC_STEM];
-                    ac_del(td_acache(), td_audio_stem(track->id, q, stem));
-                }
-                if (get_wifisignal() > 0) {
-                    if (track->cover[0]) {
-                        char cpath[128];
-                        (void)tda_cover_get(track->cover, cpath, sizeof cpath);
-                    }
-                    (void)td_enqueue(TD_J_LYRICS, -1, "", track->id, 1, "");
-                }
-                return 0;
-            }
+    if ((dir = td_dl_dir()) != (const char *)0 &&
+        td_dl_promote_file(track->id, q, dir, 0, fname, sizeof fname, cached, sizeof cached, dst, sizeof dst, &fsz)) {
+        int r = td_dl_record_done(track, fname, (unsigned)fsz);
+        if (r != 0) {
+            (void)rename(dst, cached);
+            return r;
         }
+        {
+            char stem[AC_STEM];
+            ac_del(td_acache(), td_audio_stem(track->id, q, stem));
+        }
+        if (get_wifisignal() > 0) {
+            if (track->cover[0]) {
+                char cpath[128];
+                (void)tda_cover_get(track->cover, cpath, sizeof cpath);
+            }
+            (void)td_enqueue(TD_J_LYRICS, -1, "", track->id, 1, "");
+        }
+        return 0;
     }
     if (get_wifisignal() <= 0) return TD_NOWIFI;
     td_lock();
@@ -1495,6 +1543,96 @@ int tda_dl_add(const td_track_t *track) {
     td_dl_bump();
     td_awake_arm();
     return TD_OK;
+}
+
+int tda_dl_add_batch(const td_track_t *tracks, int n, int *added_out, int *already_out) {
+    int i, j, added = 0, already = 0, last_err = TD_OK, free_at = 0;
+    short *slots;
+    if (added_out) *added_out = 0;
+    if (already_out) *already_out = 0;
+    if (!tracks || n <= 0) return TD_OK;
+    td_ensure_loaded();
+    td_dl_ensure_loaded();
+    if (!m1_card_mounted() || !td.dl_loaded || !td.dlq_loaded) return TD_NET;
+    if (get_wifisignal() <= 0) {
+        /* Offline: only already-cached tracks can be promoted; stop on first uncached track. */
+        for (i = 0; i < n; ++i) {
+            int st, rc;
+            if (!tracks[i].id[0]) continue;
+            st = td_dl_lookup(tracks[i].id, (int *)0);
+            if (st == TD_DL_DONE) {
+                ++already;
+                continue;
+            }
+            if (st == TD_DL_WAIT || st == TD_DL_ACTIVE) continue;
+            rc = tda_dl_add(&tracks[i]);
+            if (rc == TD_OK)
+                ++added;
+            else {
+                last_err = rc;
+                if (rc == TD_NOWIFI || rc == TD_BUSY) break;
+            }
+        }
+        if (added_out) *added_out = added;
+        if (already_out) *already_out = already;
+        return added > 0 ? TD_OK : last_err;
+    }
+    slots = (short *)calloc((unsigned)n, sizeof *slots);
+    if (!slots) return TD_NOMEM;
+    td_lock();
+    if (!td_dl_q_ensure_locked()) {
+        td_unlock();
+        free(slots);
+        return TD_NOMEM;
+    }
+    for (i = 0; i < n; ++i) {
+        int dup = 0;
+        if (!tracks[i].id[0]) continue;
+        if (td_dl_find_done_locked(tracks[i].id) >= 0) {
+            ++already;
+            continue;
+        }
+        for (j = 0; j < TD_DL_QMAX; ++j)
+            if (td.dl_q[j].state && !strcmp(td.dl_q[j].t.id, tracks[i].id)) {
+                dup = 1;
+                break;
+            }
+        if (dup) continue;
+        while (free_at < TD_DL_QMAX && td.dl_q[free_at].state != 0) ++free_at;
+        if (free_at >= TD_DL_QMAX) {
+            last_err = TD_BUSY;
+            break;
+        }
+        td.dl_q[free_at].t = tracks[i];
+        td.dl_q[free_at].state = TD_DL_WAIT;
+        td.dl_q[free_at].pct = -1;
+        slots[added++] = (short)free_at++;
+    }
+    if (added > 0) td.dlq_dirty = 1;
+    td_unlock();
+    if (added > 0) {
+        int r = td_enqueue(TD_J_DL, -1, "", "", 0, "");
+        if (r != TD_OK) {
+            td_lock();
+            for (i = 0; i < added; ++i) {
+                int s = slots[i];
+                if (td.dl_q && td.dl_q[s].state == TD_DL_WAIT) {
+                    td.dl_q[s].state = 0;
+                    td.dl_q[s].t.id[0] = 0;
+                }
+            }
+            td_unlock();
+            added = 0;
+            last_err = r;
+        } else {
+            td_dl_bump();
+            td_awake_arm();
+        }
+    }
+    free(slots);
+    if (added_out) *added_out = added;
+    if (already_out) *already_out = already;
+    return added > 0 ? TD_OK : last_err;
 }
 
 int tda_dl_cancel(const char *id) {
@@ -1765,17 +1903,16 @@ int tda_dl_queued(void) {
 }
 
 static void td_dl_prog_cb(int pct, void *user) {
-    int slot = *(int *)user;
+    int slot = *(int *)user, bump = 0;
     td_dlq_save();
     if (slot < 0 || slot >= TD_DL_QMAX) return;
     td_lock();
     if (td.dl_q && td.dl_q[slot].state == TD_DL_ACTIVE && td.dl_q[slot].pct != pct) {
         td.dl_q[slot].pct = pct;
-        td_unlock();
-        td_dl_bump();
-        return;
+        bump = 1;
     }
     td_unlock();
+    if (bump) td_dl_bump_prog();
 }
 
 static void td_dl_bundle_extras(td_conf_t *c, sbn_sink_t *sink, const td_track_t *tr) {
@@ -1846,7 +1983,7 @@ static void td_run_dl(td_conf_t *c, sbn_sink_t *sink) {
     m1_ctok_t cancel;
     char fname[64] = "", full[160] = "";
     const char *dir;
-    int slot = -1, i, q, r = 0, wanted = 0, again = 0, saved = 0;
+    int slot = -1, i, q, r = 0, wanted = 0, again = 0, saved = 0, promoted = 0;
     long fsz = 0;
     td_dlq_save();
     m1_ctok_init(&cancel, &td.dl_stop); /* (before the slots are looked at, as in td_run_cache) */
@@ -1871,21 +2008,28 @@ static void td_run_dl(td_conf_t *c, sbn_sink_t *sink) {
         td_dl_dash_drop();
         return;
     }
-    td_dl_bump();
+    td_dl_bump_prog();
     dir = td_dl_dir();
-    r = dir ? td_fetch_audio_file(c, sink, tr.id, q, dir, fname, sizeof fname, &cancel, td_dl_prog_cb, &slot,
-                                  &td.dl_part)
-            : -1;
-    if (r == 1 && fname[0]) {
-        int vres;
-        snprintf(full, sizeof full, "%s/%s", dir, fname);
-        vres = td_audio_file_valid(full, 0, &fsz);
-        if (vres == TD_AF_CORRUPT) {
-            unlink(full);
-            full[0] = 0, r = -1;
-        } else if (vres != TD_AF_OK) {
-            td_dl_demote_or_unlink(full, fname, tr.id, q);
-            full[0] = 0, r = -1;
+    if (dir && td_dl_promote_file(tr.id, q, dir, 1, fname, sizeof fname, (char *)0, 0, full, sizeof full, &fsz)) {
+        char stem[AC_STEM];
+        promoted = 1;
+        r = 1;
+        ac_del(td_acache(), td_audio_stem(tr.id, q, stem));
+    } else {
+        r = dir ? td_fetch_audio_file(c, sink, tr.id, q, dir, fname, sizeof fname, &cancel, td_dl_prog_cb, &slot,
+                                      &td.dl_part)
+                : -1;
+        if (r == 1 && fname[0]) {
+            int vres;
+            snprintf(full, sizeof full, "%s/%s", dir, fname);
+            vres = td_audio_file_valid(full, 0, &fsz);
+            if (vres == TD_AF_CORRUPT) {
+                unlink(full);
+                full[0] = 0, r = -1;
+            } else if (vres != TD_AF_OK) {
+                td_dl_demote_or_unlink(full, fname, tr.id, q);
+                full[0] = 0, r = -1;
+            }
         }
     }
     /* Serialize slot completion + manifest commit with tda_dl_clear() so cancelled downloads never reappear. */
@@ -1909,7 +2053,10 @@ static void td_run_dl(td_conf_t *c, sbn_sink_t *sink) {
         else
             td_dl_demote_or_unlink(full, fname, tr.id, q);
     } else if (full[0]) {
-        unlink(full);
+        if (promoted)
+            td_dl_demote_or_unlink(full, fname, tr.id, q);
+        else
+            unlink(full);
     }
     td_dl_io_unlock();
     if (!again) tdn_part_drop(&td.dl_part), td_dl_dash_drop(), td.dl_tries = 0, td.dl_tried_at = 0;
@@ -3740,10 +3887,20 @@ static int td_prio(int job) {
     return 2;
 }
 
+extern int cc_setprio(int which, int who, int prio); /* patch/covercache.c */
+#define TD_BG_NICE 10
+
+static void td_worker_nice(int *cur, int want) {
+    if (*cur == want) return;
+    cc_setprio(0, 0, want);
+    *cur = want;
+}
+
 static net_conn_t td_conn __attribute__((section(".scratch")));
 
 static void *td_worker(void *arg) {
     sbn_sink_t *sink = (sbn_sink_t *)calloc(1, sizeof *sink);
+    int nice = 0;
     (void)arg;
     if (!sink) {
         td.busy = 0;
@@ -3761,6 +3918,7 @@ static void *td_worker(void *arg) {
         if (pick < 0) {
             td_conf_t c;
             if (get_wifisignal() > 0 && m1_card_mounted() && td_has_dl_wait(&c)) {
+                td_worker_nice(&nice, TD_BG_NICE);
                 td_run_dl(&c, sink);
                 sbn_sink_trim(sink, 65536u);
                 continue;
@@ -3784,6 +3942,7 @@ static void *td_worker(void *arg) {
         if (!__sync_bool_compare_and_swap(&td.q[pick].state, SLOT_WAIT, SLOT_RUN)) continue;
         {
             td_slot_t job = td.q[pick];
+            td_worker_nice(&nice, (job.job == TD_J_DL || job.job == TD_J_CACHE) ? TD_BG_NICE : 0);
             td_run_job(&job, sink);
             free(job.ids);
         }
@@ -3853,7 +4012,9 @@ static int td_enqueue_ids(int job, int stat_kind, const char *stat_key, const ch
     __sync_synchronize();
     if (td_prio(job) < 5) m1_cancel_bump(&td.cache_stop);
     if (td_job_cuts(job, id)) m1_cancel_bump(&td.dl_stop);
-    if (job != TD_J_COVER && job != TD_J_PLAYURL && job != TD_J_STAR) td_bump();
+    if (job != TD_J_COVER && job != TD_J_PLAYURL && job != TD_J_STAR && job != TD_J_DL && job != TD_J_CACHE &&
+        job != TD_J_LYRICS)
+        td_bump();
     if (__sync_bool_compare_and_swap(&td.busy, 0, 1)) {
         if (pthread_create(&th, (const void *)0, td_worker, (void *)0)) {
             td.busy = 0;

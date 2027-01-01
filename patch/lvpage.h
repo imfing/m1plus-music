@@ -339,7 +339,7 @@ typedef struct {
     unsigned char folded; /* 1: LVL_TITLE, the page opens (lvl_give at SG_TITLE_H) with its title in the navbar */
     const unsigned *ep_cover; /* LVL_EPISODE: its own cover over the texts, as `pic` (the show row's); NULL none */
     const char *bar_word[2]; /* the bottom bar with words instead of pictures, up without select mode too; NULL: none */
-    /* LVL_TITLE: a row of its own under the title that opens a page; NULL none. A spinner, or link_icon, before it. */
+    /* LVL_TITLE: a row of its own under the title that opens a page; NULL none. link_icon before it. */
     const char *link, *link_val, *link_icon;
     int link_ask; /* what a tap on it asks */
 } lvl_model;
