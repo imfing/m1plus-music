@@ -12,11 +12,12 @@
 #include "lvhost.h"
 #include "lvextra_pages.h"
 #include "lvtd.h"
+#include "tdexport.h"
 
 #define LVTA_TICK_MS 250
 #define LVTA_MAX_ITEMS 16
 
-enum { LVTA_V_AUTH = 0, LVTA_V_ACCOUNT, LVTA_V_QSTREAM, LVTA_V_QDL };
+enum { LVTA_V_AUTH = 0, LVTA_V_ACCOUNT, LVTA_V_QSTREAM, LVTA_V_QDL, LVTA_V_CSIZE };
 enum {
     LVTA_IT_HERO = 0,
     LVTA_IT_RETRY,
@@ -30,12 +31,15 @@ enum {
     LVTA_IT_Q_LOSSLESS,
     LVTA_IT_Q_HIGH,
     LVTA_IT_Q_LOW,
+    LVTA_IT_CSIZE,
     LVTA_IT_CACHE,
     LVTA_IT_DHEAD,
+    LVTA_IT_EXPORT,
     LVTA_IT_DOWNLOADS,
     LVTA_IT_AHEAD,
     LVTA_IT_REFRESH,
-    LVTA_IT_SIGNOUT
+    LVTA_IT_SIGNOUT,
+    LVTA_IT_SIZE0 /* and TD_CACHE_SIZES - 1 more */
 };
 
 static struct {
@@ -44,13 +48,13 @@ static struct {
     unsigned char rows[LVTA_MAX_ITEMS];
     int nrows, cache_cnt, dl_cnt;
     unsigned next_tick, next_poll;
-    int polling, refreshing, logging_out;
+    int polling, refreshing, logging_out, pruning, exporting, exp_done;
     unsigned char qr[QR_BYTES];
     int qr_ok;
     lvc_bighero_data hero;
     const char *err; /* what went wrong, NULL nothing */
     int err_wifi; /* it is the connection */
-    char link[128], user[64], region[64], cache_sub[80], dl_sub[80];
+    char link[128], user[64], region[64], cache_sub[80], dl_sub[80], exp_sub[32], size_sub[TD_CACHE_SIZES][16];
 } lvta __attribute__((section(".scratch")));
 
 static void lvta_add(unsigned char tag) {
@@ -88,11 +92,24 @@ static const char *lvta_qname(int q) {
     return q == TD_DQ_SAME ? TR("Same as Streaming") : TR(qnames[q >= 0 && q < TD_Q_COUNT ? q : TD_Q_LOSSLESS]);
 }
 
+static const char *lvta_size(int i) {
+    int mb = tda_cache_mb(i);
+    m1_fmt(lvta.size_sub[i], sizeof lvta.size_sub[i], TR(mb < 1024 ? "%d MB" : "%d GB"), mb < 1024 ? mb : mb / 1024);
+    return lvta.size_sub[i];
+}
+
 static void lvta_item(int i, lvc_item *out) {
     int q = lvta.view == LVTA_V_QDL ? tda_dl_quality_get() : tda_quality_get();
     unsigned char tag;
     if (i < 0 || i >= lvta.nrows) return;
     tag = lvta.rows[i];
+    if (tag >= LVTA_IT_SIZE0) {
+        out->kind = LVC_ROW;
+        out->title = lvta_size(tag - LVTA_IT_SIZE0);
+        out->tail = LVC_TAIL_CHECK;
+        out->val = tda_cache_size_get() == tag - LVTA_IT_SIZE0;
+        return;
+    }
     switch (tag) {
     case LVTA_IT_HERO:
         out->kind = LVC_CUSTOM, out->tail = LVC_CUST_BIGHERO;
@@ -168,6 +185,19 @@ static void lvta_item(int i, lvc_item *out) {
         out->kind = LVC_HDR;
         out->title = TR("Downloads");
         break;
+    case LVTA_IT_CSIZE:
+        out->kind = LVC_ROW;
+        out->title = TR("Audio Cache Size");
+        out->sub = lvta_size(tda_cache_size_get());
+        out->tail = LVC_TAIL_CHEVRON;
+        break;
+    case LVTA_IT_EXPORT:
+        out->kind = LVC_ROW;
+        out->title = TR(lvta.exporting ? "Stop Export" : "Export Downloads");
+        out->sub = lvta.exporting ? lvta.exp_sub : TR("Copies to the TIDAL folder");
+        out->tail = lvta.exporting ? LVC_TAIL_SPINNER : LVC_TAIL_NONE;
+        if (!lvta.dl_cnt && !lvta.exporting) out->flags = LVC_F_DIM;
+        break;
     case LVTA_IT_CACHE:
         out->kind = LVC_ROW;
         out->title = TR("Clear Audio Cache");
@@ -234,12 +264,26 @@ static void lvta_fmt_storage(char *out, unsigned cap, unsigned kb, int cnt) {
 static void lvta_sync_cache(void) {
     unsigned kb = 0, dkb = 0;
     int cnt = 0, dcnt = 0;
-    tda_cache_stats(&kb, &cnt);
-    lvta.cache_cnt = cnt;
-    lvta_fmt_storage(lvta.cache_sub, sizeof lvta.cache_sub, kb, cnt);
+    if (tda_cache_stats(&kb, &cnt)) { /* else what was known stays */
+        lvta.cache_cnt = cnt;
+        lvta_fmt_storage(lvta.cache_sub, sizeof lvta.cache_sub, kb, cnt);
+    }
     tda_dl_stats(&dkb, &dcnt);
     lvta.dl_cnt = dcnt;
     lvta_fmt_storage(lvta.dl_sub, sizeof lvta.dl_sub, dkb, dcnt);
+}
+
+/* 1: the export's row changed. */
+static int lvta_sync_export(void) {
+    int done = 0, total = 0, on = tdx_running(&done, &total), was = lvta.exporting;
+    if (on == was && (!on || done == lvta.exp_done)) return 0;
+    lvta.exporting = on, lvta.exp_done = done;
+    snprintf(lvta.exp_sub, sizeof lvta.exp_sub, "%d / %d", done, total);
+    return 1;
+}
+
+static int lvta_sub_view(void) {
+    return lvta.view == LVTA_V_QSTREAM || lvta.view == LVTA_V_QDL || lvta.view == LVTA_V_CSIZE;
 }
 
 static void lvta_rebuild(void) {
@@ -264,22 +308,32 @@ static void lvta_rebuild(void) {
         lvta_add(LVTA_IT_Q_LOSSLESS);
         lvta_add(LVTA_IT_Q_HIGH);
         lvta_add(LVTA_IT_Q_LOW);
+    } else if (lvta.view == LVTA_V_CSIZE) {
+        int i;
+        lvta.m.title = TR("Audio Cache Size");
+        lvta.m.large_title = 1;
+        lvta.m.can_edge_pop = 1;
+        for (i = 0; i < TD_CACHE_SIZES; ++i) lvta_add((unsigned char)(LVTA_IT_SIZE0 + i));
     } else {
         td_conf_t c;
         tda_conf_get(&c);
         snprintf(lvta.user, sizeof lvta.user, "%s", c.username);
         lvta.region[0] = 0;
         if (c.country_code[0]) snprintf(lvta.region, sizeof lvta.region, "%s · %s", TR("Region"), c.country_code);
+        lvta.pruning = tda_cache_pruning(); /* before the size is read: lvta_work reads it again when they are gone */
         lvta_sync_cache();
+        (void)lvta_sync_export();
         lvta.m.title = TR("Settings");
         lvta.m.large_title = 1;
         lvta_add(LVTA_IT_WHO);
         lvta_add(LVTA_IT_QHEAD);
         lvta_add(LVTA_IT_AUTOPLAY);
         lvta_add(LVTA_IT_QSTREAM);
+        lvta_add(LVTA_IT_CSIZE);
         lvta_add(LVTA_IT_CACHE);
         lvta_add(LVTA_IT_DHEAD);
         lvta_add(LVTA_IT_QDL);
+        lvta_add(LVTA_IT_EXPORT);
         lvta_add(LVTA_IT_DOWNLOADS);
         lvta_add(LVTA_IT_AHEAD);
         lvta_add(LVTA_IT_REFRESH);
@@ -306,7 +360,7 @@ static void lvta_start_auth(void) {
 static void lvta_act(int what, int arg) {
     if (lvta.modal || lvp_act(what, arg)) return;
     if (what == LVU_BACK || what == LVC_BACK || what == LVC_BACK_POP) {
-        if (lvta.view == LVTA_V_QSTREAM || lvta.view == LVTA_V_QDL) {
+        if (lvta_sub_view()) {
             lvta.view = LVTA_V_ACCOUNT;
             lvta_rebuild();
             lvc_reload(&lvta.m, lvta.acc_off, -1);
@@ -320,6 +374,11 @@ static void lvta_act(int what, int arg) {
         return;
     }
     if (what != LVC_TAP || arg < 0 || arg >= lvta.nrows) return;
+    if (lvta.rows[arg] >= LVTA_IT_SIZE0) {
+        if (tda_cache_size_set(lvta.rows[arg] - LVTA_IT_SIZE0) != 0) pod_toast(TR("Failed"));
+        lvc_redraw();
+        return;
+    }
     switch (lvta.rows[arg]) {
     case LVTA_IT_RETRY:
         lvta_start_auth();
@@ -332,8 +391,11 @@ static void lvta_act(int what, int arg) {
         break;
     case LVTA_IT_QSTREAM:
     case LVTA_IT_QDL:
+    case LVTA_IT_CSIZE:
         lvta.acc_off = lvc_off();
-        lvta.view = lvta.rows[arg] == LVTA_IT_QDL ? LVTA_V_QDL : LVTA_V_QSTREAM;
+        lvta.view = lvta.rows[arg] == LVTA_IT_QDL     ? LVTA_V_QDL
+                    : lvta.rows[arg] == LVTA_IT_CSIZE ? LVTA_V_CSIZE
+                                                      : LVTA_V_QSTREAM;
         lvta_rebuild();
         lvc_reload(&lvta.m, 0, +1);
         break;
@@ -357,11 +419,17 @@ static void lvta_act(int what, int arg) {
     }
     case LVTA_IT_CACHE:
         if (lvta.cache_cnt > 0) {
-            tda_cache_clear();
-            pod_toast(TR("Audio cache cleared"));
+            pod_toast(TR(tda_cache_clear() ? "Audio cache cleared" : "Failed"));
             lvta_rebuild();
             lvc_redraw();
         }
+        break;
+    case LVTA_IT_EXPORT:
+        if (lvta.exporting)
+            tdx_cancel();
+        else if (lvta.dl_cnt > 0)
+            (void)tdx_start((const char *)0);
+        if (lvta_sync_export()) lvc_redraw();
         break;
     case LVTA_IT_DOWNLOADS:
         if (lvta.dl_cnt > 0) {
@@ -426,6 +494,12 @@ static int lvta_work(void) {
     }
 
     if (lvta.view == LVTA_V_ACCOUNT) {
+        int pruning = tda_cache_pruning();
+        if (lvta.pruning && !pruning)
+            lvta_rebuild(), lvc_redraw(); /* (the size under Clear Audio Cache) */
+        else
+            lvta.pruning = pruning;
+        if (lvta_sync_export()) lvc_redraw();
         if (lvta.refreshing) {
             int code = TD_OK, st = tda_state(TD_K_REFRESH, "", &code);
             if (st != TD_ST_LOAD && st != TD_ST_NONE) {

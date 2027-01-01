@@ -57,9 +57,9 @@ class PM(ListMachine):
         ret = None
         if name == 'opendir':
             path = self.read_cstr(a0); self.calls.append(('opendir', path))
-            if path in self.dirs:
+            if path in self.dirs and ('opendir', path) not in self.fail:
                 ret = self.alloc(8); self.dh[ret] = [self.kids(path), 0]
-            else: ret = 0
+            else: ret = 0; self.set_errno(5 if ('opendir', path) in self.fail else 2)
         elif name == 'readdir':
             d = self.dh[a0]
             if d[1] < len(d[0]):

@@ -22,7 +22,7 @@
 #define TD_DETAIL_SLOTS 12 /* TIDAL's home alone reads six */
 #define TD_URL_CACHE 8
 #define TD_ACACHE_SLOTS 256
-#define TD_AUDIO_CACHE_MAX_KB (1024u * 1024u) /* 1 GiB LRU cap on SD card */
+#define TD_CACHE_SIZE_DEF 1 /* 1 GB */
 #define TD_CACHE_DELAY_MS 3000 /* wait 3 s after play start before background caching */
 #define TD_PSTAR_SLOTS TD_SLOTS
 #define TD_URL_TTL_MS 600000u /* 10 min URL cache for instant output reroute */
@@ -266,6 +266,8 @@ static struct {
     int mut_head, mut_tail;
     unsigned mut_timer, mut_until, pl_ver_seq;
     int row_offline, row_card;
+    volatile int cache_size; /* tda_cache_size_get's, plus 1; 0: not read yet */
+    volatile int pruning, prune_seq; /* prune_seq: a size was chosen */
 } td __attribute__((section(".scratch")));
 
 static void td_lock(void) {
@@ -382,6 +384,7 @@ static unsigned td_acache_name_hash(const char *name) {
     return m1_fnv(FNV_SEED, stem) | 1u;
 }
 
+/* No limit of its own: the size setting and the card's folder are. A song left out could not be played offline. */
 static void td_acache_add_locked(unsigned h) {
     int i, empty = -1;
     if (!h) return;
@@ -396,8 +399,6 @@ static void td_acache_add_locked(unsigned h) {
     if (td.acache_n >= td.acache_cap) {
         int ncap = td.acache_cap ? td.acache_cap * 2 : TD_ACACHE_SLOTS;
         unsigned *nv;
-        if (ncap > 4096) ncap = 4096;
-        if (td.acache_n >= ncap) return;
         nv = (unsigned *)calloc((unsigned)ncap, sizeof *nv);
         if (!nv) return;
         if (td.acache_set && td.acache_n > 0) memcpy(nv, td.acache_set, (unsigned)td.acache_n * sizeof *nv);
@@ -415,14 +416,22 @@ static void td_acache_del_locked(unsigned h) {
         if (td.acache_set[i] == h) td.acache_set[i] = 0;
 }
 
+static int td_errno_absent(void) {
+    int e = *__errno_location();
+    return e == 2 /* ENOENT */ || e == 20 /* ENOTDIR */;
+}
+
 static void td_acache_ensure_scanned(void) {
     void *d;
     char *ent;
     if (td.acache_ready || !m1_card_mounted()) return;
     td.acache_ready = 1;
     d = opendir(TD_AUDIO_DIR);
-    if (!d) return;
-    while ((ent = readdir(d)) != (char *)0) {
+    if (!d) {
+        if (!td_errno_absent()) td.acache_ready = 0; /* the card may read again later */
+        return;
+    }
+    for (*__errno_location() = 0; (ent = readdir(d)) != (char *)0; *__errno_location() = 0) {
         unsigned h = td_acache_name_hash(ent + 11);
         if (h) {
             td_lock();
@@ -430,6 +439,7 @@ static void td_acache_ensure_scanned(void) {
             td_unlock();
         }
     }
+    if (*__errno_location()) td.acache_ready = 0;
     closedir(d);
 }
 
@@ -455,11 +465,6 @@ int tda_audio_cached(const char *id) {
 }
 
 enum { TD_AF_CORRUPT = 0, TD_AF_OK = 1, TD_AF_IOERR = -1 };
-
-static int td_errno_absent(void) {
-    int e = *__errno_location();
-    return e == 2 /* ENOENT */ || e == 20 /* ENOTDIR */;
-}
 
 static long td_file_size(const char *path) {
     int fd = open(path, O_RDONLY, 0);
@@ -512,6 +517,12 @@ static const char *td_lyrics_dir(void) {
     mkdir(CARD_DIR "/tidal", 0755);
     mkdir(TD_LYRICS_DIR, 0755);
     return TD_LYRICS_DIR;
+}
+
+void tda_lyrics_file(const char *id, char *out, unsigned cap) { snprintf(out, cap, "%s/%s.lrc", TD_LYRICS_DIR, id); }
+
+void tda_cover_file(const char *uuid, char *out, unsigned cap) {
+    snprintf(out, cap, "%s/%08x.jpg", TD_COV_DIR_CARD, td_hash(uuid));
 }
 
 void tda_ensure_dir(void) {
@@ -580,17 +591,17 @@ static unsigned td_stat_size_mtime(const char *path, unsigned *mtime_out) {
     return sz;
 }
 
-void tda_cache_stats(unsigned *kb_out, int *count_out) {
+int tda_cache_stats(unsigned *kb_out, int *count_out) {
     void *d;
     char *ent, full[160];
     unsigned kb = 0;
-    int cnt = 0;
+    int cnt = 0, ok;
     if (kb_out) *kb_out = 0;
     if (count_out) *count_out = 0;
-    if (!m1_card_mounted()) return;
+    if (!m1_card_mounted()) return 1;
     d = opendir(TD_AUDIO_DIR);
-    if (!d) return;
-    while ((ent = readdir(d)) != (char *)0) {
+    if (!d) return td_errno_absent();
+    for (*__errno_location() = 0; (ent = readdir(d)) != (char *)0; *__errno_location() = 0) {
         const char *name = ent + 11;
         unsigned sz;
         if (!td_acache_name_hash(name)) continue;
@@ -598,33 +609,43 @@ void tda_cache_stats(unsigned *kb_out, int *count_out) {
         sz = td_stat_size_mtime(full, (unsigned *)0);
         if (sz) kb += (sz + 1023u) / 1024u, ++cnt;
     }
+    ok = !*__errno_location();
     closedir(d);
     if (kb_out) *kb_out = kb;
     if (count_out) *count_out = cnt;
+    return ok;
+}
+
+/* A cached file goes: 1 it is gone, 0 the card kept it, and then it still counts as cached. */
+static int td_cache_unlink(const char *name) {
+    char full[160];
+    snprintf(full, sizeof full, "%s/%s", TD_AUDIO_DIR, name);
+    return unlink(full) == 0 || td_errno_absent();
 }
 
 int tda_cache_clear(void) {
     void *d;
-    char *ent, full[160];
-    int removed = 0;
+    char *ent;
+    int ok = 1;
     m1_cancel_bump(&td.cache_drop);
-    td_lock();
-    free(td.acache_set);
-    td.acache_set = (unsigned *)0, td.acache_n = td.acache_cap = 0;
-    td.acache_ready = 1;
-    td_unlock();
     if (!m1_card_mounted()) return 0;
     d = opendir(TD_AUDIO_DIR);
-    if (!d) return 0;
-    while ((ent = readdir(d)) != (char *)0) {
+    if (!d) return td_errno_absent();
+    for (*__errno_location() = 0; (ent = readdir(d)) != (char *)0; *__errno_location() = 0) {
         const char *name = ent + 11;
         if (name[0] == '.' && (!name[1] || (name[1] == '.' && !name[2]))) continue;
-        snprintf(full, sizeof full, "%s/%s", TD_AUDIO_DIR, name);
-        if (unlink(full) == 0) ++removed;
+        if (!td_cache_unlink(name)) {
+            ok = 0;
+            continue;
+        }
+        td_lock();
+        td_acache_del_locked(td_acache_name_hash(name));
+        td_unlock();
     }
+    if (*__errno_location()) ok = 0;
     closedir(d);
     td_mark();
-    return removed;
+    return ok;
 }
 
 typedef struct {
@@ -632,16 +653,41 @@ typedef struct {
     unsigned kb, mtime;
 } td_cent_t;
 
-static void td_cache_prune(const char *keep_id, int keep_q) {
+/* The songs the player has the cached files of, which eviction leaves: the playing one and the one handed to it ahead. The
+ * mutex is held from the choice of a file until it is gone, so that a song is noted either before the choice or after. */
+static char td_keep[2][TD_ID] __attribute__((section(".scratch")));
+static unsigned td_keep_mutex[8] __attribute__((section(".scratch"), aligned(8)));
+
+/* Before the song's file is looked for. "": none (for the playing one: no more TIDAL). */
+static void td_keep_song(int ahead, const char *id) {
+    pthread_mutex_lock(td_keep_mutex);
+    if (!ahead) td_keep[1][0] = 0;
+    td_str_copy(td_keep[ahead], sizeof td_keep[ahead], id);
+    pthread_mutex_unlock(td_keep_mutex);
+}
+
+/* In any quality: the setting may have changed since the song started. */
+static int td_kept(const char *name) {
+    int i;
+    for (i = 0; i < 2; ++i) {
+        unsigned n = (unsigned)strlen(td_keep[i]);
+        if (n && sbn_prefix(name, td_keep[i]) && name[n] == '_') return 1;
+    }
+    return 0;
+}
+
+/* TIDAL's worker and td_prune_main: one at a time, or each would delete for the files the other has counted too. */
+static unsigned td_prune_mutex[8] __attribute__((section(".scratch"), aligned(8)));
+
+static void td_cache_prune_locked(void) {
     void *d;
-    char *ent, full[160], keep_pre[TD_ID + 10];
+    char *ent, full[160];
     td_cent_t *v;
     int n = 0, cap = TD_ACACHE_SLOTS, i;
     unsigned total_kb = 0;
     if (!m1_card_mounted()) return;
     v = (td_cent_t *)calloc((unsigned)cap, sizeof *v);
     if (!v) return;
-    snprintf(keep_pre, sizeof keep_pre, "%s_q%d.", keep_id ? keep_id : "", keep_q);
     d = opendir(TD_AUDIO_DIR);
     if (d) {
         while ((ent = readdir(d)) != (char *)0) {
@@ -668,23 +714,73 @@ static void td_cache_prune(const char *keep_id, int keep_q) {
         }
         closedir(d);
     }
-    while (total_kb > TD_AUDIO_CACHE_MAX_KB) {
-        int pick = -1;
-        for (i = 0; i < n; ++i) {
-            if (!v[i].name[0]) continue;
-            if (keep_id && keep_id[0] && sbn_prefix(v[i].name, keep_pre)) continue;
-            if (pick < 0 || v[i].mtime < v[pick].mtime) pick = i;
-        }
+    while (total_kb > (unsigned)tda_cache_mb(tda_cache_size_get()) * 1024u) {
+        int pick = -1, gone = 0;
+        pthread_mutex_lock(td_keep_mutex);
+        for (i = 0; i < n; ++i)
+            if (v[i].name[0] && (pick < 0 || v[i].mtime < v[pick].mtime) && !td_kept(v[i].name)) pick = i;
+        if (pick >= 0) gone = td_cache_unlink(v[pick].name);
+        pthread_mutex_unlock(td_keep_mutex);
         if (pick < 0) break;
-        snprintf(full, sizeof full, "%s/%s", TD_AUDIO_DIR, v[pick].name);
-        unlink(full);
-        td_lock();
-        td_acache_del_locked(td_acache_name_hash(v[pick].name));
-        td_unlock();
-        total_kb = total_kb > v[pick].kb ? total_kb - v[pick].kb : 0;
+        if (gone) {
+            td_lock();
+            td_acache_del_locked(td_acache_name_hash(v[pick].name));
+            td_unlock();
+            total_kb = total_kb > v[pick].kb ? total_kb - v[pick].kb : 0;
+        }
         v[pick].name[0] = 0;
     }
     free(v);
+}
+
+static void td_cache_prune(void) {
+    pthread_mutex_lock(td_prune_mutex);
+    td_cache_prune_locked();
+    pthread_mutex_unlock(td_prune_mutex);
+}
+
+int tda_cache_mb(int i) { return i >= 0 && i < TD_CACHE_SIZES ? 512 << i : 512 << TD_CACHE_SIZE_DEF; }
+
+int tda_cache_size_get(void) {
+    if (!td.cache_size) {
+        int v = set_read(TD_CACHE_SIZE_FILE, '0' + TD_CACHE_SIZE_DEF) - '0';
+        /* (a size chosen since the file was read stays) */
+        (void)__sync_bool_compare_and_swap(&td.cache_size, 0,
+                                           (v >= 0 && v < TD_CACHE_SIZES ? v : TD_CACHE_SIZE_DEF) + 1);
+    }
+    return td.cache_size - 1;
+}
+
+int tda_cache_pruning(void) { return td.pruning; }
+
+static void *td_prune_main(void *arg) {
+    int seq;
+    (void)arg;
+    do { /* a size chosen after the last file went, but before pruning was 0, has no thread of its own */
+        seq = td.prune_seq;
+        td_cache_prune();
+        td_mark();
+        __sync_synchronize();
+        td.pruning = 0;
+        __sync_synchronize();
+    } while (seq != td.prune_seq && __sync_bool_compare_and_swap(&td.pruning, 0, 1));
+    return (void *)0;
+}
+
+int tda_cache_size_set(int i) {
+    int was = tda_cache_size_get();
+    unsigned long th = 0;
+    if (i < 0 || i >= TD_CACHE_SIZES) return -1;
+    if (i == was) return 0;
+    if (home_set_digit(TD_CACHE_SIZE_FILE, i, TD_CACHE_SIZES - 1) < 0) return -1;
+    td.cache_size = i + 1;
+    ++td.prune_seq;
+    if (i > was || !__sync_bool_compare_and_swap(&td.pruning, 0, 1)) return 0; /* (td_prune_main) */
+    if (pthread_create(&th, (const void *)0, td_prune_main, (void *)0))
+        td.pruning = 0; /* the next cached song does it */
+    else
+        pthread_detach(th);
+    return 0;
 }
 
 static void td_dl_dash_drop(void) {
@@ -770,8 +866,7 @@ static int td_fetch_audio_file(td_conf_t *c, sbn_sink_t *sink, const char *tid, 
     return r;
 }
 
-static void td_cache_one(td_conf_t *c, sbn_sink_t *sink, const char *tid, int q, const char *keep_id,
-                         const m1_ctok_t *cancel) {
+static void td_cache_one(td_conf_t *c, sbn_sink_t *sink, const char *tid, int q, const m1_ctok_t *cancel) {
     char path[160];
     const char *dir;
     if (m1_ctok_cancelled(cancel) || !tid || !tid[0] || get_wifisignal() <= 0) return;
@@ -782,7 +877,7 @@ static void td_cache_one(td_conf_t *c, sbn_sink_t *sink, const char *tid, int q,
         td_lock();
         td_acache_add_locked(td_acache_key_hash(tid, q));
         td_unlock();
-        td_cache_prune(keep_id, q);
+        td_cache_prune();
         td_mark();
     }
 }
@@ -804,10 +899,10 @@ static void td_run_cache(td_conf_t *c, sbn_sink_t *sink, const td_slot_t *s) {
     cancel.pmine = s->ver; /* as it was when the prefetch was asked for (td_cache_tick) */
     __sync_synchronize();
     if (td_job_waiting(TD_J_CACHE)) return;
-    td_cache_one(c, sink, cur_id, q, cur_id, &cancel);
+    td_cache_one(c, sink, cur_id, q, &cancel);
     if (!m1_ctok_cancelled(&cancel) && next_id && next_id[0] && strcmp(next_id, cur_id) != 0) {
         int have_ly;
-        td_cache_one(c, sink, next_id, q, cur_id, &cancel);
+        td_cache_one(c, sink, next_id, q, &cancel);
         td_lock();
         have_ly = td_ly_has_locked(next_id) >= 0;
         td_unlock();
@@ -1836,6 +1931,26 @@ int tda_dl_albums(td_albums_t *out) {
     }
     td_unlock();
     return out->n;
+}
+
+static int td_album_artist_in(const td_albums_t *a, const char *id, char *out, unsigned cap) {
+    int i;
+    for (i = 0; a->v && i < a->n; ++i)
+        if (a->v[i].artist[0] && !strcmp(a->v[i].id, id)) {
+            td_str_copy(out, cap, a->v[i].artist);
+            return 1;
+        }
+    return 0;
+}
+
+int tda_album_artist(const char *album_id, char *out, unsigned cap) {
+    int i, hit;
+    td_lock();
+    hit =
+        td_album_artist_in(&td.col_albums, album_id, out, cap) || td_album_artist_in(&td.sr_albums, album_id, out, cap);
+    for (i = 0; !hit && i < TD_DETAIL_SLOTS; ++i) hit = td_album_artist_in(&td.detail[i].albums, album_id, out, cap);
+    td_unlock();
+    return hit;
 }
 
 int tda_dl_album_tracks(const char *album_id, td_tracks_t *out) {
@@ -4875,8 +4990,7 @@ int tda_stream_info(const char *id, td_stream_info_t *out) {
     return hit;
 }
 
-void tda_cancel_play(void) {
-    if (!td.active) return;
+static void td_play_off(void) {
     td.skip_n = 0;
     m1_timer_stop(&td.skip_timer);
     m1_cancel_bump(&td.cache_drop);
@@ -4888,6 +5002,13 @@ void tda_cancel_play(void) {
     td_unlock();
     m1_timer_stop(&td.p_timer);
     m1_timer_stop(&td.c_timer);
+}
+
+/* The player goes on to something else. */
+void tda_cancel_play(void) {
+    if (!td.active) return;
+    td_play_off();
+    td_keep_song(0, "");
 }
 
 static void td_next_queue_id(char *out, unsigned cap) {
@@ -5082,6 +5203,7 @@ static int td_begin_track(const char *track_id, int resume, int paused) {
     int r, is_dl = 0;
     td_ensure_loaded();
     m1_timer_stop(&td.skip_timer);
+    td_keep_song(0, track_id);
     if ((is_dl = tda_dl_path(track_id, cached, sizeof cached)) ||
         tda_audio_path(track_id, td.quality, cached, sizeof cached)) {
         td.p_busy = 0;
@@ -5185,6 +5307,7 @@ int td_joinable(void *rec, int playing) {
 
 int td_local_path(void *rec, char *out, unsigned cap) {
     const char *path = rec ? P(rec, REC_PATH) : (const char *)0;
+    td_keep_song(1, td_is_path(path) ? path + 5 : "");
     if (!td_is_path(path)) return -1;
     return tda_dl_path(path + 5, out, cap) || tda_audio_path(path + 5, td.quality, out, cap);
 }
@@ -5200,6 +5323,7 @@ void td_went_on(void) {
     }
     td.p_busy = td.p_fail = td.skip_n = 0;
     td.p_file = 1;
+    td_keep_song(0, path + 5);
     if (get_wifisignal() > 0) td_ask_lyrics(path + 5);
     td_sched_cache(path + 5);
     td_awake_arm();
@@ -5230,7 +5354,7 @@ int td_save_stop(void) {
     }
     if ((td.p_busy || st == 2 || st == 3) && (rec = cc_playing()) != (void *)0)
         td_str_copy(td.save_id, sizeof td.save_id, P(rec, REC_PATH) + 5);
-    tda_cancel_play();
+    td_play_off(); /* (td_save_start goes on with the song) */
     mclStop();
     return 1;
 }

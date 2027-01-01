@@ -53,7 +53,8 @@ enum {
     LS_ACT_CANCEL_DL,
     LS_ACT_UNFAVORITE, /* Undo Favorite: LS_ACT_FAVORITE sets the star, this clears it (the caller's wish, not a toggle of what the source thinks) */
     LS_ACT_DOWNLOAD_ALL, /* Download Album / Download Playlist: `rec` is not a record but the page's list (a deque of records, list order); every track not on the card and not already queued is queued, and the one toast is the source's */
-    LS_ACT_CANCEL_ALL_DL /* the Downloaded page's Clear: every waiting and running download leaves the queue (rec is not read) */
+    LS_ACT_CANCEL_ALL_DL, /* the Downloaded page's Clear: every waiting and running download leaves the queue (rec is not read) */
+    LS_ACT_EXPORT /* a downloaded TIDAL album (patch/tdexport.h) */
 }; /* (cancel: a waiting or running download) */
 
 /* The controls a source's pages offer in their navbar and cards (lib_src_t.caps): a page shows one only when the source has it. The stock library (a NULL source, or &lib_stock) has them

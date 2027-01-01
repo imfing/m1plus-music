@@ -1903,6 +1903,7 @@ class Machine:
             p = self.read_cstr(a0); self.calls.append(('opendir', p)); ret = 0
             if p in self.listing and ('opendir', p) not in self.fail:
                 ret = self.alloc(4); self.open_dirs[ret] = list(self.listing[p])[:self.dir_stop.get(p)]
+            else: self.set_errno(5 if ('opendir', p) in self.fail else 2)
         elif name == 'readdir':   # struct dirent (32-bit): d_type at 10, d_name at 11
             ret = 0
             if self.open_dirs.get(a0):
@@ -1989,12 +1990,12 @@ class Machine:
             else: ret = -1
         elif name == 'unlink':
             p = self.fsname(self.read_cstr(a0))
-            if ('unlink', p) in self.fail: ret = -1
+            if ('unlink', p) in self.fail: ret = -1; self.set_errno(5)
             else:
                 self.files.pop(p, None); self.present.discard(p)
                 ret = 0 if self.fs.pop(p, None) is not None else ret
             parent = p.rsplit('/', 1)[0]
-            if parent in self.listing:   # the directory forgets what was unlinked
+            if parent in self.listing and ('unlink', p) not in self.fail:   # the directory forgets what was unlinked
                 self.listing[parent] = [e for e in self.listing[parent] if f'{parent}/{e[0]}' != p]
             self.calls.append(('unlink', p))
         elif name == 'mkdir':

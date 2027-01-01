@@ -2763,7 +2763,7 @@ def recovery_tests(ctx):
             return
         return orig_h2(u, address, size, ud)
     m._hook = busy_hook
-    m.call(PSYMS['lvta_act'], a0=210, a1=10, count=BIG)  # LVC_TAP=210, row 10=LVTA_IT_SIGNOUT
+    m.call(PSYMS['lvta_act'], a0=210, a1=12, count=BIG)  # LVC_TAP=210, row 12=LVTA_IT_SIGNOUT
     m.clock += 500
     m.tick(4)
     expect(len(toasts) >= 1 and m.call(PSYMS['lvh_is_top'], count=BIG) == 1,
@@ -3569,6 +3569,12 @@ def cache_index_tests(ctx):
     expect(m13.call(PSYMS['tda_audio_cached'], a0=m13.cstr('tr269'), count=BIG) == 1
            and m13.call(PSYMS['tda_audio_cached'], a0=m13.cstr('tr0'), count=BIG) == 1,
            'audio cache offline index grows beyond 256 files cleanly')
+    # Nor does it end at 4096: the largest cache holds more short songs of a low quality
+    m = R.machine(); m.call(PSYMS['tda_quality_set'], a0=1, count=BIG)
+    m.dirs.add('/mnt/mmc/.m1plus/tidal/cache')
+    m.fs.update({f'/mnt/mmc/.m1plus/tidal/cache/tr{k}_q1.m4a': b'' for k in range(5500)})
+    got = [m.call(PSYMS['tda_audio_cached'], a0=m.cstr(f'tr{k}'), count=10 * BIG) for k in range(5501)]
+    expect(got == [1] * 5500 + [0], f'every file of a full cache is known ({sum(got)})')
 
 
 def download_yield_tests(ctx):
@@ -5090,7 +5096,7 @@ def dl_quality_albums_rename_tests(ctx):
 
     # Settings sub-pickers for Streaming Quality and Download Quality open and navigate back
     m.call(PSYMS['lvtd_account_open'], count=BIG); m.settle()
-    m.call(PSYMS['lvta_act'], a0=210, a1=6, count=BIG); m.settle()  # row 6 = LVTA_IT_QDL
+    m.call(PSYMS['lvta_act'], a0=210, a1=7, count=BIG); m.settle()  # row 7 = LVTA_IT_QDL
     item = m.alloc(128)
     m.call(PSYMS['lvta_item'], a0=0, a1=item, count=BIG)
     expect(m.read_cstr(m.word(item + 4)) == 'Same as Streaming', 'Download Quality picker starts with Same as Streaming')
@@ -5179,6 +5185,657 @@ def dl_quality_albums_rename_tests(ctx):
     m.call(PSYMS['tda_free_playlists'], a0=cp)
     expect(any('title=New%20Name' in b for _, b in ren_ops) and new_t == 'New Name',
            f'tda_playlist_rename posts new title and updates local collection ({ren_ops}, {new_t!r})')
+
+def _settings_row(m, title):
+    """The row of TIDAL's settings (or its picker) with this title, and its item."""
+    item = m.alloc(128)
+    for i in range(16):
+        m.u.mem_write(item, bytes(128))
+        m.call(PSYMS['lvta_item'], a0=i, a1=item, count=BIG)
+        p = m.word(item + 4)
+        if p and m.read_cstr(p) == title: return i
+    return -1
+
+
+def cache_size_tests(ctx):
+    """Audio Cache Size: the size is kept, a smaller one evicts the oldest files at once but not the playing song."""
+    expect = ctx.expect
+    CACHE, FILE = '/mnt/mmc/.m1plus/tidal/cache/', '/mnt/data/m1plus/tidal-cache-size'
+    m = LVTD(signed_in=True)
+    m.thread = None
+    get = lambda: m.call(PSYMS['tda_cache_mb'], a0=m.call(PSYMS['tda_cache_size_get'], count=BIG), count=BIG)
+    expect(get() == 1024, f'1 GB unless it was chosen ({get()})')
+    m.db = dict(m.db)
+    for k, mb in (('1', 400), ('2', 300), ('3', 200)):
+        m.fs[f'{CACHE}{k}_q2.flac'] = _fake_flac(8192)
+        m.db[f'{CACHE}{k}_q2.flac'] = [1000 + int(k), 0, mb << 20]
+    m.listing[CACHE[:-1]] = [(f'{k}_q2.flac', 8) for k in '213']
+    m.call(PSYMS['lvtd_account_open'], count=BIG); m.settle()
+    m.call(PSYMS['lvta_act'], a0=210, a1=_settings_row(m, 'Audio Cache Size'), count=BIG); m.settle()
+    row = _settings_row(m, '512 MB')
+    expect(row == 0 and _settings_row(m, '16 GB') == 5, f'the picker lists 512 MB to 16 GB ({row})')
+    m.call(PSYMS['lvta_act'], a0=210, a1=row, count=BIG)
+    _drain(m)
+    left = sorted(k[len(CACHE):] for k in m.fs if k.startswith(CACHE))
+    expect(m.fs.get(FILE) == b'0\n' and get() == 512 and left == ['2_q2.flac', '3_q2.flac'], f'512 MB: the oldest file goes ({m.fs.get(FILE)}, {left})')
+    m.call(PSYMS['tda_cache_size_set'], a0=4, count=BIG)
+    expect(m.thread is None and get() == 8192, 'a larger size deletes nothing')
+    m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
+    # The oldest file is the one playing, with and without Wi-Fi
+    for wifi in (4, 0):
+        m = R.machine(); m.wifi, m.thread = wifi, None
+        m.fs['/mnt/data/tidal.conf'] = _signed_conf_bytes()
+        m.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+        m.dirs.add(CACHE[:-1])
+        for k in '12':
+            m.fs[f'{CACHE}{k}_q2.flac'] = _fake_flac(8192)
+            m.mtime[f'{CACHE}{k}_q2.flac'], m.sizes[f'{CACHE}{k}_q2.flac'] = 1000 + int(k), 400 << 20
+        t = _track(m, '1')
+        _set_playing(m, _rec_at(m, 'td://1', rid=m.call(PSYMS['tda_queue_add'], a0=t), meta='t\t200\t\t\t\t0'))
+        expect(m.call(PSYMS['td_start_player'], count=BIG) == 1 and any(q[0] == 'start' and q[1] == f'{CACHE}1_q2.flac' for q in m.proc), f'the cached song plays ({m.proc})')
+        m.thread = None
+        m.call(PSYMS['tda_cache_size_set'], a0=0, count=BIG)
+        _drain(m)
+        left = sorted(k[len(CACHE):] for k in m.fs if k.startswith(CACHE))
+        expect(left == ['1_q2.flac'], f'Wi-Fi {wifi}: the playing song stays, the other goes ({left})')
+    # Another song starts before the files go, or while they do; the next one was handed to the player ahead
+    for when in ('before', 'while', 'ahead'):
+        m = R.machine(); m.wifi, m.thread = 0, None
+        m.fs['/mnt/data/tidal.conf'] = _signed_conf_bytes()
+        m.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+        m.dirs.add(CACHE[:-1])
+        for k in '1234':
+            m.fs[f'{CACHE}{k}_q2.flac'] = _fake_flac(8192)
+            m.mtime[f'{CACHE}{k}_q2.flac'], m.sizes[f'{CACHE}{k}_q2.flac'] = 1000 + int(k), 400 << 20
+        def rec(k): return _rec_at(m, f'td://{k}', rid=m.call(PSYMS['tda_queue_add'], a0=_track(m, k)), meta='t\t200\t\t\t\t0')
+        songs = {k: rec(k) for k in '12'}
+        def start(k): _set_playing(m, songs[k]); m.call(PSYMS['td_start_player'], count=BIG)
+        start('1'); m.thread = None
+        if when == 'ahead': m.call(PSYMS['td_local_path'], a0=songs['2'], a1=m.alloc(160), a2=160, count=BIG)
+        m.call(PSYMS['tda_cache_size_set'], a0=0, count=BIG)
+        if when == 'before': th, m.thread = m.thread, None; start('2'); m.thread = th
+        if when == 'while':
+            orig = m._hook
+            def hook(u, address, size, ud):
+                if m.handlers.get(address) == 'unlink': u.mem_write(PSYMS['td_keep'], b'3\0')
+                return orig(u, address, size, ud)
+            m._hook = hook
+        _drain(m)
+        left = sorted(k[len(CACHE):] for k in m.fs if k.startswith(CACHE))
+        want = {'before': ['2_q2.flac'], 'while': ['3_q2.flac'], 'ahead': ['1_q2.flac', '2_q2.flac']}[when]
+        expect(left == want, f'{when}: what the player has stays ({left})')
+    # After TIDAL nothing is kept: a local song starts, one is joined, or the radio plays. An output change is no end
+    for how in ('start', 'join', 'radio', 'output'):
+        m = R.machine(); m.wifi, m.thread = 0, None
+        m.fs['/mnt/data/tidal.conf'] = _signed_conf_bytes()
+        m.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+        m.dirs.add(CACHE[:-1])
+        for k in '12':
+            m.fs[f'{CACHE}{k}_q2.flac'] = _fake_flac(8192)
+            m.mtime[f'{CACHE}{k}_q2.flac'], m.sizes[f'{CACHE}{k}_q2.flac'] = 1000 + int(k), 400 << 20
+        songs = [_rec_at(m, f'td://{k}', rid=m.call(PSYMS['tda_queue_add'], a0=_track(m, k)), meta='t\t200\t\t\t\t0') for k in '12']
+        _set_playing(m, songs[0]); m.call(PSYMS['td_start_player'], count=BIG)
+        m.call(PSYMS['td_local_path'], a0=songs[1], a1=m.alloc(160), a2=160, count=BIG)
+        if how == 'output': m.call(PSYMS['td_save_stop'], count=BIG)
+        elif how == 'radio': m.call(PSYMS['tda_cancel_play'], count=BIG)
+        else: _set_playing(m, _rec_at(m, '/mnt/mmc/a.flac', rid=5)); m.call(PSYMS['td_start_player' if how == 'start' else 'td_went_on'], count=BIG)
+        m.thread = None
+        m.call(PSYMS['tda_cache_size_set'], a0=0, count=BIG); _drain(m)
+        left = sorted(k[len(CACHE):] for k in m.fs if k.startswith(CACHE))
+        expect(left == (['1_q2.flac', '2_q2.flac'] if how == 'output' else ['2_q2.flac']), f'{how}: {left} left')
+    # A size chosen while the files of the one before go, at the last moment; two evictions never count at the same time
+    def full():
+        m = R.machine(); m.wifi, m.thread = 0, None
+        m.dirs.add(CACHE[:-1])
+        for k in '1234':
+            m.fs[f'{CACHE}{k}_q2.flac'] = _fake_flac(8192)
+            m.mtime[f'{CACHE}{k}_q2.flac'], m.sizes[f'{CACHE}{k}_q2.flac'] = 1000 + int(k), 400 << 20
+        return m
+    left = lambda m: sorted(k[len(CACHE):-8] for k in m.fs if k.startswith(CACHE))
+    for sizes in ((0,), (3, 0)):   # (or a larger one first)
+        m = full()
+        m.call(PSYMS['tda_cache_size_set'], a0=2, count=BIG); m.call(PSYMS['tda_cache_size_set'], a0=1, count=BIG)
+        def hook(u, address, size, ud, m=m, orig=m._hook, todo=list(sizes)):
+            if m.handlers.get(address) == 'free' and len(left(m)) == 2:   # (the list of the files: all that had to go are gone)
+                while todo: m.nested(PSYMS['tda_cache_size_set'], todo.pop(0))
+            return orig(u, address, size, ud)
+        m._hook = hook; _drain(m)
+        expect(left(m) == ['4'] and not m.call(PSYMS['tda_cache_pruning'], count=BIG), f'{sizes}: the last size counts ({left(m)})')
+    # A file the card does not let go still counts, for the size and as cached; the others make up for it
+    cached = lambda m: [k for k in '1234' if m.call(PSYMS['tda_audio_cached'], a0=m.cstr(k), count=BIG)]
+    for how in ('size', 'clear'):
+        m = full(); m.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+        m.fail.add(('unlink', f'{CACHE}1_q2.flac')); was = cached(m)
+        if how == 'size': m.call(PSYMS['tda_cache_size_set'], a0=0, count=BIG); _drain(m)
+        else: m.call(PSYMS['tda_cache_clear'], count=BIG)
+        expect(was == list('1234') and left(m) == ['1'] and cached(m) == ['1'], f'{how}: a file that stays is still cached ({was}, {left(m)}, {cached(m)})')
+    # A folder that cannot be listed, at once or half way, has lost no file it did not
+    for how in ('opendir', 'readdir'):
+        m = full(); m.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+        was = cached(m)
+        def hook(u, address, size, ud, m=m, orig=m._hook, n=[0]):
+            if m.handlers.get(address) == 'readdir':
+                n[0] += 1
+                if n[0] == 3: d = m.dh[u.reg_read(UC_MIPS_REG_A0)]; d[1] = len(d[0]); m.set_errno(5)
+            return orig(u, address, size, ud)
+        if how == 'opendir': m.fail.add(('opendir', CACHE[:-1]))
+        else: m._hook = hook
+        rc = m.call(PSYMS['tda_cache_clear'], count=BIG)
+        expect(was == list('1234') and not rc and len(left(m)) == (4 if how == 'opendir' else 2) and cached(m) == left(m), f'{how}: what stays is still cached ({rc}, {left(m)}, {cached(m)})')
+    m = full(); m.call(PSYMS['tda_quality_set'], a0=2, count=BIG); m.fail.add(('opendir', CACHE[:-1])); none = cached(m); m.fail.clear()
+    expect(none == [] and cached(m) == list('1234'), f'the files are found when the card reads again ({none}, {cached(m)})')
+    # So are all of them when the list ended half way, which the sizes tell
+    m = full(); m.call(PSYMS['tda_quality_set'], a0=2, count=BIG); broken = [True]
+    def hook(u, address, size, ud, m=m, orig=m._hook):
+        if m.handlers.get(address) == 'readdir' and broken:
+            d = m.dh[u.reg_read(UC_MIPS_REG_A0)]
+            if d[1] == 2: d[1] = len(d[0]); m.set_errno(5)
+        return orig(u, address, size, ud)
+    m._hook = hook
+    stats = lambda: m.call(PSYMS['tda_cache_stats'], a0=0, a1=0, count=BIG)
+    some, told = cached(m), stats(); broken.clear()
+    expect(len(some) == 2 and not told and cached(m) == list('1234') and stats() == 1, f'a list cut off is read again ({some}, {told}, {cached(m)})')
+    # Settings tells a clear that failed, and keeps the size
+    for fail in (('opendir', CACHE[:-1]), ('unlink', f'{CACHE}1_q2.flac'), None):
+        m = LVTD(signed_in=True); m.db = dict(m.db); told = []
+        for k, mb in (('1', 400), ('2', 300)):
+            m.fs[f'{CACHE}{k}_q2.flac'] = _fake_flac(8192); m.db[f'{CACHE}{k}_q2.flac'] = [1000 + int(k), 0, mb << 20]
+        m.listing[CACHE[:-1]] = [(f'{k}_q2.flac', 8) for k in '12']
+        def hook(u, address, size, ud, m=m, orig=m._hook, told=told):
+            if address != PSYMS['pod_toast']: return orig(u, address, size, ud)
+            told.append(m.read_cstr(u.reg_read(UC_MIPS_REG_A0))); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+        m._hook = hook; m.handlers[PSYMS['pod_toast']] = 'cache_toast'
+        m.call(PSYMS['lvtd_account_open'], count=BIG); m.settle()
+        if fail: m.fail.add(fail)
+        row = _settings_row(m, 'Clear Audio Cache')
+        m.call(PSYMS['lvta_act'], a0=210, a1=row, count=BIG)
+        item = m.alloc(128); m.u.mem_write(item, bytes(128)); m.call(PSYMS['lvta_item'], a0=row, a1=item, count=BIG)
+        texts = ' '.join(m.read_cstr(m.word(item + at)) for at in range(8, 32, 4) if m.word(item + at) > 0x10000)
+        size = '' if not fail else '700' if fail[0] == 'opendir' else '400'
+        expect(told == ['Failed' if fail else 'Audio cache cleared'] and size in texts, f'{fail}: what Clear Audio Cache tells ({told}, {texts})')
+        m.fail.clear(); m.settle(); m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
+    m = full(); held, seen = set(), []
+    def hook(u, address, size, ud, orig=m._hook):
+        name, a0 = m.handlers.get(address), u.reg_read(UC_MIPS_REG_A0)
+        if name == 'pthread_mutex_lock': held.add(a0)
+        elif name == 'pthread_mutex_unlock': held.discard(a0)
+        elif name in ('opendir', 'readdir', 'unlink'): seen.append((name, PSYMS.get('td_prune_mutex') in held))
+        return orig(u, address, size, ud)
+    m._hook = hook
+    m.call(PSYMS['tda_cache_size_set'], a0=0, count=BIG); _drain(m)
+    expect(('unlink', True) in seen and all(ok for _, ok in seen) and not held, f'one eviction at a time ({set(seen)})')
+    # Back in Settings while the files go, which ends before the page looks: the size is the new one
+    m = LVTD(signed_in=True); m.db = dict(m.db)
+    for k, mb in (('1', 400), ('2', 300)):
+        m.fs[f'{CACHE}{k}_q2.flac'] = _fake_flac(8192); m.db[f'{CACHE}{k}_q2.flac'] = [1000 + int(k), 0, mb << 20]
+    m.listing[CACHE[:-1]] = [(f'{k}_q2.flac', 8) for k in '12']
+    m.call(PSYMS['lvtd_account_open'], count=BIG); m.settle()
+    def cached():
+        item = m.alloc(128); m.u.mem_write(item, bytes(128))
+        m.call(PSYMS['lvta_item'], a0=_settings_row(m, 'Clear Audio Cache'), a1=item, count=BIG)
+        return next(t for t in (m.read_cstr(m.word(item + at)) for at in range(8, 32, 4) if m.word(item + at) > 0x10000) if 'MB' in t)
+    before = cached()
+    m.call(PSYMS['lvta_act'], a0=210, a1=_settings_row(m, 'Audio Cache Size'), count=BIG); m.thread = None
+    m.call(PSYMS['lvta_act'], a0=210, a1=_settings_row(m, '512 MB'), count=BIG)
+    m.call(PSYMS['lvta_act'], a0=216, count=BIG)   # LVC_BACK
+    _drain(m); m.us += 1_000_000; m.call(PSYMS['lvta_work'], count=BIG)
+    expect('700' in before and '300' in cached(), f'Clear Audio Cache has the new size ({before}, {cached()})')
+    m.settle(); m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
+    m = LVTD(signed_in=True); m.fs[FILE] = b'9\n'
+    expect(m.call(PSYMS['tda_cache_mb'], a0=m.call(PSYMS['tda_cache_size_get'], count=BIG), count=BIG) == 1024, 'a damaged setting is 1 GB')
+
+
+def _flac_tags(b):
+    """({key: value}, picture bytes, block types, audio) of a FLAC."""
+    assert b[:4] == b'fLaC'
+    at, tags, pic, types, last = 4, {}, None, [], 0
+    while not last:
+        last, kind, n = b[at] & 0x80, b[at] & 0x7f, int.from_bytes(b[at + 1:at + 4], 'big')
+        body = b[at + 4:at + 4 + n]
+        types.append(kind)
+        if kind == 4:
+            p = 4 + struct.unpack_from('<I', body)[0]
+            count, p = struct.unpack_from('<I', body, p)[0], p + 4
+            for _ in range(count):
+                k = struct.unpack_from('<I', body, p)[0]
+                key, _, v = body[p + 4:p + 4 + k].decode().partition('=')
+                tags[key] = v; p += 4 + k
+            assert p == len(body)
+        if kind == 6: pic = body[-int.from_bytes(body[38:42], 'big'):]
+        at += 4 + n
+    return tags, pic, types, b[at:]
+
+
+class ExportM(LVTD):
+    """The TIDAL machine with stock's library scan, which the export calls once a folder."""
+    class stat_fs:   # the exported files have a state, that of their bytes (harness stat_fs)
+        def __contains__(self, p): return p.startswith('/mnt/mmc/TIDAL/')
+    stat_fs = stat_fs()
+
+    def __init__(self):
+        super().__init__(signed_in=True)
+        self.ino, self.no_stat = {}, set()
+        self.scans, self.thread, self.wifi = [], None, 0
+        self.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+
+    def _hook(self, u, address, size, _):
+        if self.handlers.get(address) == '__xstat':
+            p, st = self.read_cstr(u.reg_read(UC_MIPS_REG_A1)), u.reg_read(UC_MIPS_REG_A2)
+            super()._hook(u, address, size, _)
+            if p in self.no_stat: u.reg_write(UC_MIPS_REG_V0, 0xffffffff)
+            elif u.reg_read(UC_MIPS_REG_V0) == 0: self.setword(st + 0x10, self.ino.get(p, 1))
+            return
+        if self.handlers.get(address) != 'scanSpecFolder': return super()._hook(u, address, size, _)
+        self.scans.append(self.read_cstr(u.reg_read(UC_MIPS_REG_A0)))
+        u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+
+    def download(self, tid, title, artist, album, album_id, track, disc=1, year=2020, data=None, ext='flac', q=2, cover=''):
+        p = _track(self, tid, title=title)
+        at = p + TD_ID + TD_TEXT
+        for text, cap in ((artist, TD_TEXT), ('9', TD_ID), (album, TD_TEXT), (album_id, TD_ID), (cover, TD_COVER)):
+            self.u.mem_write(at, text.encode()[:cap - 1]); at += cap
+        self.u.mem_write(at + 4, struct.pack('<HHH', track, disc, year))
+        self.fs[f'/mnt/mmc/.m1plus/tidal/cache/{tid}_q{q}.{ext}'] = data or _fake_flac(8192)
+        rc = self.call(PSYMS['tda_dl_add'], a0=p, count=BIG)
+        self.thread = None
+        return rc
+
+    def export(self, album=None):
+        rc = self.call(PSYMS['tdx_start'], a0=self.cstr(album) if album else 0, count=BIG)
+        _drain(self)
+        return rc
+
+    def out(self): return sorted(k[len('/mnt/mmc/TIDAL/'):] for k in self.fs if k.startswith('/mnt/mmc/TIDAL/'))
+
+
+def export_tests(ctx):
+    """Export: names, tags, editions, what is done already, a full card and a stop."""
+    expect = ctx.expect
+    m = ExportM()
+    cov = COVER_ID % 7
+    m.fs[cover_file(cov)] = b'\xff\xd8JPEG\xff\xd9'
+    m.fs['/mnt/mmc/.m1plus/tidal/lyrics/11.lrc'] = b'[00:01.00]Hi\n'
+    m.download('11', 'Hells Bells?', 'AC/DC', 'Back: Black', 'A', 1, cover=cov)
+    m.download('12', 'Shoot', 'AC/DC', 'Back: Black', 'A', 2)
+    m.download('21', 'Hells Bells?', 'AC/DC', 'Back: Black', 'B', 1)   # another edition, with the same names
+    m.download('31', 'One', 'Ann', 'Mix', 'C', 1)
+    m.download('32', 'Two', 'Bob', 'Mix', 'C', 2, disc=2)
+    before = dict(m.fs)
+    expect(m.export() == 0, 'the export starts')
+    got = m.out()
+    ann = [g for g in got if '/Mix/' in g]
+    ac = [g for g in got if g.startswith('AC_DC/')]
+    expect(ann == ['Various Artists/Mix/1-01 One.flac', 'Various Artists/Mix/2-02 Two.flac'], f'a compilation is one folder, its discs in the names ({ann})')
+    dirs = {g.rsplit('/', 1)[0] for g in ac}
+    expect(dirs == {'AC_DC/Back_ Black', 'AC_DC/Back_ Black (2)'} and len(ac) == 4 and not any('.part' in g for g in got), f'two editions have a folder each ({got})')
+    song = [g for g in ac if g.endswith('.lrc')][0][:-4] + '.flac'
+    tags, pic, types, audio = _flac_tags(m.fs['/mnt/mmc/TIDAL/' + song])
+    expect(tags == {'TITLE': 'Hells Bells?', 'ARTIST': 'AC/DC', 'ALBUM': 'Back: Black', 'ALBUMARTIST': 'AC/DC', 'TRACKNUMBER': '1', 'DISCNUMBER': '1', 'DATE': '2020'}, f'the tags ({tags})')
+    expect(types == [0, 4, 6] and pic == b'\xff\xd8JPEG\xff\xd9' and audio == _fake_flac(8192)[42:], f'STREAMINFO first, the cover, the sound as it was ({types}, {pic})')
+    expect(all(m.fs.get(k) == v for k, v in before.items() if '/downloads/' in k), 'the downloads stay as they were')
+    expect(sorted(m.scans) == sorted('/mnt/mmc/TIDAL/' + d for d in dirs | {'Various Artists/Mix'}), f'the library reads each folder once ({m.scans})')
+
+    # Again: nothing is copied. A later track goes to its album's folder though its own artist would not.
+    was, m.scans = dict(m.fs), []
+    m.export()
+    expect(m.fs == was and not m.scans, 'a second export copies nothing')
+    m.download('33', 'Three', 'Cat', 'Mix', 'C', 3)
+    m.export('C')
+    expect([g for g in m.out() if g not in got] == ['Various Artists/Mix/1-03 Three.flac'], f'a later track joins its album ({m.out()})')
+
+    # Downloaded again in another quality: the new file takes the old one's place
+    m.call(PSYMS['tda_dl_remove'], a0=m.cstr('12'), count=BIG)
+    m.call(PSYMS['tda_quality_set'], a0=3, count=BIG)
+    m.download('12', 'Shoot', 'AC/DC', 'Back: Black', 'A', 2, data=_fake_flac(9000, 96000, 24), q=3)
+    n = len(m.out()); m.export()
+    shoot = [g for g in m.out() if 'Shoot' in g]
+    expect(len(m.out()) == n and len(shoot) == 1 and len(_flac_tags(m.fs['/mnt/mmc/TIDAL/' + shoot[0]])[3]) == 9002, f'a better download replaces its file ({shoot})')
+
+    # A full card, a failed write and a stop leave no half file
+    for what in ('full', 'write', 'stop'):
+        m = ExportM()
+        m.download('11', 'One', 'Ann', 'Alb', 'A', 1)
+        if what == 'full': m.free_mb = 20
+        if what == 'write': m.fail.add(('rename', '/mnt/mmc/TIDAL/Ann/Alb/01 One.flac'))
+        m.call(PSYMS['tdx_start'], a0=0, count=BIG)
+        if what == 'stop': m.call(PSYMS['tdx_cancel'], count=BIG)
+        _drain(m)
+        state = m.call(PSYMS['m1_task_query'], a0=PSYMS['tdx'], a1=m.word(PSYMS['tdx'] + 16), a2=0, count=BIG)
+        expect(m.out() == [] and (not m.scans or what == 'write') and '/mnt/mmc/.m1plus/tidal/downloads/11_q2.flac' in m.fs, f'{what}: nothing half done ({m.out()}, {state})')
+
+    # The rows: Settings, and a downloaded album's sheet through the source
+    m = ExportM()
+    m.download('11', 'One', 'Ann', 'Alb', 'A', 1)
+    m.call(PSYMS['lvtd_account_open'], count=BIG); m.settle()
+    m.thread = None
+    m.call(PSYMS['lvta_act'], a0=210, a1=_settings_row(m, 'Export Downloads'), count=BIG)
+    expect(_settings_row(m, 'Stop Export') >= 0, 'the row stops a running export')
+    _drain(m); m.settle(); m.us += 1_000_000; m.tick(40); m.settle()
+    expect(m.out() == ['Ann/Alb/01 One.flac'] and _settings_row(m, 'Export Downloads') >= 0, f'Settings > Export Downloads ({m.out()})')
+    m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
+    m.download('21', 'Two', 'Bob', 'Other', 'B', 1)
+    m.call(PSYMS['songs_open_src'], a0=PSYMS['lib_td'], a1=LS_DOWNLOADED, a2=m.cstr('Downloads'), count=BIG); m.settle()
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle(); L.pick(m, 'Albums'); m.settle()
+    names = [m.read_cstr(m.word(m.call(PSYMS['lsg_album'], a0=i, count=BIG) + O['REC_ALBUM'])) for i in range(2)]
+    m.thread = None
+    m.call(PSYMS['lsg_td_dl_alb_act'], a0=names.index('Other'), a1=12, count=BIG)   # RMA_EXPORT
+    _drain(m)
+    expect(m.out() == ['Ann/Alb/01 One.flac', 'Bob/Other/01 Two.flac'], f"an album's sheet exports that album ({names}, {m.out()})")
+    m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
+
+
+def export_again_tests(ctx):
+    """Export over what is there: the user's own files, unreadable downloads, a cut-off index, late covers and lyrics."""
+    expect = ctx.expect
+    OUT, IDX, DL = '/mnt/mmc/TIDAL/Ann/Alb/', '/mnt/mmc/.m1plus/tidal/exported.idx', '/mnt/mmc/.m1plus/tidal/downloads/'
+    said = []
+    def machine():
+        m = ExportM()
+        orig = m._hook
+        def hook(u, address, size, ud):
+            if address != PSYMS['pod_toast']: return orig(u, address, size, ud)
+            said.append(m.read_cstr(u.reg_read(UC_MIPS_REG_A0)))
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+        m._hook = hook
+        m.handlers[PSYMS['pod_toast']] = 'export_toast'
+        return m
+    def export(m):
+        """The toast at the end of an export."""
+        del said[:]
+        m.export(); m.call(PSYMS['tdx_tick'], a0=0, count=BIG)
+        return said[-1] if said else ''
+    def better(m, *a, size=9000):
+        m.call(PSYMS['tda_dl_remove'], a0=m.cstr(a[0]), count=BIG)
+        m.call(PSYMS['tda_quality_set'], a0=3, count=BIG)
+        m.download(*a, data=_fake_flac(size, 96000, 24), q=3)
+    one = ('11', 'One', 'Ann', 'Alb', 'A', 1)
+
+    # A file of the user's with the export's name: never written over, by the first export or a later one
+    m = machine(); m.download(*one)
+    m.fs[OUT + '01 One.flac'] = b'mine'
+    export(m)
+    expect(m.fs[OUT + '01 One.flac'] == b'mine' and m.fs.get(OUT + '01 One (2).flac', b'')[:4] == b'fLaC', f'the export takes another name ({m.out()})')
+    better(m, *one); export(m)
+    expect(m.fs[OUT + '01 One.flac'] == b'mine' and len(m.out()) == 2 and len(_flac_tags(m.fs[OUT + '01 One (2).flac'])[3]) == 9002, f'a better download replaces only our file ({m.out()})')
+    # An exported file the user changed since is theirs too
+    m = machine(); m.download(*one); export(m)
+    m.fs[OUT + '01 One.flac'] += b'edited'; edited = m.fs[OUT + '01 One.flac']
+    expect(export(m) == 'Already exported' and m.fs[OUT + '01 One.flac'] == edited and len(m.out()) == 1, 'an edited file is not exported twice')
+    better(m, *one); export(m)
+    expect(m.fs[OUT + '01 One.flac'] == edited and OUT + '01 One (2).flac' in m.fs, f'nor written over ({m.out()})')
+    # Nor is one of the same size, by a better download or for a cover that came late
+    for late in (False, True):
+        cov = COVER_ID % 7 if late else ''
+        m = machine(); m.download(*one, cover=cov); export(m)
+        m.fs[OUT + '01 One.flac'] = edited = m.fs[OUT + '01 One.flac'].replace(b'TITLE=One', b'TITLE=Uno')
+        if late: m.fs[cover_file(cov)] = b'\xff\xd8JPEG\xff\xd9'
+        else: better(m, *one)
+        export(m)
+        expect(b'TITLE=Uno' in edited and m.fs[OUT + '01 One.flac'] == edited and len(m.out()) == 2 - late, f'late cover {late}: an edit of the same size stays ({m.out()})')
+        m = machine(); m.download(*one, cover=cov); export(m)
+        if late: m.fs[cover_file(cov)] = b'\xff\xd8JPEG\xff\xd9'
+        else: better(m, *one)
+        m.fail.add(('read', OUT + '01 One.flac')); was = m.fs[OUT + '01 One.flac']
+        expect(export(m) == 'Export failed' and m.fs[OUT + '01 One.flac'] is was and len(m.out()) == 1, f'late cover {late}: so does one that cannot be compared ({said}, {m.out()})')
+    m = machine(); m.download(*one); export(m); m.download('12', 'Two', 'Ann', 'Alb', 'A', 2); m.download('13', 'Three', 'Ann', 'Alb', 'A', 3); better(m, *one)   # (the newest download is exported first)
+    m.fail.add(('read', OUT + '01 One.flac'))
+    expect(export(m) == 'Export failed' and len(m.out()) == 3, f'the other songs are exported all the same ({said}, {m.out()})')
+    # Files of the user's with a temporary file's name, by a whole export and by one that fails
+    m = machine(); m.download(*one)
+    m.fs['/mnt/mmc/.m1plus/tidal/lyrics/11.lrc'] = b'[00:01.00]Hi\n'
+    mine = {OUT + n: b'mine' for n in ('01 One.flac.part', '01 One.lrc.tmp', '01 One.lrc.part', '01 One.flac.tmp')}
+    m.fs.update(mine); m.fail.add(('rename', OUT + '01 One.flac')); export(m); m.fail.clear()
+    expect({k: m.fs.get(k) for k in mine} == mine, f'a failed export leaves them ({m.out()})')
+    expect(export(m) == 'Exported 1 track' and {k: m.fs.get(k) for k in mine} == mine and len(m.out()) == 6 and '/mnt/mmc/.m1plus/tidal/export.part' not in m.fs, f'so does a whole one ({m.out()})')
+    # Nor is one the user puts there while the song is copied (Wi-Fi Transfer), be it a new name, an upload that has just
+    # begun, or an exported file changed at that moment; nor is an old file of another format removed then
+    NEW, song = '/mnt/mmc/.m1plus/tidal/export.part', OUT + '01 One.flac'
+    def during(m, path, act):
+        def on(p):
+            if p == path: m.on_fsync = None; act()
+        m.on_fsync = on
+    for mine in (b'mine', b''):
+        m = machine(); m.download(*one)
+        during(m, NEW, lambda: m.fs.__setitem__(song, mine))
+        expect(export(m) == 'Exported 1 track' and m.fs[song] == mine and m.fs.get(OUT + '01 One (2).flac', b'')[:4] == b'fLaC' and NEW not in m.fs, f'{mine}: a file that came during the copy stays ({said}, {m.out()})')
+        expect(export(m) == 'Already exported' and len(m.out()) == 2, f'and the export knows its own ({said}, {m.out()})')
+    m = machine(); m.download(*one); export(m); better(m, *one)
+    during(m, NEW, lambda: m.fs.__setitem__(song, m.fs[song].replace(b'TITLE=One', b'TITLE=Uno')))
+    export(m)
+    expect(b'TITLE=Uno' in m.fs[song] and OUT + '01 One (2).flac' in m.fs, f'an edit made during the copy stays ({m.out()})')
+    for how in ('time', 'inode'):   # (a card's times are two seconds apart)
+        m = machine(); m.download(*one); export(m); better(m, *one)
+        m.db = dict(m.db); m.db[song] = [1, 0, len(m.fs[song])]
+        def hook(u, address, size, ud, m=m, orig=m._hook, how=how):   # changed behind the comparison, which has read those bytes already
+            hit = m.handlers.get(address) == 'read' and m.fds[u.reg_read(UC_MIPS_REG_A0)][0] == song and b'TITLE=One' in m.fs[song]
+            orig(u, address, size, ud)
+            if not hit: return
+            m.fs[song] = m.fs[song].replace(b'TITLE=One', b'TITLE=Uno')
+            if how == 'time': m.db[song] = [2, 0, len(m.fs[song])]
+            else: m.ino[song] = 2
+        m._hook = hook; export(m)
+        expect(b'TITLE=Uno' in m.fs[song], f'{how}: so does one made during the comparison ({m.out()})')
+    m = machine(); m.download(*one); export(m); better(m, *one); m.no_stat.add(song); was = m.fs[song]
+    expect(export(m) == 'Export failed' and m.fs[song] is was and len(m.out()) == 1, f'so does a file whose state cannot be told ({said}, {m.out()})')
+    m = machine(); m.download(*one)
+    m.fs['/mnt/mmc/.m1plus/tidal/lyrics/11.lrc'] = b'[00:01.00]Hi\n'
+    during(m, NEW + '.tmp', lambda: m.fs.__setitem__(OUT + '01 One.lrc', b'mine'))
+    export(m)
+    expect(m.fs[OUT + '01 One.lrc'] == b'mine' and NEW not in m.fs, f'so do lyrics ({m.out()})')
+
+    # From AAC to FLAC: the old file goes, now or by a later export, unless it was changed
+    def aac():
+        m = machine(); m.call(PSYMS['tda_quality_set'], a0=1, count=BIG)
+        m.download(*one, data=_mp4_box(b'ftyp', b'M4A \0\0\0\0') + _mp4_box(b'moov', _mp4_box(b'mvhd', bytes(100))) + _mp4_box(b'mdat', bytes(9000)), ext='m4a', q=1)
+        export(m); expect(m.out() == ['Ann/Alb/01 One.m4a'], f'the AAC file ({m.out()})')
+        better(m, *one)
+        return m
+    old = OUT + '01 One.m4a'
+    m = aac(); m.fail.add(('unlink', old))
+    expect([export(m), export(m)] == ['Export failed'] * 2 and len(m.out()) == 2, f'a file that cannot be removed is told ({said}, {m.out()})')
+    m.fail.clear(); m.scans = []; new = m.fs[song]; export(m)
+    expect(m.out() == ['Ann/Alb/01 One.flac'] and m.fs[song] is new and m.scans == [OUT[:-1]] and export(m) == 'Already exported', f'then it is removed, and the library told ({said}, {m.out()}, {m.scans})')
+    # It stays when the new file is no longer ours, or cannot be read: it may be the only copy
+    for how in ('other', 'same size', 'read'):
+        m = aac(); m.fail.add(('unlink', old)); export(m); m.fail.clear(); kept = m.fs[old]
+        if how == 'read': m.fail.add(('read', song))
+        else: m.fs[song] = b'mine' if how == 'other' else m.fs[song][:-1] + b'x'
+        told = export(m)
+        expect(m.fs.get(old) is kept and told == ('Export failed' if how == 'read' else 'Already exported'), f'{how}: the old file stays ({told}, {m.out()})')
+    m = aac(); during(m, NEW, lambda: m.fs.__setitem__(old, m.fs[old][:-1] + b'x')); export(m)
+    expect(m.fs.get(old, b'')[-1:] == b'x' and song in m.fs and export(m) == 'Already exported' and old in m.fs, f'an edit made during the copy keeps the old file ({m.out()})')
+    # Either file replaced after it was compared, while the folder is noted for the library: nothing is removed
+    for which, mine in ((old, None), (song, None), (old, b'mine'), (song, b'mine')):
+        m = aac(); m.fail.add(('unlink', old)); export(m); m.fail.clear()
+        kept, new = m.fs[old], mine or m.fs[which][:-1] + b'x'
+        during(m, '/mnt/mmc/.m1plus/tidal/export.scan.tmp', lambda: m.fs.__setitem__(which, new))
+        told = export(m)
+        expect(m.on_fsync is None and m.fs.get(which) == new and old in m.fs and told == 'Already exported', f'{which}: a file replaced at the last moment stays ({told}, {m.out()})')
+    # Power lost before the library has read the folder: the next export has it read, once
+    SCAN = '/mnt/mmc/.m1plus/tidal/export.scan'
+    for what in ('new', 'removed'):
+        m = machine() if what == 'new' else aac()
+        if what == 'new': m.download(*one)
+        else: m.fail.add(('unlink', old)); export(m); m.fail.clear()
+        shot = {}
+        def hook(u, address, size, ud, m=m, orig=m._hook):
+            if m.handlers.get(address) == 'scanSpecFolder' and not shot: shot.update(m.fs)
+            return orig(u, address, size, ud)
+        m._hook = hook; export(m)
+        m.fs.clear(); m.fs.update(shot); m.scans = []
+        expect(export(m) == 'Already exported' and m.scans == [OUT[:-1]] and SCAN not in m.fs, f'{what}: the folder is read after all ({said}, {m.scans})')
+        export(m)
+        expect(m.scans == [OUT[:-1]] and m.out() == ['Ann/Alb/01 One.flac'], f'{what}: and not again ({m.scans}, {m.out()})')
+    for bad in (b'', b'/mnt/mmc/Music', b'/mnt/mmc/TIDAL/../Music', b'x' * 400):
+        m.fs[SCAN], m.scans = bad, []
+        expect(export(m) == 'Already exported' and not m.scans, f'{bad[:30]}: no folder of the export ({said}, {m.scans})')
+    m = machine(); m.download(*one); m.fail.add(('rename', SCAN))
+    expect(export(m) == 'Export failed' and not m.out(), f'a folder that cannot be noted does not change ({said}, {m.out()})')
+    # A name the card cannot tell about is not taken
+    m = machine(); m.download(*one)
+    m.fs[OUT + '01 One.flac'] = b'mine'; m.fail.add(('open', OUT + '01 One.flac'))
+    export(m)
+    expect(m.fs[OUT + '01 One.flac'] == b'mine', 'an unreadable file is not written over')
+
+    # A download that cannot be read is a failure; it is exported when the card reads again
+    m = machine(); m.download(*one)
+    m.fail.add(('open', DL + '11_q2.flac'))
+    expect(export(m) == 'Export failed' and not m.out(), f'a read error is told ({said})')
+    m.fail.clear()
+    expect(export(m) == 'Exported 1 track' and export(m) == 'Already exported', f'then it is exported ({said})')
+    m = machine(); m.download(*one); m.fs[DL + '11_q2.flac'] = b'broken'
+    expect(export(m) == 'Export failed' and not m.out(), f'so is a damaged one ({said})')
+
+    # A line cut off by a power loss goes before the next is added
+    m = machine(); m.download(*one); m.download('12', 'Two', 'Ann', 'Alb', 'A', 2); export(m)
+    whole = m.fs[IDX]
+    first = whole[:whole.index(b'\n') + 1]
+    lost = whole[whole.rindex(b'/') + 1:-1].decode()   # the file of the last line
+    for tail in (whole[len(first):-1], whole[len(first):-9], b'\0' * 40):
+        m.fs[IDX] = first + tail
+        m.fs.pop(OUT + lost, None); export(m)
+        got = m.fs[IDX].splitlines(True)
+        expect(set(got) <= set(whole.splitlines(True)) and got[-2:] == whole.splitlines(True)[-2:] and export(m) == 'Already exported' and len(m.out()) == 2, f'the index is whole again ({m.fs[IDX]})')
+    # A rename that did not happen: the old file is still known as ours and replaced the next time
+    m = machine(); m.download(*one); export(m); better(m, *one)
+    m.fail.add(('rename', OUT + '01 One.flac'))
+    expect(export(m) == 'Export failed' and m.out() == ['Ann/Alb/01 One.flac'], f'the old file stays ({m.out()})')
+    m.fail.clear()
+    expect(export(m) == 'Exported 1 track' and m.out() == ['Ann/Alb/01 One.flac'] and len(_flac_tags(m.fs[OUT + '01 One.flac'])[3]) == 9002, f'then it is replaced ({m.out()})')
+    # The same with a new file of the old one's size, which only the bytes tell apart
+    m = machine(); m.download(*one); export(m); better(m, *one, size=8192)
+    old, size = m.fs[OUT + '01 One.flac'], lambda: len(m.fs[OUT + '01 One.flac'])
+    m.fail.add(('rename', OUT + '01 One.flac'))
+    expect(export(m) == 'Export failed' and m.fs[OUT + '01 One.flac'] is old, f'the old file stays ({said})')
+    m.fail.clear(); n = size()
+    expect(export(m) == 'Exported 1 track' and m.fs[OUT + '01 One.flac'] != old and size() == n and export(m) == 'Already exported', f'then it is replaced ({said}, {m.out()})')
+    # Power lost between the name and the line that tells it: the file is known by its bytes, as is one with a name not yet safe
+    m = machine(); m.download(*one); export(m)
+    lines = m.fs[IDX].splitlines(True)
+    expect([l.split(b'\t')[5] for l in lines] == [b'0', b'1'], f'a line before the name and one after ({lines})')
+    m.fs[IDX] = lines[0]
+    expect(export(m) == 'Already exported' and m.out() == ['Ann/Alb/01 One.flac'], f'it is not exported twice ({m.out()})')
+    m = machine(); m.download(*one); m.fail.add(('fsync', OUT[:-1])); export(m)
+    expect(m.fs[IDX] == lines[0], f'a name the card may lose is not told as given ({m.fs[IDX]})')
+    # An index that cannot be opened, once, is not an empty one
+    m = machine(); m.download(*one); export(m); index = m.fs[IDX]; m.fail.add(('open', IDX))
+    def hook(u, address, size, ud, m=m, orig=m._hook, lost=[1]):
+        name = m.handlers.get(address)
+        hit = name in ('open', 'access') and m.read_cstr(u.reg_read(UC_MIPS_REG_A0)) == IDX
+        orig(u, address, size, ud)
+        if hit and lost and name == 'access': u.reg_write(UC_MIPS_REG_V0, 0xffffffff); lost.clear()   # (it fails as open() did)
+        if hit and name == 'open': m.fail.clear()
+    m._hook = hook
+    expect(export(m) == 'Export failed' and m.fs[IDX] == index and len(m.out()) == 1, f'no index, no export ({said}, {m.out()})')
+    # A line that cannot be written leaves no file nobody knows
+    m = machine(); m.download(*one); m.fail.add(('write', IDX))
+    expect(export(m) == 'Export failed' and not m.out(), f'no line, no file ({m.out()})')
+
+    # The cover and the lyrics came after the export
+    m = machine(); cov = COVER_ID % 7
+    m.download(*one, cover=cov); export(m)
+    expect(_flac_tags(m.fs[OUT + '01 One.flac'])[1] is None and len(m.out()) == 1, 'neither is there yet')
+    m.fs['/mnt/mmc/.m1plus/tidal/lyrics/11.lrc'] = b'[00:01.00]Hi\n'
+    audio = m.fs[OUT + '01 One.flac']
+    expect(export(m) == 'Exported 1 track' and m.fs.get(OUT + '01 One.lrc') == b'[00:01.00]Hi\n' and m.fs[OUT + '01 One.flac'] is audio, 'the lyrics are added, the song is not copied for them')
+    m.fs[cover_file(cov)] = b'\xff\xd8JPEG\xff\xd9'
+    export(m)
+    expect(_flac_tags(m.fs[OUT + '01 One.flac'])[1] == b'\xff\xd8JPEG\xff\xd9' and len(m.out()) == 2, f'the cover is added ({m.out()})')
+    expect(export(m) == 'Already exported', f'and that is all ({said})')
+
+    # A cover that cannot be read: the song is exported once without it, and told each time until the cover can be added
+    for fail in ('open', 'read'):
+        m = machine(); m.download(*one, cover=cov); m.fs[cover_file(cov)] = b'\xff\xd8JPEG\xff\xd9'
+        m.fail.add((fail, cover_file(cov)))
+        first = export(m); song, index = m.fs[OUT + '01 One.flac'], m.fs[IDX]
+        expect([first, export(m), export(m)] == ['Export failed'] * 3 and m.fs[OUT + '01 One.flac'] is song and m.fs[IDX] == index, f'{fail}: the cover is missing and it is told, nothing is copied again ({first}, {said})')
+        m.fail.clear()
+        expect(export(m) == 'Exported 1 track' and _flac_tags(m.fs[OUT + '01 One.flac'])[1] == b'\xff\xd8JPEG\xff\xd9' and export(m) == 'Already exported', f'{fail}: then it is there ({said})')
+
+    # Lyrics that cannot be written are told each time, and added when they can be
+    m = machine(); m.download(*one)
+    m.fs['/mnt/mmc/.m1plus/tidal/lyrics/11.lrc'] = b'[00:01.00]Hi\n'
+    m.fail.add(('rename', OUT + '01 One.lrc'))
+    expect([export(m), export(m)] == ['Export failed'] * 2 and m.out() == ['Ann/Alb/01 One.flac'], f'the lyrics are missing and it is told ({said}, {m.out()})')
+    m.fail.clear()
+    expect(export(m) == 'Exported 1 track' and OUT + '01 One.lrc' in m.fs and export(m) == 'Already exported', f'then they are there ({said}, {m.out()})')
+
+    # Downloads removed while they are exported: what is left is exported, and no failure is told
+    for what in ('one', 'all'):
+        m = machine(); m.download('12', 'Two', 'Ann', 'Alb', 'A', 2); m.download(*one)   # (the newest is exported first)
+        def on(p):
+            if not any(c[0] == 'open' and c[1] == DL + '11_q2.flac' for c in m.calls): return
+            m.on_statfs = None
+            if what == 'one': m.nested(PSYMS['tda_dl_remove'], m.cstr('11'))
+            else: m.nested(PSYMS['tda_dl_clear'])
+        m.on_statfs = on
+        told = export(m)
+        expect(m.on_statfs is None and (told, m.out()) == (('Exported 1 track', ['Ann/Alb/02 Two.flac']) if what == 'one' else ('Export cancelled', [])), f'{what} removed ({told}, {m.out()})')
+    # An album's sheet says that its export has begun
+    m = machine(); m.download(*one); del said[:]; m.thread = None
+    m.call(PSYMS['songs_open_src'], a0=PSYMS['lib_td'], a1=LS_DOWNLOADED, a2=m.cstr('Downloads'), count=BIG); m.settle()
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle(); L.pick(m, 'Albums'); m.settle(); m.thread = None
+    m.call(PSYMS['lsg_td_dl_alb_act'], a0=0, a1=12, count=BIG)   # RMA_EXPORT
+    expect([t.encode('latin-1').decode() for t in said] == ['Exporting…'] and m.thread, f'the start is told ({said})')
+    _drain(m); m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
+
+    # Downloads of two albums in turns: each folder is read once
+    m = machine()
+    for k, (tid, alb) in enumerate((('11', 'A'), ('21', 'B'), ('12', 'A'), ('22', 'B'))):
+        m.download(tid, f'T{tid}', 'Ann', f'Album {alb}', alb, k + 1)
+    m.export()
+    expect(sorted(m.scans) == ['/mnt/mmc/TIDAL/Ann/Album A', '/mnt/mmc/TIDAL/Ann/Album B'] and len(m.out()) == 4, f'the library reads an album once ({m.scans})')
+
+
+def export_mp4_tests(ctx):
+    """An AAC download: moov gets an iTunes list and its chunk offsets follow the sound; fragments are copied as they are."""
+    expect = ctx.expect
+    def m4a(front, old_tags=False, frag=False):
+        def moov(at): return _mp4_box(b'moov', _mp4_box(b'mvhd', bytes(100)) + _mp4_box(b'trak', _mp4_box(b'mdia', _mp4_box(b'minf', _mp4_box(b'stbl',
+            _mp4_box(b'stsd', bytes(8)) + _mp4_box(b'stco', bytes(4) + struct.pack('>III', 2, at, at + 5000)))))) + (_mp4_box(b'udta', b'old tags') if old_tags else b''))
+        ftyp, mdat = _mp4_box(b'ftyp', b'M4A \0\0\0\0'), _mp4_box(b'mdat', b'FIRST' + bytes(4995) + b'SECOND' + bytes(4000))
+        if frag: return ftyp + moov(0) + _mp4_box(b'moof', bytes(20)) + mdat
+        at = len(ftyp) + 8 + (len(moov(0)) if front else 0)
+        return ftyp + (moov(at) + mdat if front else mdat + moov(at))
+    def offsets(b):
+        at = b.index(b'stco') + 4
+        return struct.unpack_from('>II', b, at + 8)
+    def item(b, name):
+        at = b.index(name, b.index(b'ilst'))
+        return b[at + 20:at - 4 + int.from_bytes(b[at - 4:at], 'big')]
+    for front in (True, False):
+        m = ExportM()
+        m.call(PSYMS['tda_quality_set'], a0=1, count=BIG)
+        src = m4a(front, old_tags=True)
+        m.download('41', 'Söng', 'Ann', 'Alb', 'A', 7, data=src, ext='m4a', q=1)
+        m.export()
+        b = m.fs.get('/mnt/mmc/TIDAL/Ann/Alb/07 Söng.m4a'.encode().decode('latin-1'), b'')
+        expect(b, f'the file is there ({m.out()})')
+        if not b: continue
+        a, c = offsets(b)
+        expect(b[a:a + 5] == b'FIRST' and b[c:c + 6] == b'SECOND', f'moov {"first" if front else "last"}: the offsets find the sound')
+        expect(item(b, b'\xa9nam').decode() == 'Söng' and item(b, b'aART') == b'Ann' and item(b, b'trkn')[3] == 7 and b'old tags' not in b, 'the tags are ours alone')
+        at = 0
+        while at < len(b): at += int.from_bytes(b[at:at + 4], 'big')
+        expect(at == len(b), 'the boxes end with the file')
+    m = ExportM()
+    m.call(PSYMS['tda_quality_set'], a0=1, count=BIG)
+    src = m4a(True, frag=True)
+    m.download('42', 'Frag', 'Ann', 'Alb', 'A', 1, data=src, ext='m4a', q=1)
+    m.export()
+    expect(m.fs.get('/mnt/mmc/TIDAL/Ann/Alb/01 Frag.m4a') == src, 'a fragmented file is copied as it is')
+    # A cover that comes later cannot go in: it is not copied for that. Nor is a moov with bytes left at its end taken apart
+    m = ExportM(); cov = COVER_ID % 7
+    m.call(PSYMS['tda_quality_set'], a0=1, count=BIG)
+    m.download('42', 'Frag', 'Ann', 'Alb', 'A', 1, data=src, ext='m4a', q=1, cover=cov)
+    m.export(); song, index = m.fs['/mnt/mmc/TIDAL/Ann/Alb/01 Frag.m4a'], m.fs['/mnt/mmc/.m1plus/tidal/exported.idx']
+    m.fs[cover_file(cov)] = b'\xff\xd8JPEG\xff\xd9'; m.export()
+    expect(m.fs['/mnt/mmc/TIDAL/Ann/Alb/01 Frag.m4a'] is song and m.fs['/mnt/mmc/.m1plus/tidal/exported.idx'] == index, 'a late cover does not copy it again')
+    src = m4a(False); at = src.index(b'moov') - 4
+    src = src[:at] + struct.pack('>I', len(src) - at + 5) + src[at + 4:] + b'extra'
+    m.download('43', 'Odd', 'Ann', 'Alb', 'A', 2, data=src, ext='m4a', q=1); m.export()
+    expect(m.fs.get('/mnt/mmc/TIDAL/Ann/Alb/02 Odd.m4a') == src, 'a moov that does not add up is copied as it is')
+
 
 
 SECTIONS = [
@@ -5273,4 +5930,8 @@ SECTIONS = [
     info_layout_tests,
     recent_radio_settings_tests,
     dl_quality_albums_rename_tests,
+    cache_size_tests,
+    export_tests,
+    export_again_tests,
+    export_mp4_tests,
 ]

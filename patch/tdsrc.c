@@ -18,6 +18,7 @@
 #include "sbapi.h"
 #include "sbsrc.h"
 #include "tdsrc.h"
+#include "tdexport.h"
 
 static int tdl_dlq __attribute__((section(".scratch")));
 static int tdl_rec_kind __attribute__((section(".scratch")));
@@ -534,6 +535,11 @@ static int td_act(const lib_src_t *s, void *rec, int what) {
         if (what == LS_ACT_CANCEL_DL) {
             tda_dl_cancel(id);
             pod_toast(TR("Download cancelled"));
+            return 0;
+        }
+        if (what == LS_ACT_EXPORT) {
+            if (m[0] != 'D' || tdx_start(id) != 0) return -1;
+            pod_toast(TR("Exporting…"));
             return 0;
         }
         if (what == LS_ACT_DELETE_DL) {

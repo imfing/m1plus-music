@@ -16,6 +16,7 @@
 #define TD_CONF_SIZE 0xa44
 #define TD_CONFIG_INI "/mnt/data/config.ini"
 #define TD_DL_Q_FILE "/mnt/data/m1plus/tidal-dl-quality"
+#define TD_CACHE_SIZE_FILE "/mnt/data/m1plus/tidal-cache-size" /* a digit: tda_cache_mb */
 #define TD_AUTOPLAY_FILE "/mnt/data/m1plus/tidal-autoplay" /* 0 off, else on */
 #define TD_TRACKS_SORT_FILE "/mnt/data/m1plus/tidal-tracks-sort"
 #define TD_DL_VIEW_FILE "/mnt/data/m1plus/tidal-downloads-view" /* Downloads, as GENRE_VIEW_FILE */
@@ -435,8 +436,14 @@ int tda_rec_cover(void *rec, char *path, unsigned cap);
 int tda_stream_info(const char *id, td_stream_info_t *out);
 int tda_audio_cached(const char *id);
 int tda_audio_path(const char *id, int quality, char *out, unsigned cap);
-void tda_cache_stats(unsigned *kb_out, int *count_out);
-int tda_cache_clear(void);
+int tda_cache_stats(unsigned *kb_out, int *count_out); /* 0: the card does not tell */
+int tda_cache_clear(void); /* 0: files may be left, which still count as cached */
+/* The most the audio cache holds, one of TD_CACHE_SIZES sizes. A smaller one is applied at once, on a thread. */
+#define TD_CACHE_SIZES 6
+int tda_cache_mb(int i);
+int tda_cache_size_get(void);
+int tda_cache_size_set(int i);
+int tda_cache_pruning(void);
 /* Offline downloads (pinned on SD card under /mnt/mmc/.m1plus/tidal/downloads/, never LRU-evicted). */
 enum { TD_DL_NONE = 0, TD_DL_WAIT, TD_DL_ACTIVE, TD_DL_DONE };
 unsigned tda_dl_gen(void);
@@ -455,6 +462,11 @@ int tda_dl_albums(td_albums_t *out);
 int tda_dl_album_tracks(const char *album_id, td_tracks_t *out);
 int tda_dl_queue_tracks(td_tracks_t *out); /* the running one first */
 int tda_dl_queued(void);
+/* For the export (patch/tdexport.c), any thread: where a download's cover and lyrics are, when it has them; the artist of an
+ * album in the lists in memory (1). */
+void tda_cover_file(const char *uuid, char *out, unsigned cap);
+void tda_lyrics_file(const char *id, char *out, unsigned cap);
+int tda_album_artist(const char *album_id, char *out, unsigned cap);
 int tda_playing_stream(void);
 int tda_resolving(void);
 /* The lyrics of the song that was started last: a copy of LRC or plain text, *n bytes and a NUL; NULL when it is another

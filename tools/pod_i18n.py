@@ -1780,6 +1780,28 @@ TEXT = dict([
        'Radio de la pista', 'Radio del brano', 'วิทยุเพลง', 'Radio utworu', 'Радио трека', 'Радіо треку'),
     _t('Artist Radio', '歌手电台', '歌手電台', 'アーティストラジオ', '아티스트 라디오', "Radio de l'artiste", 'Künstler-Radio',
        'Radio del artista', "Radio dell'artista", 'วิทยุศิลปิน', 'Radio wykonawcy', 'Радио исполнителя', 'Радіо виконавця'),
+    _t('Audio Cache Size', '音频缓存上限', '音訊快取上限', 'オーディオキャッシュの上限', '오디오 캐시 크기', 'Taille du cache audio', 'Audio-Cache-Größe',
+       'Tamaño de caché de audio', 'Dimensione cache audio', 'ขนาดแคชเสียง', 'Rozmiar pamięci audio', 'Размер аудиокэша', 'Розмір аудіокешу'),
+    _t('Export Downloads', '导出已下载曲目', '匯出已下載曲目', 'ダウンロードを書き出す', '다운로드 내보내기', 'Exporter les téléchargements', 'Downloads exportieren',
+       'Exportar descargas', 'Esporta download', 'ส่งออกรายการดาวน์โหลด', 'Eksportuj pobrane', 'Экспорт загрузок', 'Експорт завантажень'),
+    _t('Copies to the TIDAL folder', '复制到 TIDAL 文件夹', '複製到 TIDAL 資料夾', 'TIDAL フォルダにコピー', 'TIDAL 폴더에 복사', 'Copie dans le dossier TIDAL', 'Kopiert in den Ordner TIDAL',
+       'Copia en la carpeta TIDAL', 'Copia nella cartella TIDAL', 'คัดลอกไปที่โฟลเดอร์ TIDAL', 'Kopiuje do folderu TIDAL', 'Копирует в папку TIDAL', 'Копіює в папку TIDAL'),
+    _t('Stop Export', '停止导出', '停止匯出', '書き出しを停止', '내보내기 중지', "Arrêter l'export", 'Export stoppen',
+       'Detener exportación', 'Interrompi esportazione', 'หยุดส่งออก', 'Zatrzymaj eksport', 'Остановить экспорт', 'Зупинити експорт'),
+    _t('Export cancelled', '已取消导出', '已取消匯出', '書き出しをキャンセルしました', '내보내기 취소됨', 'Export annulé', 'Export abgebrochen',
+       'Exportación cancelada', 'Esportazione annullata', 'ยกเลิกการส่งออกแล้ว', 'Anulowano eksport', 'Экспорт отменён', 'Експорт скасовано'),
+    _t('Export failed', '导出失败', '匯出失敗', '書き出しに失敗しました', '내보내기 실패', "Échec de l'export", 'Export fehlgeschlagen',
+       'Error al exportar', 'Esportazione non riuscita', 'ส่งออกไม่สำเร็จ', 'Eksport nie powiódł się', 'Ошибка экспорта', 'Помилка експорту'),
+    _t('Exporting…', '正在导出…', '正在匯出…', '書き出し中…', '내보내는 중…', 'Export en cours…', 'Wird exportiert…',
+       'Exportando…', 'Esportazione…', 'กำลังส่งออก…', 'Eksportowanie…', 'Экспорт…', 'Експорт…'),
+    _t('Export in progress', '正在导出', '正在匯出', '書き出し中です', '내보내는 중', 'Export en cours', 'Export läuft',
+       'Exportación en curso', 'Esportazione in corso', 'กำลังส่งออก', 'Trwa eksport', 'Идёт экспорт', 'Триває експорт'),
+    _t('Already exported', '已导出过', '已匯出過', '書き出し済みです', '이미 내보냄', 'Déjà exporté', 'Bereits exportiert',
+       'Ya exportado', 'Già esportato', 'ส่งออกแล้ว', 'Już wyeksportowano', 'Уже экспортировано', 'Уже експортовано'),
+    _t('Exported %d track', '已导出 %d 首曲目', '已匯出 %d 首曲目', '%d 曲を書き出しました', '%d곡 내보냄', '%d titre exporté', '%d Titel exportiert',
+       '%d pista exportada', '%d brano esportato', 'ส่งออก %d เพลงแล้ว', 'Wyeksportowano utwory: %d', 'Экспортировано треков: %d', 'Експортовано треків: %d'),
+    _t('Exported %d tracks', '已导出 %d 首曲目', '已匯出 %d 首曲目', '%d 曲を書き出しました', '%d곡 내보냄', '%d titres exportés', '%d Titel exportiert',
+       '%d pistas exportadas', '%d brani esportati', 'ส่งออก %d เพลงแล้ว', 'Wyeksportowano utwory: %d', 'Экспортировано треков: %d', 'Експортовано треків: %d'),
     _t('Clear Audio Cache', '清除音频缓存', '清除音訊快取', 'オーディオキャッシュを消去', '오디오 캐시 지우기', 'Vider le cache audio', 'Audio-Cache leeren',
        'Borrar caché de audio', 'Svuota cache audio', 'ล้างแคชเสียง', 'Wyczyść pamięć audio', 'Очистить аудиокэш', 'Очистити аудіокеш'),
     _t('Audio cache cleared', '已清除音频缓存', '已清除音訊快取', 'オーディオキャッシュを消去しました', '오디오 캐시가 지워졌습니다', 'Cache audio vidé', 'Audio-Cache geleert',
@@ -2553,7 +2575,7 @@ TEXT.update([
     _t('%dh ago', '%d小时前', '%d小時前', '%d時間前', '%d시간 전', 'il y a %d h', 'vor %d Std.', 'hace %d h', '%d h fa', '%d ชั่วโมงที่แล้ว', '%d godz. temu', '%d ч назад', '%d год тому'),
     _t('%dd ago', '%d天前', '%d天前', '%d日前', '%d일 전', 'il y a %d j', 'vor %d T.', 'hace %d d', '%d g fa', '%d วันที่แล้ว', '%d dn. temu', '%d дн. назад', '%d дн. тому'),
 ])
-DATE_KEYS = _MONTH_KEYS + LS_MONTH_KEYS + (', %d', '%dm ago', '%dh ago', '%dd ago', 'Refreshing %d/%d…', 'Part %d of %d', 'Exported %d show', 'Exported %d shows', 'Band %d', 'Updating library… %d/%d', 'Loading covers… %d/%d', 'Loading artist images… %d/%d', 'Scrobbles sent: %d', 'Card error, %d sent', 'Upload failed, %d sent')   # keys with a %d that do not start with it (the tables test, test/pod/i18n.py)
+DATE_KEYS = _MONTH_KEYS + LS_MONTH_KEYS + (', %d', '%dm ago', '%dh ago', '%dd ago', 'Refreshing %d/%d…', 'Part %d of %d', 'Exported %d show', 'Exported %d shows', 'Exported %d track', 'Exported %d tracks', 'Band %d', 'Updating library… %d/%d', 'Loading covers… %d/%d', 'Loading artist images… %d/%d', 'Scrobbles sent: %d', 'Card error, %d sent', 'Upload failed, %d sent')   # keys with a %d that do not start with it (the tables test, test/pod/i18n.py)
 # The Navidrome Server page (patch/ndserver.c, tools/pod_ndserver.py): the row labels (the keyboard's titles and placeholders too), the two confirmations and the toasts. "Navidrome" stays as it is.
 TEXT.update([
     _t('Server', '服务器', '伺服器', 'サーバー', '서버', 'Serveur', 'Server', 'Servidor', 'Server', 'เซิร์ฟเวอร์', 'Serwer', 'Сервер', 'Сервер'),

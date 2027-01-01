@@ -100,7 +100,9 @@ tdparse  ->  tdnet  ->  tdapi  ->  tdsrc (lib_td)  ->  LVGL pages (lib_src_t)
   - `col.idx` / `recent.idx` / `search-history`: synced collection snapshot, recent activity and dedicated search history.
   - `covers/`: 320×320 JPEGs (falls back to `/tmp/m1plus-td/covers/` without an SD card); greyscale covers are
     re-saved in colour (`pv_colour`) because stock's loader rejects single-channel images.
-  - `cache/`: abortable background shadow cache & next-track prefetch (1 GiB LRU cap, clearable in Settings).
+  - `cache/`: abortable background shadow cache & next-track prefetch, the oldest files evicted past the size
+    chosen in Settings (`/mnt/data/m1plus/tidal-cache-size`, a digit: `tda_cache_mb`). A smaller size is applied at once
+    on a thread of its own: evicting gigabytes would hold up the UI, and TIDAL's worker takes no job without Wi-Fi.
   - `downloads/` + `dl.idx` + `lyrics/`: pinned offline downloads (never LRU-evicted, bundled with cover and
     `.lrc` lyrics, clearable in Settings). Downloads verify `Content-Length` and container headers (`.flac` STREAMINFO / `.m4a` `ftyp`)
     before atomic publish. A blocking mutex serializes index writes and rollback. Readers use the short state lock,

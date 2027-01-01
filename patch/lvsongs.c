@@ -1604,6 +1604,7 @@ static void lsg_album_act(int i, int act) {
 
 static void lsg_td_dl_alb_act(int i, int act) {
     void *r = lsg_album(i);
+    if (r && act == RMA_EXPORT) lib_td.act(&lib_td, r, LS_ACT_EXPORT);
     if (r && act == RMA_DELETE_DL && lib_td.act(&lib_td, r, LS_ACT_DELETE_DL) == 0) lsg_refresh(1);
 }
 
@@ -1633,8 +1634,9 @@ static void lsg_menu(int i) {
         lsg.sheet = rowmenu_open_src(rm, i, r, lsg_add, lsg.s.src);
     } else if ((r = lsg_album(i)) != 0) {
         if (lsg_td_dl()) {
-            rowmenu_row_t row[1] = {{"Remove Download", "pod_ic_sh_trash", RMA_DELETE_DL}};
-            rowmenu_open_rows(rm, i, row, 1, lsg_td_dl_alb_act);
+            rowmenu_row_t row[2] = {{"Export", "pod_ic_export", RMA_EXPORT},
+                                    {"Remove Download", "pod_ic_sh_trash", RMA_DELETE_DL}};
+            rowmenu_open_rows(rm, i, row, 2, lsg_td_dl_alb_act);
         } else
             rowmenu_open_album(rm, i, pins_has_album(cc_str(r, REC_ALBUM)), lsg_album_act);
     } else if (!lsg_addrow() && !lsg.rv)

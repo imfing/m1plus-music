@@ -120,6 +120,7 @@ def scan_tests(ctx):
     b2 = m2.books()[0][0]
     expect(b2['hash'] == pc_hash('audiobooks/B'), 'the key does not depend on the root folder\'s spelling')
     m3 = BM(); m3.put('/mnt/mmc/Music/a.mp3', b'x')
+    out = m3.alloc(160)
     expect(m3.call(PSYMS['bk_root'], a0=out, count=2000000) == 0 and m3.read_cstr(out) == ROOT_DIR and m3.books()[0] == [], 'no Audiobooks folder: no root, no books')
     m4 = BM()
     for i in range(120): m4.put(f'{ROOT_DIR}/b{i:03}.mp3', b'x')

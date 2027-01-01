@@ -33,6 +33,7 @@ typedef void (*rowmenu_queue_fn)(int row, int act);
 #define RMA_INFO 9 /* Album Info (review) on a TIDAL album page */
 #define RMA_DELETE_DL 10 /* Remove downloaded album tracks on a TIDAL album page */
 #define RMA_CANCEL_DL 11 /* a row of TIDAL's Downloading page */
+#define RMA_EXPORT 12 /* a downloaded TIDAL album (patch/tdexport.h) */
 /* A row of a sheet opened with rowmenu_open_rows: its words, its glyph and the act it calls back with; text NULL (RM_GROUP) is a group break: a hairline between two groups, none inside one. */
 typedef struct {
     const char *text, *glyph;

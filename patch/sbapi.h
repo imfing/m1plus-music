@@ -260,6 +260,8 @@ int sba_star_pending(const char *id); /* -1 when no star of that id is in flight
 int sba_scrobble(
     const char *
         id); /* scrobble.view (submission): the server counts a play of the track (play count, last played, what it forwards). SBA_OK = queued; nothing reports the answer and no list moves */
+/* A folder or file name out of a tag's text, at most max bytes; out holds max + 1 and no less than `empty` (patch/sbdl.c). */
+void sbd_clean(char *out, const char *s, unsigned max, const char *empty);
 int sba_album_artist(
     const char *album_id, char *out,
     unsigned

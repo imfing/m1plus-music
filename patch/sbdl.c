@@ -526,7 +526,7 @@ static int sbd_shared(const char *final, const char *id) {
 
 /* A folder or file name from tag text: at most max bytes (cut at a character), control characters and the ones FAT refuses as '_', no leading dot, no leading or trailing space, no
  * trailing dot; `empty` when nothing is left. out holds max + 1 bytes and no less than empty. */
-static void sbd_clean(char *out, const char *s, unsigned max, const char *empty) {
+void sbd_clean(char *out, const char *s, unsigned max, const char *empty) {
     unsigned i, n = 0;
     while (*s == ' ') ++s;
     for (i = 0; s[i] && n < max; ++i) {

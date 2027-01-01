@@ -704,6 +704,10 @@ static void lvt_more_act(int row, int act) {
             ls_favorite(lvt.s.src, rec, x.fav > 0);
             return;
         }
+        if (act == RMA_EXPORT && lvt.row) {
+            lvt.s.src->act(lvt.s.src, deque_at(lvt.row, 0), LS_ACT_EXPORT);
+            return;
+        }
         if (act == RMA_DELETE_DL && lvt.s.src == &lib_td && lvt.row) {
             void *rec = deque_at(lvt.row, 0);
             if (lvt.s.src->act(lvt.s.src, rec, LS_ACT_DELETE_DL) == 0 && tds_is_dl_album(rec)) lvh_back();
@@ -738,9 +742,10 @@ static void lvt_more(void) {
     if (lvt.s.src) {
         int td_dl_alb = lvt.s.src == &lib_td && lvt.row && tds_is_dl_album(deque_at(lvt.row, 0));
         if (lvt_has_artist()) rows[n++] = (rowmenu_row_t){"Go to Artist", "pod_ic_vsartist", RMA_ARTIST};
-        if (td_dl_alb && lvt.m.count)
+        if (td_dl_alb && lvt.m.count) {
+            rows[n++] = (rowmenu_row_t){"Export", "pod_ic_export", RMA_EXPORT};
             rows[n++] = (rowmenu_row_t){"Remove Download", "pod_ic_sh_trash", RMA_DELETE_DL};
-        else if ((lvt.s.src->caps & LS_CAP_DOWNLOAD) && lvt.m.count)
+        } else if ((lvt.s.src->caps & LS_CAP_DOWNLOAD) && lvt.m.count)
             rows[n++] = (rowmenu_row_t){"Download Album", "pod_ic_vsdownload", RMA_SELECT};
         if (lvt.s.src == &lib_td) rows[n++] = (rowmenu_row_t){"Album Info", "rm_ic_info", RMA_INFO};
         if (lvt.s.src->caps & LS_CAP_FAV_ITEM) {

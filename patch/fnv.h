@@ -11,6 +11,12 @@ static inline unsigned m1_fnv(unsigned h, const char *s) {
     return h;
 }
 
+/* The same over n bytes. */
+static inline unsigned m1_fnv_bytes(unsigned h, const unsigned char *p, unsigned n) {
+    while (n--) h = (h ^ *p++) * FNV_PRIME;
+    return h;
+}
+
 /* The same with ASCII capitals folded to lower case (the stock library's NOCASE). */
 static inline unsigned m1_fnv_fold(unsigned h, const char *s) {
     for (; *s; ++s) h = (h ^ (unsigned char)((unsigned char)*s - 'A' < 26u ? *s + 32 : *s)) * FNV_PRIME;
