@@ -264,8 +264,18 @@ static int lvta_work(void) {
         lvta_refresh();
         return 1;
     }
-    return lvtd_songs_work(&lvta.songs) || lvtd_shelf_work(&lvta.shelf[TD_AG_ALBUM]) ||
-           lvtd_shelf_work(&lvta.shelf[TD_AG_SINGLE]);
+    {
+        unsigned t0 = time_now_ms();
+        int left = LVTD_BURST_MAX, did = 0;
+        if (lvtd_songs_work_burst(&lvta.songs, t0, &left)) did = 1;
+        if (left > 0 && time_now_ms() - t0 < LVTD_BURST_MS &&
+            lvtd_shelf_work_burst(&lvta.shelf[TD_AG_ALBUM], t0, &left))
+            did = 1;
+        if (left > 0 && time_now_ms() - t0 < LVTD_BURST_MS &&
+            lvtd_shelf_work_burst(&lvta.shelf[TD_AG_SINGLE], t0, &left))
+            did = 1;
+        return did;
+    }
 }
 
 static void lvta_front(void) {

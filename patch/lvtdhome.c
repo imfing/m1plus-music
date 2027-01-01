@@ -512,19 +512,22 @@ static void lvth_act(int what, int arg) {
 }
 
 static int lvth_covers(void) {
-    int i, was = -1;
-    for (i = 0; i < lvth.nrows; ++i) {
+    unsigned t0 = time_now_ms();
+    int i, was = -1, left = LVTD_BURST_MAX, did = 0;
+    for (i = 0; i < lvth.nrows && left > 0 && time_now_ms() - t0 < LVTD_BURST_MS; ++i) {
         int what = lvth.row[i].what, k = lvth.row[i].k;
-        if (what == LVTH_FEED && was != LVTH_FEED &&
-            lvtd_feed_work(lvth.tab == LVTH_FOR_YOU ? &lvth.feed : &lvth.staff, i))
-            return 1;
+        if (what == LVTH_FEED && was != LVTH_FEED) {
+            if (lvtd_feed_work_burst(lvth.tab == LVTH_FOR_YOU ? &lvth.feed : &lvth.staff, i, t0, &left)) did = 1;
+            was = what;
+            continue;
+        }
         was = what;
         if (!lvc_item_near(i, LVTH_NEAR)) continue;
-        if ((what == LVTH_SHELF && lvtd_shelf_work(&lvth.shelf[k])) ||
-            (what == LVTH_SONGS && lvtd_songs_work(&lvth.top)))
-            return 1;
+        if ((what == LVTH_SHELF && lvtd_shelf_work_burst(&lvth.shelf[k], t0, &left)) ||
+            (what == LVTH_SONGS && lvtd_songs_work_burst(&lvth.top, t0, &left)))
+            did = 1;
     }
-    return 0;
+    return did;
 }
 
 static int lvth_work(void) {

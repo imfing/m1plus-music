@@ -1135,17 +1135,12 @@ static unsigned pm_be32(const unsigned char *b) {
     return (unsigned)b[0] << 24 | (unsigned)b[1] << 16 | (unsigned)b[2] << 8 | b[3];
 }
 
-int pc_pic_info(const char *path, unsigned *pw, unsigned *ph, unsigned *psof) {
+int pc_pic_info_fp(void *f, unsigned *pw, unsigned *ph, unsigned *psof) {
     unsigned char b[32];
     unsigned w = 0, h = 0, sofm = 0;
     int kind = 0, steps = 0;
-    void *f = fopen(path, "rb");
     *pw = *ph = *psof = 0;
-    if (!f) return 0;
-    if (fread(b, 1, 24, f) != 24) {
-        fclose(f);
-        return 0;
-    }
+    if (!f || fread(b, 1, 24, f) != 24) return 0;
     if (b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') { /* PNG: IHDR's width and height at 16 and 20 */
         w = pm_be32(b + 16), h = pm_be32(b + 20), kind = 2;
     } else if (b[0] == 0xff && b[1] == 0xd8) { /* JPEG: the segments up to a start-of-frame */
@@ -1175,8 +1170,17 @@ int pc_pic_info(const char *path, unsigned *pw, unsigned *ph, unsigned *psof) {
             at += 2 + len;
         }
     }
-    fclose(f);
     *pw = w, *ph = h, *psof = sofm;
+    return kind;
+}
+
+int pc_pic_info(const char *path, unsigned *pw, unsigned *ph, unsigned *psof) {
+    void *f = fopen(path, "rb");
+    int kind;
+    *pw = *ph = *psof = 0;
+    if (!f) return 0;
+    kind = pc_pic_info_fp(f, pw, ph, psof);
+    fclose(f);
     return kind;
 }
 

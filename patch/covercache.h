@@ -28,7 +28,7 @@ void cc_smooth_rect(const unsigned char *data, unsigned w, unsigned h, unsigned 
 #define AR_MAX 512 /* the widest target row */
 #define AR_LIMIT (1u << 24) /* ow * oh: 255 * that still fits 32 bits */
 typedef struct {
-    unsigned ow, oh, tw, th, total, j, ty, rend;
+    unsigned ow, oh, tw, th, total, mul, s1, s2, j, ty, rend;
     unsigned acc[AR_MAX * 3], h[AR_MAX * 3];
     unsigned char out[AR_MAX * 3];
 } ar_t;

@@ -54,8 +54,6 @@
 #define TD_COV_BAD 8
 #define TD_AWAKE_MS 1000
 #define TD_AWAKE_GRACE_MS 5000u
-#define TD_COV_DIR_CARD CARD_DIR "/tidal/covers"
-#define TD_COV_DIR_TMP "/tmp/m1plus-td/covers"
 #define TD_AUDIO_DIR CARD_DIR "/tidal/cache"
 #define TD_DL_DIR CARD_DIR "/tidal/downloads"
 #define TD_LYRICS_DIR CARD_DIR "/tidal/lyrics"

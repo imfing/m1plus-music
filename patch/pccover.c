@@ -142,26 +142,25 @@ static int pv_fit(unsigned w, unsigned h, unsigned t, int aspect, unsigned *tw, 
     return cc_stock_fit(w, h, t, tw, th);
 }
 
-/* The JPEG at src into dst. cover = 0: a podcast cover (PV_SIZE, quality PV_QUALITY, a progressive picture held to PC_COVER_MAX_PX). cover = the size t of an album cover: stock's size and
- * quality 90, the decode scale the smallest picture that still has both target sides; a picture stock keeps as it is (smaller than t) is not touched: -1. Else 1 or 0. */
-static int pv_jpeg(const char *src, const char *dst, unsigned cover, int aspect, int square) {
+/* The JPEG on open stream fin (header already parsed) into dst. cover = 0: a podcast cover (PV_SIZE, quality PV_QUALITY, a progressive picture held to PC_COVER_MAX_PX). cover = the size t of an album cover: stock's size and
+ * quality 90, the decode scale the smallest picture that still has both target sides; a picture stock keeps as it is (smaller than t) is not touched: -1. Else 1 or 0. Caller closes fin. */
+static int pv_jpeg_fp(void *fin, const char *dst, unsigned w, unsigned h, unsigned sof, unsigned cover, int aspect,
+                      int square) {
     unsigned char dec[PV_DEC_SIZE] __attribute__((aligned(8)));
     pv_out_t o;
-    void *volatile fin = (void *)0;
     unsigned char *volatile row = (unsigned char *)0;
     volatile int dec_up = 0, ok = 0, keep = 0;
-    unsigned w, h, sof, side, d, ow, oh, n, y, tw = 0, th = 0;
+    unsigned side, d, ow, oh, n, y, tw = 0, th = 0;
     unsigned char *line[1];
-    if (pc_pic_info(src, &w, &h, &sof) != 1 || (sof != 0xc0 && sof != 0xc1 && sof != 0xc2) || !w || !h) return 0;
+    if (!fin || (sof != 0xc0 && sof != 0xc1 && sof != 0xc2) || !w || !h) return 0;
     if (cover && sof == 0xc2 && (w > 8192 || h > 8192 || w * h > PV_COVER_PROGRESSIVE_PX)) return PV_REFUSED;
     if (w > 8192 || h > 8192 ||
         w * h > (sof != 0xc2 ? PV_BASELINE_MAX_PX
                  : cover     ? PV_COVER_PROGRESSIVE_PX
                              : PC_COVER_MAX_PX))
         return 0;
+    if (fseek(fin, 0, 0) != 0) return 0;
     side = w > h ? w : h;
-    fin = fopen(src, "rb");
-    if (!fin) return 0;
     pv_out_init(&o);
     *(void **)dec = &o.err;
     if (_setjmp(o.err.jb)) goto done; /* a libjpeg error lands here */
@@ -207,9 +206,18 @@ static int pv_jpeg(const char *src, const char *dst, unsigned cover, int aspect,
 done:
     if (dec_up) jpeg_destroy_decompress(dec);
     free((void *)row);
-    if (fin) fclose((void *)fin);
     ok = pv_out_close(&o, dst, ok);
     return keep ? -1 : ok;
+}
+
+static int pv_jpeg(const char *src, const char *dst, unsigned cover, int aspect, int square) {
+    unsigned w, h, sof;
+    void *fin = fopen(src, "rb");
+    int r = 0;
+    if (!fin) return 0;
+    if (pc_pic_info_fp(fin, &w, &h, &sof) == 1) r = pv_jpeg_fp(fin, dst, w, h, sof, cover, aspect, square);
+    fclose(fin);
+    return r;
 }
 
 int pv_shrink(const char *src, const char *dst) { return pv_jpeg(src, dst, 0, 0, 0); }
@@ -219,9 +227,8 @@ static int pv_png_row(void *user, const unsigned char *rgb, unsigned w) {
     return pv_out_row(user, rgb, 3);
 }
 
-static int pv_png(const char *src, const char *dst, unsigned cover, int aspect, int square) {
+static int pv_png_fp(void *fin, const char *dst, unsigned cover, int aspect, int square) {
     pv_out_t o;
-    void *volatile fin = (void *)0;
     pp_t *volatile pp = (pp_t *)0;
     volatile int ok = 0,
                  keep =
@@ -229,8 +236,7 @@ static int pv_png(const char *src, const char *dst, unsigned cover, int aspect, 
     pp_t *opened = (pp_t *)0;
     unsigned w, h, tw = 0, th = 0;
     int r;
-    fin = fopen(src, "rb");
-    if (!fin) return 0;
+    if (!fin || fseek(fin, 0, 0) != 0) return 0;
     pv_out_init(&o);
     if (_setjmp(o.err.jb)) goto done; /* a libjpeg error (the encoder's) lands here */
     r = pp_open(fin, &opened, &w, &h);
@@ -252,27 +258,44 @@ static int pv_png(const char *src, const char *dst, unsigned cover, int aspect, 
     ok = pv_out_end(&o);
 done:
     pp_free((pp_t *)pp);
-    if (fin) fclose((void *)fin);
     ok = pv_out_close(&o, dst, ok);
     return ok ? 1 : -keep;
 }
 
+static int pv_png(const char *src, const char *dst, unsigned cover, int aspect, int square) {
+    void *fin = fopen(src, "rb");
+    int r;
+    if (!fin) return 0;
+    r = pv_png_fp(fin, dst, cover, aspect, square);
+    fclose(fin);
+    return r;
+}
+
 int pv_shrink_png(const char *src, const char *dst) { return pv_png(src, dst, 0, 0, 0); }
 
-static int pv_pick(const char *src, const char *dst, unsigned size, int aspect) {
-    unsigned w, h, sof;
-    int kind = pc_pic_info(src, &w, &h, &sof);
-    return kind == 1 ? pv_jpeg(src, dst, size, aspect, 0) : kind == 2 ? pv_png(src, dst, size, aspect, 0) : 0;
+int pv_cover_fp(void *fin, int kind, unsigned w, unsigned h, unsigned sof, const char *dst, unsigned size, int aspect) {
+    return kind == 1   ? pv_jpeg_fp(fin, dst, w, h, sof, size, aspect, 0)
+           : kind == 2 ? pv_png_fp(fin, dst, size, aspect, 0)
+                       : 0;
 }
 
-int pv_cover(const char *src, const char *dst, unsigned size) { return pv_pick(src, dst, size, 0); }
-int pv_cover_aspect(const char *src, const char *dst, unsigned size) { return pv_pick(src, dst, size, 1); }
-
-int pv_square(const char *src, const char *dst, unsigned size) {
+static int pv_pick(const char *src, const char *dst, unsigned size, int aspect, int square) {
     unsigned w, h, sof;
-    int kind = pc_pic_info(src, &w, &h, &sof);
-    return kind == 1 ? pv_jpeg(src, dst, size, 0, 1) : kind == 2 ? pv_png(src, dst, size, 0, 1) : 0;
+    void *fin = fopen(src, "rb");
+    int kind, r = 0;
+    if (!fin) return 0;
+    kind = pc_pic_info_fp(fin, &w, &h, &sof);
+    if (kind == 1)
+        r = pv_jpeg_fp(fin, dst, w, h, sof, size, aspect, square);
+    else if (kind == 2)
+        r = pv_png_fp(fin, dst, size, aspect, square);
+    fclose(fin);
+    return r;
 }
+
+int pv_cover(const char *src, const char *dst, unsigned size) { return pv_pick(src, dst, size, 0, 0); }
+int pv_cover_aspect(const char *src, const char *dst, unsigned size) { return pv_pick(src, dst, size, 1, 0); }
+int pv_square(const char *src, const char *dst, unsigned size) { return pv_pick(src, dst, size, 0, 1); }
 
 typedef struct {
     unsigned *out, size;
@@ -311,14 +334,13 @@ int pv_decode_cover_jpeg(const char *path, unsigned size, int box, unsigned *out
     if (!path || box == 3) return 0;
     if (out && (!size || size > AR_MAX)) return 0;
     if (!out && (!pic || !fit || fit > AR_MAX)) return 0;
-    if (pc_pic_info(path, &w, &h, &sof) != 1 || (sof != 0xc0 && sof != 0xc1 && sof != 0xc2) || !w || !h || w > 4096 ||
-        h > 4096)
-        return 0;
-    if (sof == 0xc2 && w * h > PC_COVER_MAX_PX) return 0;
-    want_pic = pic && (w != h || w > size);
-    want_fit = want_pic && fit && fit <= AR_MAX;
     fin = fopen(path, "rb");
     if (!fin) return 0;
+    if (pc_pic_info_fp((void *)fin, &w, &h, &sof) != 1 || (sof != 0xc0 && sof != 0xc1 && sof != 0xc2) || !w || !h ||
+        w > 8192 || h > 8192 || w * h > (sof == 0xc2 ? PC_COVER_MAX_PX : AR_LIMIT) || fseek((void *)fin, 0, 0) != 0)
+        goto done;
+    want_pic = pic && (w != h || w > size);
+    want_fit = want_pic && fit && fit <= AR_MAX;
     jpeg_std_error(&err);
     *(void **)err.pub = (void *)PV_ERR_EXIT;
     *(void **)dec = &err;
@@ -505,12 +527,11 @@ int pv_decode_rect_jpeg(const char *path, unsigned tw, unsigned th, unsigned *ou
     unsigned char *line[1];
     pv_dec_out_t o;
     if (!path || !out || !tw || !th || tw > AR_MAX || th > AR_MAX) return 0;
-    if (pc_pic_info(path, &w, &h, &sof) != 1 || (sof != 0xc0 && sof != 0xc1 && sof != 0xc2) || !w || !h || w > 4096 ||
-        h > 4096)
-        return 0;
-    if (sof == 0xc2 && w * h > PC_COVER_MAX_PX) return 0;
     fin = fopen(path, "rb");
     if (!fin) return 0;
+    if (pc_pic_info_fp((void *)fin, &w, &h, &sof) != 1 || (sof != 0xc0 && sof != 0xc1 && sof != 0xc2) || !w || !h ||
+        w > 4096 || h > 4096 || (sof == 0xc2 && w * h > PC_COVER_MAX_PX) || fseek((void *)fin, 0, 0) != 0)
+        goto done;
     jpeg_std_error(&err);
     *(void **)err.pub = (void *)PV_ERR_EXIT;
     *(void **)dec = &err;

@@ -23,6 +23,8 @@
 #include "artistphoto.h"
 #include "radio.h"
 #include "sbapi.h"
+#include "storage.h"
+#include "tdapi.h"
 #endif
 #include "covercache.h"
 #include "sorttags.h"
@@ -77,9 +79,24 @@ void cc_sample(const unsigned char *data, unsigned w, unsigned h, unsigned strid
 }
 
 int ar_init(ar_t *a, unsigned ow, unsigned oh, unsigned tw, unsigned th) {
+    unsigned total, l = 0, p = 1u;
     if (!ow || !oh || !tw || !th || tw > AR_MAX || ow > 8192 || oh > 8192 || ow * oh > AR_LIMIT) return 0;
     memset(a->acc, 0, tw * 3 * sizeof a->acc[0]);
-    a->ow = ow, a->oh = oh, a->tw = tw, a->th = th, a->total = ow * oh, a->j = a->ty = 0, a->rend = oh;
+    total = ow * oh;
+    while (p < total) p <<= 1, ++l;
+    a->ow = ow, a->oh = oh, a->tw = tw, a->th = th, a->total = total, a->j = a->ty = 0, a->rend = oh;
+    if (p == total) {
+        a->mul = 0, a->s1 = l ? 1u : 0u, a->s2 = l ? l - 1u : 0u;
+    } else {
+        /* Granlund-Montgomery reciprocal m' = floor(2^32 * (2^l - total) / total) + 1 without 64-bit division. */
+        unsigned rem = p - total, m = 0, bit;
+        for (bit = 0; bit < 32; ++bit) {
+            rem <<= 1;
+            m <<= 1;
+            if (rem >= total) rem -= total, m |= 1u;
+        }
+        a->mul = m + 1u, a->s1 = 1u, a->s2 = l - 1u;
+    }
     return 1;
 }
 
@@ -108,7 +125,12 @@ void ar_push(ar_t *a, const unsigned char *px, unsigned step, unsigned ro, unsig
         for (x = 0; x < tw * 3; ++x) a->acc[x] += q * h[x];
         p = e;
         if (p == a->rend) {
-            for (x = 0; x < tw * 3; ++x) a->out[x] = (unsigned char)((a->acc[x] + a->total / 2) / a->total);
+            unsigned half = a->total >> 1, mul = a->mul, s1 = a->s1, s2 = a->s2;
+            for (x = 0; x < tw * 3; ++x) {
+                unsigned n = a->acc[x] + half;
+                unsigned t = (unsigned)(((unsigned long long)n * mul) >> 32);
+                a->out[x] = (unsigned char)((t + ((n - t) >> s1)) >> s2);
+            }
             memset(a->acc, 0, tw * 3 * sizeof a->acc[0]);
             ++a->ty, a->rend += a->oh;
             emit(user, a->out);
@@ -324,10 +346,10 @@ char *cc_path(char *out, unsigned size, unsigned key, const char *suffix) {
 }
 
 long cc_file_size(const char *path) {
-    void *f = fopen(path, "rb");
-    long size = f && !fseek(f, 0, 2) ? ftell(f) : -1;
-    if (f) fclose(f);
-    return size;
+    unsigned st[40];
+    st[0x30 / 4] = 0;
+    if (!path || __xstat(3, path, st) != 0) return -1;
+    return (long)st[0x30 / 4];
 }
 
 void cc_size_text(char *buf, unsigned n, unsigned bytes) {
@@ -459,8 +481,7 @@ static int cc_prefix(const char *s, const char *p) {
 }
 
 static int cc_fast_path(const char *path) {
-    return cc_prefix(path, ART_DIR "/") || cc_prefix(path, AP_DIR "/") || cc_prefix(path, SBA_COVER_DIR "/") ||
-           cc_prefix(path, RD_LOGO_DIR "/") || cc_prefix(path, PN_SEARCH_DIR "/") || pc_spoken_path(path) ||
+    return cc_prefix(path, STORAGE_ROOT "/") || cc_prefix(path, TD_COV_DIR_TMP "/") ||
            !strcmp(path, "/tmp/m1plus-pane.jpg") || !strcmp(path, "/tmp/m1plus-npcover.jpg") ||
            !strcmp(path, "/tmp/coverpic.jpg") || !strcmp(path, "/tmp/externpic.jpg");
 }
@@ -1834,15 +1855,22 @@ static int art_folder(const char *track, const char *dst, unsigned px, int aspec
             unsigned w, h, sof;
             long size;
             int kind;
+            void *f;
             if (rank[i] != p) continue;
             snprintf(path, sizeof path, "%s/%s", dir, names[i]);
-            kind = pc_pic_info(path, &w, &h, &sof);
             size = cc_file_size(path);
-            if (!(kind == 1 && (sof == 0xc0 || sof == 0xc1 || sof == 0xc2) && size > 0 && size <= FL_STOCK_JPEG) &&
-                !(kind == 2 && size > 0 && size <= FL_STOCK_PNG))
+            if (size <= 0 || size > FL_STOCK_JPEG) continue;
+            f = fopen(path, "rb");
+            if (!f) continue;
+            kind = pc_pic_info_fp(f, &w, &h, &sof);
+            if (!(kind == 1 && (sof == 0xc0 || sof == 0xc1 || sof == 0xc2) && size <= FL_STOCK_JPEG) &&
+                !(kind == 2 && size <= FL_STOCK_PNG)) {
+                fclose(f);
                 continue;
+            }
             at(PH_FOLDER_SHRINK, path, w, h, (unsigned)kind, sof);
-            r = aspect ? pv_cover_aspect(path, dst, px) : pv_cover(path, dst, px), done = 1;
+            r = pv_cover_fp(f, kind, w, h, sof, dst, px, aspect), done = 1;
+            fclose(f);
         }
     free(names);
     if (r == 1) return 1;

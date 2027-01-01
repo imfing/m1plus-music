@@ -1109,11 +1109,21 @@ class Machine:
             p = self.fsname(self.read_cstr(a0)); ret = 0 if p in self.present or p in self.fs else -1
             if ret: self.set_errno(2)
             self.calls.append(('access', p))
-        elif name == '__xstat':   # a file's state, for the callers that keep a signature (the Home cache check: patch/homecover.c hc_dbsig): path -> [mtime, nsec, size] in self.db; anything else is missing
+        elif name == '__xstat':   # a file's state: self.db takes precedence, then self.stat_fs, then self.files / self.fs / self.blobs
             p = self.read_cstr(a1); self.calls.append(('__xstat', p)); ret = 0xffffffff
+            self.__dict__.setdefault('xstats', []).append(p)
             st = self.db.get(p)
-            if st is None and p in self.stat_fs and p in self.fs and (self.card_mounted or not p.startswith('/mnt/mmc/')):   # a file whose state follows its text in fs: the text's CRC as the mtime, its length as the size
-                st = [zlib.crc32(bytes(self.fs[p])), 0, len(self.fs[p])]
+            if st is None and p in self.stat_fs:
+                if p in self.fs and (self.card_mounted or not p.startswith('/mnt/mmc/')):   # a file whose state follows its text in fs: the text's CRC as the mtime, its length as the size
+                    st = [zlib.crc32(bytes(self.fs[p])), 0, len(self.fs[p])]
+            elif st is None and (self.card_mounted or not p.startswith('/mnt/mmc/')):
+                blobs = getattr(self, 'blobs', None)
+                if p in self.files:
+                    st = [0, 0, self.files[p]]
+                elif p in self.fs:
+                    st = [0, 0, len(self.fs[p])]
+                elif blobs and p in blobs:
+                    st = [0, 0, len(blobs[p])]
             if st is not None:
                 self.u.mem_write(a2, bytes(144)); mt, ns, sz = st
                 self.setword(a2 + 0x40, mt); self.setword(a2 + 0x44, ns); self.setword(a2 + 0x30, sz); ret = 0

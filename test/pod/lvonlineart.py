@@ -12,6 +12,7 @@ Proved:
   nothing playing, empty path) and lifecycle cleanup (Back navigation, destroy idle/running/confirm, park/wake, downloads)
 - Artist Photo mode (onlineart_open_artist, blank-name refusal, circular thumbnails, Use/Replace Photo, artists cache +
   .pick + ap_epoch without touching album covers/lyrics, NetEase source, empty_box states & Try Again retry, destroy)."""
+import io
 import json
 import os
 import struct
@@ -50,6 +51,25 @@ def thumb_rgb(i):
     return bytes((40 + 12 * i, 100 + 9 * i, 210 - 12 * i, 255))
 
 
+def _oa_box_px(x, y, side=TILE):
+    """Exact area-averaged RGBA pixel at (x, y) when OA.JPG is reduced to side x side (matching patch/covercache.c ar_push)."""
+    im = Image.open(io.BytesIO(OA.JPG)).convert('RGB')
+    w, h = im.size
+    def cover(k, n, m):
+        return [(i, min((k + 1) * n, (i + 1) * m) - max(k * n, i * m)) for i in range(k * n // m, -(-(k + 1) * n // m))]
+    acc = [0, 0, 0]
+    for j, wy in cover(y, h, side):
+        for i, wx in cover(x, w, side):
+            px = im.getpixel((i, j))
+            for c in range(3): acc[c] += wx * wy * px[c]
+    tot = w * h
+    r, g, b = ((v + tot // 2) // tot for v in acc)
+    return 0xff000000 | r | g << 8 | b << 16
+
+
+OA_CENTER_PX = _oa_box_px(TILE // 2, TILE // 2)
+
+
 class LVOA(L.LVM, PCN.NM):
     """LVGL window + network worker + player state + scripted services for patch/lvonlineart.c."""
 
@@ -59,6 +79,7 @@ class LVOA(L.LVM, PCN.NM):
         self.present.add(PCN.CA)
         self.curl_site = site or OA.Site()
         self.jinit()
+        self.jdecoded = []
         self.pt = (30, 261, 1)
         self.sbtrack = {}
         self.handlers[PSYMS['sba_rec_track']] = 'sba_rec_track'
@@ -79,6 +100,10 @@ class LVOA(L.LVM, PCN.NM):
         for k, v in kw.items():
             setattr(self, k, v)
         self.playing()
+
+    def j_jpeg_start_decompress(self, c, a1, a2):
+        self.jdecoded.append(self.jd[c]['path'])
+        return super().j_jpeg_start_decompress(c, a1, a2)
 
     def _hook(self, u, address, size, _):
         name = self.handlers.get(address, '')
@@ -261,11 +286,13 @@ def open_and_tabs_tests(ctx):
     expect(m.mword(M_SHAPE) == LVL_GRID and m.mword(M_COLS) == 3 and m.mword(M_SIDE) == TILE
            and m.mword(M_COUNT) == NCOV and m.mword(M_SPIN) == 0,
            f'Covers tab ready: 3-col 94px grid with {NCOV} covers (shape={m.mword(M_SHAPE)}, count={m.mword(M_COUNT)})')
-    # Verify decoded thumbnail pixel shows in tile 0 center
+    # Verify decoded thumbnail pixel shows in tile 0 center (via fast direct libjpeg decode)
     box0 = m.item_box(0)
-    want0 = struct.unpack('<I', thumb_rgb(0))[0]
-    expect(box0 is not None and m.px(box0[0] + TILE // 2, box0[1] + TILE // 2) == want0,
-           f'tile 0 decoded thumbnail painted on screen (box={box0})')
+    got0 = m.px(box0[0] + TILE // 2, box0[1] + TILE // 2) if box0 else 0
+    expect(box0 is not None and got0 == OA_CENTER_PX
+           and f'{OA.ART_DIR}/a0.jpg' in m.jdecoded
+           and f'file://{OA.ART_DIR}/a0.jpg' not in m.loads,
+           f'tile 0 decoded thumbnail painted on screen via direct libjpeg (box={box0}, got={got0:#x}, want={OA_CENTER_PX:#x})')
 
     # Switch to Lyrics tab: immediate results, no new network request
     n_reqs = len(site.reqs)
@@ -479,13 +506,14 @@ def status_and_retry_tests(ctx):
     m.work()
     m.destroy()
 
-    # 7. A failed thumbnail leaves placeholder while others decode
+    # 7. A failed thumbnail leaves placeholder while others decode via direct libjpeg
     m = LVOA(OA.Site(**{'https://is1-ssl.mzstatic.com/image/thumb/Music115': {'rc': 22, 'code': 404}}))
     m.open_track()
     m.ready()
-    decoded = [u for u in m.loads if u.startswith(f'file://{OA.ART_DIR}/a')]
-    expect(m.mword(M_COUNT) == NCOV and len(decoded) == NCOV - 1,
-           f'failed thumbnail skipped cleanly ({len(decoded)} of {NCOV} decoded)')
+    decoded = [p for p in m.jdecoded if p.startswith(f'{OA.ART_DIR}/a')]
+    expect(m.mword(M_COUNT) == NCOV and len(decoded) == NCOV - 1
+           and not any(u.startswith(f'file://{OA.ART_DIR}/a') for u in m.loads),
+           f'failed thumbnail skipped cleanly ({len(decoded)} of {NCOV} decoded via direct libjpeg)')
     m.destroy()
 
 
@@ -516,8 +544,9 @@ def cover_save_tests(ctx):
            'NOTHING written to cache, .pick, or folder before tapping save pill')
     m.poll()
     expect(m.mstr(M_PILL0) == 'Use This Cover' and m.mword(M_PILL_LIGHT) == 1
-           and m.mword(M_PIC) != 0 and f'file://{OA.ART_DIR}/full.jpg' in m.loads,
-           f'preview decoded and pill ready ({m.mstr(M_PILL0)!r})')
+           and m.mword(M_PIC) != 0 and f'{OA.ART_DIR}/full.jpg' in m.jdecoded
+           and f'file://{OA.ART_DIR}/full.jpg' not in m.loads,
+           f'preview decoded via direct libjpeg and pill ready ({m.mstr(M_PILL0)!r})')
 
     # Back without tapping pill -> returns to mode 0, window stays open, nothing written, full.jpg dropped
     seen = m.back()
@@ -1007,12 +1036,13 @@ def artist_tests(ctx):
            and len(urls) == 5 and not any(u.startswith((OA.ITUNES, OA.LRCLIB, OA.DEEZER)) for u in urls),
            f'only Deezer + NetEase artist search + 3 thumbnails ({len(urls)} reqs)')
     expect(m.mword(M_SHAPE) == LVL_GRID and m.mword(M_COUNT) == 3, f'3 artist photos in grid ({m.mword(M_COUNT)})')
-    # Circular mask (ap_circle): corner pixel of tile 0 is NOT the tile's fill colour, center IS
+    # Circular mask (ap_circle): corner pixel of tile 0 is masked to dark canvas (0xff000000), center matches decoded JPEG
     box0 = m.item_box(0)
-    fill0 = struct.unpack('<I', thumb_rgb(0))[0]
-    expect(box0 is not None and m.px(box0[0] + TILE // 2, box0[1] + TILE // 2) == fill0
-           and m.px(box0[0] + 1, box0[1] + 1) != fill0,
-           f'artist photo thumbnail is circular-masked (center={m.px(box0[0] + TILE // 2, box0[1] + TILE // 2):#x})')
+    center = m.px(box0[0] + TILE // 2, box0[1] + TILE // 2) if box0 else 0
+    corner = m.px(box0[0] + 1, box0[1] + 1) if box0 else 0
+    expect(box0 is not None and center == OA_CENTER_PX and corner == 0xff000000
+           and f'{OA.ART_DIR}/a0.jpg' in m.jdecoded and f'file://{OA.ART_DIR}/a0.jpg' not in m.loads,
+           f'artist photo thumbnail is circular-masked via direct libjpeg (center={center:#x}, corner={corner:#x}, want={OA_CENTER_PX:#x})')
 
     # 3. Tap photo 0 -> preview, nothing written before pill, Back writes nothing
     m.tap_tile(0)

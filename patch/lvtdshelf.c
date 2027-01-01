@@ -207,7 +207,6 @@ static int shelf_over_work(lvtd_shelf *s) {
         return -1;
     lvh_round(s->over_px, LVC_SHELF_OVER, OVER_R);
     s->over_art = ART_YES, s->data.over_px = s->over_px;
-    lvc_redraw();
     return 1;
 }
 
@@ -229,15 +228,13 @@ static int shelf_cover(lvtd_shelf *s, int k) {
     lvh_round(pool[i].px, LVC_SHELF_SIDE,
               s->kind[k] == TD_REC_ARTIST ? LVC_SHELF_SIDE / 2 : cover_radius(LVC_SHELF_SIDE));
     s->art[k] = ART_YES, s->px[k] = pool[i].px;
-    shelf_cells(s);
-    lvc_redraw();
     return 1;
 }
 
-int lvtd_shelf_work(lvtd_shelf *s) {
-    int k, r, from, to;
+int lvtd_shelf_work_burst(lvtd_shelf *s, unsigned t0, int *left) {
+    int k, r, from, to, did = 0;
     unsigned now;
-    if (!s->data.n) return 0;
+    if (!s->data.n || *left <= 0 || time_now_ms() - t0 >= LVTD_BURST_MS) return 0;
     if (cover_place_stale(place_kind)) shelf_placeholder(s);
     if (s->place != place_kind) {
         shelf_cells(s);
@@ -252,10 +249,31 @@ int lvtd_shelf_work(lvtd_shelf *s) {
             if (s->art[k] == ART_WAIT) s->art[k] = ART_ASK;
         if (s->over_art == ART_WAIT) s->over_art = ART_ASK;
     }
-    if ((r = shelf_over_work(s)) != 0) return r > 0;
-    for (k = from < 0 ? 0 : from; k < s->data.n && k <= to; ++k)
-        if ((r = shelf_cover(s, k)) != 0) return r > 0;
-    return 0;
+    if ((r = shelf_over_work(s)) != 0) {
+        --*left;
+        if (r < 0) return 0;
+        did = 1;
+        if (*left <= 0 || time_now_ms() - t0 >= LVTD_BURST_MS) {
+            lvc_redraw();
+            return 1;
+        }
+    }
+    for (k = from < 0 ? 0 : from; k < s->data.n && k <= to && *left > 0 && time_now_ms() - t0 < LVTD_BURST_MS; ++k) {
+        if ((r = shelf_cover(s, k)) == 0) continue;
+        --*left;
+        if (r < 0) break;
+        did = 1;
+    }
+    if (did) {
+        shelf_cells(s);
+        lvc_redraw();
+    }
+    return did;
+}
+
+int lvtd_shelf_work(lvtd_shelf *s) {
+    int left = LVTD_BURST_MAX;
+    return lvtd_shelf_work_burst(s, time_now_ms(), &left);
 }
 
 void lvtd_open_rec(const td_album_t *a, int kind) {
@@ -365,9 +383,9 @@ int lvtd_songs_tap(lvtd_songs *s, int sub, lvp_start_t start) {
     return 0;
 }
 
-int lvtd_songs_work(lvtd_songs *s) {
-    int k, was = s->data.playing;
-    if (!s->data.n) return 0;
+int lvtd_songs_work_burst(lvtd_songs *s, unsigned t0, int *left) {
+    int k, was = s->data.playing, did = 0;
+    if (!s->data.n || *left <= 0 || time_now_ms() - t0 >= LVTD_BURST_MS) return 0;
     if (cover_place_stale(s->place)) {
         s->place = placeholder(s->win, song_px(s, LVC_SONGS_MAX), LIST_ART, LIST_R);
         lvc_redraw();
@@ -381,21 +399,29 @@ int lvtd_songs_work(lvtd_songs *s) {
     if (ls_cover_due(&s->s.covers))
         for (k = 0; k < s->data.n; ++k)
             if (s->art[k] == ART_WAIT) s->art[k] = ART_ASK;
-    for (k = 0; s->px && k < s->data.n; ++k) {
+    for (k = 0; s->px && k < s->data.n && *left > 0 && time_now_ms() - t0 < LVTD_BURST_MS; ++k) {
         void *r = lvtd_songs_row(s, k);
         char url[80];
         int got;
         if (s->art[k] != ART_ASK) continue;
         got = lsrc_cover(&s->s, r, cc_album_key(r), url);
         s->art[k] = !got ? ART_WAIT : ART_NONE;
-        if (got != 1 || !cc_decode(s->win, url, 1, LIST_ART, 1, song_px(s, k))) return 0;
+        --*left;
+        if (got != 1 || !cc_decode(s->win, url, 1, LIST_ART, 1, song_px(s, k))) break;
         lvh_round(song_px(s, k), LIST_ART, LIST_R);
         s->art[k] = ART_YES;
+        did = 1;
+    }
+    if (did) {
         songs_rows(s);
         lvc_redraw();
-        return 1;
     }
-    return 0;
+    return did;
+}
+
+int lvtd_songs_work(lvtd_songs *s) {
+    int left = LVTD_BURST_MAX;
+    return lvtd_songs_work_burst(s, time_now_ms(), &left);
 }
 
 void lvtd_songs_end(lvtd_songs *s) {

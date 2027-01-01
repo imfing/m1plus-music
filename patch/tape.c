@@ -21,6 +21,8 @@
 #include "home.h"
 #include "common.h"
 #include "covercache.h"
+#include "podcasts.h"
+#include "pccover.h"
 #include "entries.h"
 #include "scrobble.h"
 #include "lvhost.h"
@@ -527,9 +529,23 @@ static void tp_strip_scale(const unsigned char *data, unsigned stride, const uns
 /* The strip again from demo's full-resolution cover file, when that is larger than ART_SIZE. */
 static int tp_load_hd(const char *path) {
     static const unsigned char at[4][4] = BITMAP_RGBA_AT;
+    static const unsigned char rgba[4] = {0, 1, 2, 3};
     char url[NP_COVER_URL];
-    unsigned bitmap[32], format, iw, ih, stride, sq;
+    unsigned bitmap[32], format, iw, ih, stride, sq, sof;
     const unsigned char *data;
+    if (pc_pic_info(path, &iw, &ih, &sof) == 1 && (sof == 0xc0 || sof == 0xc1 || sof == 0xc2)) {
+        unsigned *buf;
+        if (iw <= ART_SIZE || ih <= ART_SIZE) return 0;
+        sq = iw < ih ? iw : ih;
+        if (sq > SLABEL_W) sq = SLABEL_W;
+        buf = (unsigned *)calloc(sq * sq, 4);
+        if (buf) {
+            int ok = pv_decode_cover_jpeg(path, sq, 1, buf, 0, (cc_picture_t *)0);
+            if (ok) tp_strip_scale((const unsigned char *)buf, sq * 4, rgba, (int)sq);
+            free(buf);
+            if (ok) return 1;
+        }
+    }
     snprintf(url, sizeof url, "file://%s", path);
     memset(bitmap, 0, sizeof bitmap);
     if (widget_load_image(tp.win, url, bitmap)) return 0;

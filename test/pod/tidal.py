@@ -4372,6 +4372,92 @@ def home_album_tests(ctx):
     m.destroy()
 
 
+def cover_burst_tests(ctx):
+    """Stationary TIDAL Feed / Shelf bursts multiple cached covers in one tick via direct libjpeg and honors the 12 ms
+    wall-clock budget even when a decode fails."""
+    import io
+    from PIL import Image
+    expect = ctx.expect
+    jbuf = io.BytesIO()
+    Image.new('RGB', (320, 320), (80, 140, 210)).save(jbuf, 'JPEG', quality=85)
+    jpg320 = jbuf.getvalue()
+
+    def shelf_items(prefix, count):
+        return [{'type': 'ALBUM', 'data': {
+            'id': f'{prefix}-{i}', 'title': f'Alb {prefix}{i}',
+            'artists': [{'id': '1', 'name': 'Art'}], 'cover': f'{prefix}-cov-{i}', 'numberOfTracks': 8,
+        }} for i in range(count)]
+
+    feed_body = json.dumps({'page': {'cursor': None}, 'items': [
+        v2_group('HORIZONTAL_LIST', 'Shelf One', shelf_items('s1', 4)),
+        v2_group('HORIZONTAL_LIST', 'Shelf Two', shelf_items('s2', 4)),
+    ]}).encode()
+    m = LVTD(signed_in=True); m.wifi = 4
+    m.curl_site = lambda url, opts: {'code': 200, 'body': feed_body if '/home/feed/static' in url else collection(url, [])}
+    m.thread = None
+    m.contents = {}
+    for prefix in ('s1', 's2'):
+        for i in range(4):
+            p = cover_file(f'{prefix}-cov-{i}')
+            m.fs[p] = jpg320; m.contents[p] = jpg320
+            m.present.add(p)
+    expect(m.call(PSYMS['lvtd_root_open'], count=BIG) == 0, 'home opens for burst test')
+    m.settle(); _drain(m)
+    m.us += 600_000
+    m.tick(1)   # reads feed model into shelves
+    m.calls = []; m.loads = []
+    jdec_scales = []
+    orig1 = m._hook
+    def cap_jdec(u, address, size, ud):
+        if m.handlers.get(address) == 'jpeg_start_decompress':
+            c = u.reg_read(UC_MIPS_REG_A0)
+            jdec_scales.append((m._jdec[c].get('path', ''), m.word(c + 0x34)))
+        return orig1(u, address, size, ud)
+    m._hook = cap_jdec
+    m.tick(1)   # one stationary tick: bursts up to LVTD_BURST_MAX (6) cached covers across both visible shelves
+    td_loads = [u for u in m.loads if '/tidal/covers/' in u]
+    expect(len(jdec_scales) == 6 and all(den == 2 for _, den in jdec_scales) and not td_loads,
+           f'stationary TIDAL Home bursts 6 cached 320px covers in 1 tick via direct libjpeg DCT 1/2 (decoded={len(jdec_scales)}, widget_loads={len(td_loads)})')
+    m.destroy()
+
+    # Budget check on decode failure: if shelf 0's first cover takes 15 ms and fails, shelf 1 is NOT attempted in the same tick
+    m2 = LVTD(signed_in=True); m2.wifi = 4
+    m2.curl_site = lambda url, opts: {'code': 200, 'body': feed_body if '/home/feed/static' in url else collection(url, [])}
+    m2.thread = None
+    m2.contents = {}
+    for prefix in ('s1', 's2'):
+        for i in range(4):
+            p = cover_file(f'{prefix}-cov-{i}')
+            raw = b'bad-cover' if (prefix == 's1' and i == 0) else jpg320
+            m2.fs[p] = raw; m2.contents[p] = raw
+            m2.present.add(p)
+    expect(m2.call(PSYMS['lvtd_root_open'], count=BIG) == 0, 'home opens for failure-budget test')
+    m2.settle(); _drain(m2)
+    m2.us += 600_000
+    m2.tick(1)
+    m2.calls = []; m2.loads = []
+    jdec2 = []
+    orig_hook = m2._hook
+    def slow_fail(u, address, size, ud):
+        if m2.handlers.get(address) == 'widget_load_image':
+            u_str = m2.read_cstr(u.reg_read(UC_MIPS_REG_A1))
+            if '/tidal/covers/' in u_str:
+                m2.us += 15_000   # simulate 15 ms spent before failing
+                m2.loads.append(u_str)
+                u.reg_write(UC_MIPS_REG_V0, 1)
+                u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+                return
+        elif m2.handlers.get(address) == 'jpeg_start_decompress':
+            jdec2.append(m2._jdec[u.reg_read(UC_MIPS_REG_A0)].get('path', ''))
+        return orig_hook(u, address, size, ud)
+    m2._hook = slow_fail
+    m2.tick(1)
+    td_fails = [u for u in m2.loads if '/tidal/covers/' in u]
+    expect(len(td_fails) == 1 and len(jdec2) == 0,
+           f'15 ms failed cover exhausts the 12 ms tick budget so later groups wait for next tick (fails={len(td_fails)}, decoded={len(jdec2)})')
+    m2.destroy()
+
+
 def recent_playlist_tests(ctx):
     expect = ctx.expect
     # Recent Activity playlist row restores creator_id from synced collection so tds_is_own_playlist() == 1
@@ -4851,6 +4937,7 @@ SECTIONS = [
     download_recovery_tests,
     download_fallback_tests,
     home_album_tests,
+    cover_burst_tests,
     recent_playlist_tests,
     recovery_tests,
     video_mix_tests,

@@ -113,6 +113,7 @@ void pc_len_text(char *out, unsigned size, unsigned secs); /* "48m", "3h 40m": a
 /* Whether a cover picture's header says it is small enough to decode (PC_COVER_MAX_PX); a missing or unknown file is refused. path is a plain path. */
 int pc_cover_ok(const char *path);
 /* A picture file's kind and size from its header: 1 JPEG (*sof its start-of-frame marker: 0xc0 / 0xc1 baseline, 0xc2 progressive), 2 PNG (*sof 0), 0 anything else (then *w = *h = 0). */
+int pc_pic_info_fp(void *f, unsigned *w, unsigned *h, unsigned *sof);
 int pc_pic_info(const char *path, unsigned *w, unsigned *h, unsigned *sof);
 
 /* The resume ring and the played marks. pc_state: PC_NEW (nothing saved), PC_PROGRESS (a place, *pos and *len set), PC_DONE (played). */

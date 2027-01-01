@@ -21,6 +21,8 @@
 int pv_cover(const char *src, const char *dst, unsigned size);
 /* pv_cover for a picture shown on its own (Now Playing's 320 px cover): the same, except that a picture whose longer side is exactly size keeps its aspect ratio (320 x 240 stays 320 x 240) instead of being stretched to size x size as stock does. */
 int pv_cover_aspect(const char *src, const char *dst, unsigned size);
+/* Same as pv_cover / pv_cover_aspect using an already-opened FILE* whose header was inspected with pc_pic_info_fp. */
+int pv_cover_fp(void *fin, int kind, unsigned w, unsigned h, unsigned sof, const char *dst, unsigned size, int aspect);
 
 /* An artist photo: the JPEG or PNG at src cropped to a square (a landscape picture: the centred one; a portrait picture: the one starting a third of the extra height from the top, so a head
  * stays in) and area-averaged to size x size, JPEG quality CV_QUALITY. A picture whose short side is below size is cropped but not enlarged. Returns 1; 0 on any failure (an interlaced PNG, not a

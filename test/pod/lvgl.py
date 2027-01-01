@@ -4409,12 +4409,13 @@ def folders_cover_tests(ctx):
         mm = lv_folders(flag=1, lib=FOL.LIB + many_lib, covered={**FOL.COVERED, **{f'ManyAlb{i:03d}': 'Art' for i in range(64)}})
         mm.tap_row('SD'); mm.tick(5)
         mm.queries = []
+        mm.xstats = []
         mm.fopens = []
         mm.tap_row('Many')
         q_many = [s for s in mm.queries if 'where fileurl' in s]
-        cov_opens = {p for p in mm.fopens if '/.m1plus/covers/' in p}
-        expect(len(q_many) == 1 and 1 <= len(cov_opens) <= 18,
-               f'64-album folder runs 1 SQL query and defers cover fopens to visible/lookahead rows (q={len(q_many)}, distinct_fopens={len(cov_opens)})')
+        cov_stats = {p for p in mm.xstats if '/.m1plus/covers/' in p}
+        expect(len(q_many) == 1 and 1 <= len(cov_stats) <= 18,
+               f'64-album folder runs 1 SQL query and defers cover stats to visible/lookahead rows (q={len(q_many)}, distinct_stats={len(cov_stats)})')
         mm.destroy()
     finally:
         FOL.TREE['/mnt/mmc'] = old_sd

@@ -1514,6 +1514,19 @@ def wash_tests(ctx):
     if PERF:
         expect(cost < WASH_MAX, f'the full-size cover costs {cost} instructions')
         print('  the strip from the full-size cover: %d instructions' % cost)
+    # Real JPEG in /tmp/coverpic.jpg: tp_load_hd uses pv_decode_cover_jpeg directly without widget_load_image
+    import io
+    m = machine(font=font, status=3, theme=COVER); add_cover(m, 'sunset'); m.open(); m.timers = []; settle(m)
+    hd_buf = io.BytesIO(); hd.convert('RGB').save(hd_buf, 'JPEG', quality=95)
+    hd_raw = hd_buf.getvalue()
+    m.fs['/tmp/coverpic.jpg'] = hd_raw; m.contents = {'/tmp/coverpic.jpg': hd_raw}
+    m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_EMBEDDED']); m.u.mem_write(pod.DATA['COVER_PARSED'][0], b'/mnt/mmc/m/so-what.flac\0')
+    before_j = m.landscape(); m.loads = []
+    m.tick(O['NP_ART_MS'] + 50); m.paint()
+    box_j = ImageChops.difference(m.landscape().convert('RGB'), before_j.convert('RGB')).getbbox()
+    expect(box_j and box_j[1] >= O['TP_PRINT_Y0'] and box_j[3] <= O['TP_PRINT_Y1']
+           and 'file:///tmp/coverpic.jpg' not in m.loads,
+           f'tp_load_hd decodes real JPEG via pv_decode_cover_jpeg without widget_load_image ({box_j}, loads={m.loads})')
     # The optional stamp and strip share one allocation. Without it the regular tape still opens.
     m = machine(font=font, status=3, theme=COVER); add_cover(m, 'sunset')
     m.calloc_fail_size = 4 * (O['TP_STAMP_SZ'] ** 2 + (O['TP_SLABEL_X1'] - O['TP_SLABEL_X0']) * (O['TP_PRINT_Y1'] - O['TP_PRINT_Y0']))

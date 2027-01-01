@@ -2563,9 +2563,9 @@ class PCIM(IM):
             self.dh.pop(a0, None); ret = 0
         elif name == '__xstat':
             path = self.read_cstr(a1)
-            if not (path in self.fs or path in self.dirs_): ret = 0xffffffff
+            if not (path in self.fs or path in self.dirs_ or path in self.files): ret = 0xffffffff
             else:
-                self.u.mem_write(a2, bytes(144)); self.setword(a2 + 0x40, self.mtime.get(path, 0)); self.setword(a2 + 0x30, len(self.fs.get(path, b''))); ret = 0
+                self.u.mem_write(a2, bytes(144)); self.setword(a2 + 0x40, self.mtime.get(path, 0)); self.setword(a2 + 0x30, self.files.get(path, len(self.fs.get(path, b'')))); ret = 0
         elif name == 'memmove':
             self.u.mem_write(a0, bytes(self.u.mem_read(a1, a2))); ret = a0
         elif name == 'fopen' and self.read_cstr(a0) in self.fs and 'w' not in self.read_cstr(a1):

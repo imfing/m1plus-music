@@ -709,20 +709,65 @@ def run(ctx):
     m.call(PSYMS['cc_decode'], a0=0, a1=m.cstr('file://' + cpath), a2=1, a3=55, count=1 << 40)
     expect(any(c[0] == 'widget_load_image' for c in m.calls), 'non-JPEG falls back cleanly to widget_load_image')
 
-    # Fast direct libjpeg decode across all local media cover caches (artists, subsonic, radio, podcasts, audiobooks)
+    # Fast direct libjpeg decode across all local media cover caches (artists, subsonic, radio, podcasts, audiobooks,
+    # TIDAL card/tmp, online art, and file browser photos)
     for label, mpath in (
         ('artist photo', '/mnt/mmc/.m1plus/artists/a1234abcd-168.jpg'),
         ('subsonic cover', '/mnt/mmc/.m1plus/subsonic/covers/1234abcd-168.jpg'),
         ('radio logo', '/mnt/mmc/Radio/.logos/1234abcd.jpg'),
         ('podcast cover', '/mnt/mmc/Podcasts/Show/cover.jpg'),
         ('audiobook cover', '/mnt/mmc/Audiobooks/Book/cover.jpg'),
+        ('TIDAL card cover', '/mnt/mmc/.m1plus/tidal/covers/1234abcd.jpg'),
+        ('TIDAL tmp cover', '/tmp/m1plus-td/covers/1234abcd.jpg'),
+        ('online art thumb', '/mnt/mmc/.m1plus/art/a0.jpg'),
+        ('file browser photo', '/mnt/mmc/Photos/holiday.jpg'),
     ):
         mm = machine(); mm.fs[mpath] = jpg168; mm.jlog = []
         out = mm.alloc(64 * 64 * 4)
         mm.setword(STACK + 16, 1); mm.setword(STACK + 20, out)
         ok_m = mm.call(PSYMS['cc_decode'], a0=0, a1=mm.cstr('file://' + mpath), a2=1, a3=64, count=1 << 40)
-        expect(ok_m == 1 and not any(c[0] == 'widget_load_image' for c in mm.calls) and ('scale', 2, (84, 84)) in mm.jlog,
-               f'{label} uses fast direct libjpeg decode with DCT 1/2 ({mm.jlog})')
+        opens = [c for c in mm.calls if c[0] == 'fopen' and c[1] == mpath]
+        expect(ok_m == 1 and not any(c[0] == 'widget_load_image' for c in mm.calls)
+               and ('scale', 2, (84, 84)) in mm.jlog and len(opens) == 1,
+               f'{label} uses direct libjpeg DCT 1/2 with 1 fopen ({len(opens)} opens, {mm.jlog})')
+
+    # Single-fopen / zero-fopen checks: cc_file_size uses __xstat (0 fopens), cc_url + cc_decode opens once,
+    # and art_folder opens the folder cover once instead of 5 times.
+    m = machine(); m.fs[cpath] = jpg168
+    sz = m.call(PSYMS['cc_file_size'], a0=m.cstr(cpath), count=1 << 40)
+    expect(sz == len(jpg168) and not any(c[0] == 'fopen' for c in m.calls)
+           and any(c[0] == '__xstat' and cpath in c for c in m.calls),
+           f'cc_file_size uses __xstat with zero fopens (sz={sz})')
+    url_buf = m.alloc(80); out_u = m.alloc(55 * 55 * 4)
+    m.calls = []; m.jlog = []
+    u_ptr = m.call(PSYMS['cc_url'], a0=url_buf, a1=KEY, count=1 << 40)
+    c1 = list(m.calls)
+    m.setword(STACK + 16, 1); m.setword(STACK + 20, out_u)
+    ok_u = m.call(PSYMS['cc_decode'], a0=0, a1=u_ptr, a2=1, a3=55, count=1 << 40)
+    opens_u = [c for c in c1 + m.calls if c[0] == 'fopen' and c[1] == cpath]
+    expect(u_ptr != 0 and ok_u == 1 and len(opens_u) == 1,
+           f'cc_url + cc_decode opens cached JPEG once ({len(opens_u)} opens)')
+    mf = machine(); mf.put(f'{DIR}/cover.jpg', jpg168)
+    out_f = build(mf)
+    f_opens = [c for c in mf.calls if c[0] == 'fopen' and c[1] == f'{DIR}/cover.jpg']
+    expect(out_f is not None and len(f_opens) == 1,
+           f'art_folder opens folder cover once ({len(f_opens)} opens)')
+
+    # 4096x4096 baseline JPEG (file browser photo): stays on direct libjpeg DCT 1/8 instead of falling back to stock 64 MiB bitmap
+    jpg4k_buf = io.BytesIO()
+    Image.new('RGB', (4096, 4096), (60, 120, 180)).save(jpg4k_buf, 'JPEG', quality=75)
+    jpg4k = jpg4k_buf.getvalue()
+    p4k = '/mnt/mmc/Photos/4096.jpg'
+    m4k = machine(); m4k.fs[p4k] = jpg4k; m4k.jlog = []
+    pic4k = m4k.alloc(12); m4k.u.mem_write(pic4k, bytes(12))
+    m4k.setword(STACK + 16, 320); m4k.setword(STACK + 20, pic4k)
+    ok_4k = m4k.call(PSYMS['cc_decode_cover'], a0=0, a1=m4k.cstr('file://' + p4k), a2=0, a3=0, count=1 << 40)
+    p4_px, p4_w, p4_h = struct.unpack('<3I', m4k.u.mem_read(pic4k, 12))
+    opens_4k = [c for c in m4k.calls if c[0] == 'fopen' and c[1] == p4k]
+    expect(ok_4k == 1 and p4_px != 0 and (p4_w, p4_h) == (320, 320)
+           and not any(c[0] == 'widget_load_image' for c in m4k.calls)
+           and ('scale', 8, (512, 512)) in m4k.jlog and len(opens_4k) == 1,
+           f'4096x4096 baseline JPEG decodes via direct libjpeg DCT 1/8 with 1 fopen ({p4_w}x{p4_h}, {len(opens_4k)} opens, {m4k.jlog})')
 
     # cc_decode_cover fast direct libjpeg decode on /tmp/m1plus-npcover.jpg (square + Idle Cover fit, and smooth upscale)
     jpg320w, ref320w = picture(320, 240)
@@ -773,5 +818,6 @@ def run(ctx):
         ok_w = mw.call(PSYMS['pv_decode_rect_jpeg'], a0=mw.cstr(wpath), a1=86, a2=129, a3=out, count=1 << 40)
         im_w = Image.frombytes('RGBA', (86, 129), bytes(mw.u.mem_read(out, 86 * 129 * 4))).convert('RGB')
         good_w, msg_w = close_to(im_w, ref_wp, tol=5.0)
-        expect(ok_w == 1 and ('scale', want_d, (sw // want_d, sh // want_d)) in mw.jlog and good_w,
-               f'pv_decode_rect_jpeg {sw}x{sh} -> 86x129 uses DCT 1/{want_d} ({mw.jlog}, {msg_w})')
+        w_opens = [c for c in mw.calls if c[0] == 'fopen' and c[1] == wpath]
+        expect(ok_w == 1 and ('scale', want_d, (sw // want_d, sh // want_d)) in mw.jlog and good_w and len(w_opens) == 1,
+               f'pv_decode_rect_jpeg {sw}x{sh} -> 86x129 uses DCT 1/{want_d} with 1 fopen ({len(w_opens)} opens, {mw.jlog}, {msg_w})')

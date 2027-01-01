@@ -10,6 +10,8 @@
 enum { LVTD_YEAR_NONE, LVTD_YEAR_UNDER, LVTD_YEAR_ONLY }; /* under an album's artist, or in its place */
 
 #define LVTD_SHELF_FEW 5 /* what a shelf shows of a list its heading opens whole */
+#define LVTD_BURST_MS 12u /* stationary visible-cover decode budget per tick */
+#define LVTD_BURST_MAX 6 /* cap per tick when stationary */
 
 typedef struct {
     void *win;
@@ -49,8 +51,9 @@ void lvtd_shelf_set_lists(lvtd_shelf *s, const char *head, const td_playlist_t *
 /* Mixed Recent Activity (albums, playlists, mixes, circular artists). */
 void lvtd_shelf_set_recent(lvtd_shelf *s, const char *head, const td_recent_t *fresh, int n);
 void lvtd_shelf_set_mixed(lvtd_shelf *s, const char *head, const td_album_t *fresh, const unsigned char *kinds, int n);
-/* At most a cover a tick, of the cells in view and the next one: a cover nobody scrolls to is not asked for. 1: it drew. Only for a shelf in or near the view: the
+/* Visible covers of a stationary shelf (up to *left within LVTD_BURST_MS from t0): a cover nobody scrolls to is not asked for. 1: it drew. Only for a shelf in or near the view: the
  * pictures are few (SHELF_POOL), and a shelf that is not worked on loses its own to those that are. */
+int lvtd_shelf_work_burst(lvtd_shelf *s, unsigned t0, int *left);
 int lvtd_shelf_work(lvtd_shelf *s);
 int lvtd_shelf_h(const lvtd_shelf *s); /* LVC_CUST_SHELF's max_v */
 void lvtd_tracks_line(td_album_t *a); /* a playlist's count of tracks as its second line */
@@ -63,6 +66,7 @@ void lvtd_tap_from(int arg);
 void lvtd_songs_begin(lvtd_songs *s, void *win);
 /* fresh is the caller's list no longer. */
 void lvtd_songs_set(lvtd_songs *s, const char *head, void *fresh);
+int lvtd_songs_work_burst(lvtd_songs *s, unsigned t0, int *left);
 int lvtd_songs_work(lvtd_songs *s); /* as lvtd_shelf_work; also notices another playing song */
 /* LVC_CUSTOM_TAP on a song: `start` (NULL: the list's own) plays from it, its "..." opens the track sheet (1: that is up). */
 int lvtd_songs_tap(lvtd_songs *s, int sub, lvp_start_t start);

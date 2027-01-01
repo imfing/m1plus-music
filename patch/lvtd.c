@@ -311,7 +311,14 @@ static int lvtd_work(void) {
         lvtd_refresh();
         return 1;
     }
-    return lvtd_shelf_work(&lvtd.shelf) || lvtd_songs_work(&lvtd.songs) || lvtd_shelf_work(&lvtd.lists);
+    {
+        unsigned t0 = time_now_ms();
+        int left = LVTD_BURST_MAX, did = 0;
+        if (lvtd_shelf_work_burst(&lvtd.shelf, t0, &left)) did = 1;
+        if (left > 0 && time_now_ms() - t0 < LVTD_BURST_MS && lvtd_songs_work_burst(&lvtd.songs, t0, &left)) did = 1;
+        if (left > 0 && time_now_ms() - t0 < LVTD_BURST_MS && lvtd_shelf_work_burst(&lvtd.lists, t0, &left)) did = 1;
+        return did;
+    }
 }
 
 static void lvtd_front(void) {

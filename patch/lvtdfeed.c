@@ -213,9 +213,9 @@ int lvtd_feed_tap(lvtd_feed *f, int row, int sub) {
     return 0;
 }
 
-static int tiles_work(lvtd_feed *f, const td_album_t *a) {
-    int k, got;
-    if (!f->pic) return 0;
+static int tiles_work(lvtd_feed *f, const td_album_t *a, unsigned t0, int *left) {
+    int k, got, did = 0;
+    if (!f->pic || *left <= 0 || time_now_ms() - t0 >= LVTD_BURST_MS) return 0;
     if (cover_place_stale(f->place)) {
         tiles_place(f);
         lvc_redraw();
@@ -224,33 +224,39 @@ static int tiles_work(lvtd_feed *f, const td_album_t *a) {
     if (ls_cover_due(&f->covers))
         for (k = 0; k < f->tiles.n; ++k)
             if (f->art[k] == ART_WAIT) f->art[k] = ART_ASK;
-    for (k = 0; k < f->tiles.n; ++k) {
+    for (k = 0; k < f->tiles.n && *left > 0 && time_now_ms() - t0 < LVTD_BURST_MS; ++k) {
         char url[80] = "file://";
         unsigned *px = f->pic + k * PIC_PX;
         if (f->art[k] != ART_ASK) continue;
         got = tda_cover_get(a[k].cover, url + 7, sizeof url - 7);
         f->art[k] = !got && ls_cover_wait(&f->covers) ? ART_WAIT : ART_DONE;
-        if (got != 1 || !cc_decode(f->win, url, 1, LVC_PIC_H, 1, px)) return 0;
+        --*left;
+        if (got != 1 || !cc_decode(f->win, url, 1, LVC_PIC_H, 1, px)) break;
         pic_corners(px);
         f->tile[k].px = px;
-        lvc_redraw();
-        return 1;
+        did = 1;
     }
-    return 0;
+    if (did) lvc_redraw();
+    return did;
 }
 
-int lvtd_feed_work(lvtd_feed *f, int first) {
-    int i;
-    for (i = 0; i < f->rows; ++i) {
+int lvtd_feed_work_burst(lvtd_feed *f, int first, unsigned t0, int *left) {
+    int i, did = 0;
+    for (i = 0; i < f->rows && *left > 0 && time_now_ms() - t0 < LVTD_BURST_MS; ++i) {
         int what = f->row[i].what, k = f->row[i].k;
         if ((what != ROW_SHELF && what != ROW_SONGS && what != ROW_TILES) || !lvc_item_near(first + i, FEED_NEAR))
             continue;
-        if (what == ROW_SHELF   ? lvtd_shelf_work(&f->shelf[k])
-            : what == ROW_SONGS ? lvtd_songs_work(&f->songs[k])
-                                : tiles_work(f, &f->feed.item[group_of(f, i)->first]))
-            return 1;
+        if (what == ROW_SHELF   ? lvtd_shelf_work_burst(&f->shelf[k], t0, left)
+            : what == ROW_SONGS ? lvtd_songs_work_burst(&f->songs[k], t0, left)
+                                : tiles_work(f, &f->feed.item[group_of(f, i)->first], t0, left))
+            did = 1;
     }
-    return 0;
+    return did;
+}
+
+int lvtd_feed_work(lvtd_feed *f, int first) {
+    int left = LVTD_BURST_MAX;
+    return lvtd_feed_work_burst(f, first, time_now_ms(), &left);
 }
 
 void lvtd_feed_end(lvtd_feed *f) {

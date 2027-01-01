@@ -20,6 +20,8 @@
 #define TD_TRACKS_SORT_FILE "/mnt/data/m1plus/tidal-tracks-sort"
 #define TD_DL_VIEW_FILE "/mnt/data/m1plus/tidal-downloads-view" /* Downloads, as GENRE_VIEW_FILE */
 #define TD_SEARCH_HIST_FILE "/mnt/mmc/.m1plus/tidal/search-history"
+#define TD_COV_DIR_CARD "/mnt/mmc/.m1plus/tidal/covers"
+#define TD_COV_DIR_TMP "/tmp/m1plus-td/covers"
 
 /* Streaming quality levels, matching stock [SYSSET] QUALITY (0..3 -> LOW, HIGH, LOSSLESS, HI_RES). */
 enum { TD_DQ_SAME = -1, TD_Q_LOW = 0, TD_Q_HIGH = 1, TD_Q_LOSSLESS = 2, TD_Q_HIRES = 3, TD_Q_COUNT = 4 };

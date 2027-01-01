@@ -513,14 +513,19 @@ def main():
             return rows_
 
         area_ok = True
-        for (ow_, oh_, tw_, th_) in ((24, 24, 24, 24), (24, 20, 8, 6), (37, 29, 23, 11), (10, 10, 30, 25), (168, 168, 144, 144), (101, 50, 50, 50),
-                                     (5, 5, 1, 1), (64, 48, 168, 3), (200, 3, 7, 3), (168, 168, 168, 168), (9, 9, 4, 8)):
+        for (ow_, oh_, tw_, th_) in ((1, 1, 1, 1), (2, 2, 1, 1), (16, 16, 8, 8), (24, 24, 24, 24), (24, 20, 8, 6), (37, 29, 23, 11),
+                                     (10, 10, 30, 25), (168, 168, 144, 144), (320, 320, 106, 106), (101, 50, 50, 50),
+                                     (5, 5, 1, 1), (64, 48, 168, 3), (200, 3, 7, 3), (168, 168, 168, 168), (9, 9, 4, 8), (4095, 1, 16, 1)):
             img_ = [[tuple(rnd.randrange(256) for _ in range(3)) for _ in range(ow_)] for _ in range(oh_)]
             if area_run(img_, ow_, oh_, tw_, th_) != area_model(img_, ow_, oh_, tw_, th_):
                 area_ok = False; print(f'  mismatch: ar {ow_}x{oh_} -> {tw_}x{th_}')
         expect(area_ok, 'ar_push is the exact area average (edge pixels by their covered fraction, one rounding) for 1:1, integral, fractional, anisotropic and enlarging ratios')
-        flat3 = [[(7, 130, 251)] * 33 for _ in range(33)]
-        expect(all(p == (7, 130, 251) for r in area_run(flat3, 33, 33, 20, 17) for p in r), 'a flat picture stays exactly flat, whatever the ratio')
+        flat_ok = all(
+            all(p == col for r in area_run([[col] * s for _ in range(s)], s, s, t, t) for p in r)
+            for col in ((0, 0, 0), (255, 255, 255), (7, 130, 251))
+            for s, t in ((1, 1), (2, 1), (3, 2), (33, 20), (168, 144))
+        )
+        expect(flat_ok, 'flat black, white and mid-tone pictures stay bit-exact across 1x1, power-of-2 and large non-power-of-2 ratios')
         top = [[(255, 255, 255)] * 24 for _ in range(12)] + [[(0, 0, 0)] * 24 for _ in range(12)]
         got = area_run(top, 24, 24, 24, 16)   # 24 -> 16 rows: target row 8 covers source rows 12 .. 13.5: all black, row 7 covers 10.5 .. 12: all white; no row leaks across the edge
         expect(got[7][0] == (255, 255, 255) and got[8][0] == (0, 0, 0), 'a hard edge on a pixel boundary does not bleed into the next target row (weights are exact)')
