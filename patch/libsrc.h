@@ -181,6 +181,10 @@ int ls_dsd_confirm(const lib_src_t *src, void *list, int at);
  * The row sheet's Favorite and Now Playing's star on a server track. Returns the act's result (0 done). */
 int ls_favorite(const lib_src_t *src, void *rec, int was);
 
+/* Remove Download for the record (a track, or a Tidal album with its downloads) through src->act(LS_ACT_DELETE_DL), after
+ * a question. The act's result: 0 removed; -1 also when the answer was Cancel. rec may be gone when it returns. */
+int ls_remove_dl(const lib_src_t *src, void *rec);
+
 /* Row marks (patch/libsrc.c ls_mark_*): the small pictures the pages draw from an ls_row_t. The pictures are the Podcasts atlas' (pc_atlas): the light grey downloaded disc (PA_BADGE_PX
  * square), the download ring (PA_DL_PX square, 12 steps; the arc is the progress) and the grey "DSD" tag (PA_DSD_W x PA_DSD_H), cut once into a bitmap of our own. */
 enum { LS_MK_DONE, LS_MK_DSD };

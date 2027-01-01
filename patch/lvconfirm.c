@@ -116,6 +116,11 @@ void lvconfirm_labels(const char *left, const char *right, int destructive) {
     }
 }
 
+int lvconfirm_ask(const char *text, const char *yes) {
+    lvconfirm_labels(TR("Cancel"), yes, 1);
+    return pod_confirm(text);
+}
+
 static void cf_copy(char *dst, unsigned cap, const char *src) {
     unsigned i = 0;
     if (!cap) return;

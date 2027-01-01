@@ -710,7 +710,8 @@ static void lvt_more_act(int row, int act) {
         }
         if (act == RMA_DELETE_DL && lvt.s.src == &lib_td && lvt.row) {
             void *rec = deque_at(lvt.row, 0);
-            if (lvt.s.src->act(lvt.s.src, rec, LS_ACT_DELETE_DL) == 0 && tds_is_dl_album(rec)) lvh_back();
+            int album = tds_is_dl_album(rec);
+            if (ls_remove_dl(lvt.s.src, rec) == 0 && album) lvh_back();
             return;
         }
         if (lvt.m.count) lvt.s.src->act(lvt.s.src, lvt.list, LS_ACT_DOWNLOAD_ALL);

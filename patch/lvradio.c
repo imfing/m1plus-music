@@ -13,6 +13,7 @@
 #include "podcasts.h"
 #include "radio.h"
 #include "lvlists.h"
+#include "lvconfirm.h"
 
 enum { LRD_ROOT, LRD_DIR, LRD_PICK, LRD_LIST, LRD_SEARCH, LRD_ADDURL, LRD_LEVELS };
 enum { LRD_BACK = LVL_OWN, LRD_FIND, LRD_TOGGLE, LRD_RETRY };
@@ -604,7 +605,8 @@ static void lrd_pick(int id) {
         lrd_add_enter();
     else if (id == LRD_GRID || id == LRD_AS_LIST)
         lrd_view(id == LRD_AS_LIST);
-    else if ((id == LRD_IMPORT && rp_import() > 0) || (id == LRD_CLEAR && rp_clear_recent()))
+    else if ((id == LRD_IMPORT && rp_import() > 0) ||
+             (id == LRD_CLEAR && lvconfirm_ask(TR("Clear Recently Played?"), TR("Clear")) && rp_clear_recent()))
         lrd_reread();
     else if (id == LRD_REMOVE && lrd.held < lrd.list.n && rp_remove_one(&lrd.list, lrd.held) >= 0) {
         lvl_removing(lrd.held);

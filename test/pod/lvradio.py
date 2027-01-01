@@ -180,6 +180,9 @@ def manage_tests(ctx):
     m = opened(recent=stations(2)); row(m, 2)
     expect(rows(m) == ['Station 00', 'Station 01'], 'Recently Played')
     more(m); expect(L.menu(m) == ['Grid', 'List', 'Clear History'], f'its card ({L.menu(m)})')
+    m.u.mem_map(L.WIN, 0x1000); m.confirm_yes = False
+    seen = pick(m, 'Clear History'); expect([c[1] for c in seen if c[0] == 'confirm'] == ['Clear Recently Played?'] and count(m) == 2, 'Cancel keeps Recently Played')
+    more(m); m.confirm_yes = True
     seen = pick(m, 'Clear History'); expect(toasts(seen) == ['Cleared Recently Played'] and count(m) == 0, 'Clear History')
     # Edit mode (in LVGL, no AWTK window): mark first row, delete it, Done exits
     m = opened(favs=stations(3)); row(m, 0); more(m); seen = pick(m, 'Edit')

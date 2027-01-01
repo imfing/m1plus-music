@@ -137,7 +137,12 @@ static void rm_download(rowmenu_t *rm) {
     int what = rm->dl;
     rm->rows = (void *)0;
     rowmenu_close(rm);
-    if (rec && src && src->act) src->act(src, rec, what);
+    if (rec && src && src->act) {
+        if (what == LS_ACT_DELETE_DL)
+            ls_remove_dl(src, rec);
+        else
+            src->act(src, rec, what);
+    }
     if (rows) deque_destroy(rows);
 }
 

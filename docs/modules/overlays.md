@@ -12,7 +12,8 @@ kind's checked result acts; No or a failed dialog does nothing.
 
 Hook 57 (`lvconfirm_init`) draws our card over that dialog: it wraps the message (a long one scrolls), hides stock's
 buttons (names kept) and takes its labels from `lvconfirm_labels` (one use, the next dialog), else Cancel / OK. The
-delete and overwrite kinds add a checkbox. A dialog opened by stock code gets the scrim too.
+delete and overwrite kinds add a checkbox. A dialog opened by stock code gets the scrim too. Our questions before
+something is deleted go through `lvconfirm_ask`, whose red button names the act.
 
 **Stock's dialog is the fallback:** under the kill switch, for a kind the hook does not know, or when the font, memory
 or a widget fails.

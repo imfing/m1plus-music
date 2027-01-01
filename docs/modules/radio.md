@@ -52,7 +52,7 @@ Directory unavailable) is a button that fetches again; "No stations" is final.
   (default: the host). Full at 300 stations or `RD_FETCH_MAX` bytes.
 - **Import from Card** appends the stations of every `.m3u`, `.m3u8` and `.pls` in `/mnt/mmc/Radio` (64 files at
   most) not yet listed, up to 300, in one write. The user's files are never modified.
-- **Recently Played**'s "..." has Grid / List and **Clear History**.
+- **Recently Played**'s "..." has Grid / List and **Clear History** (asks first).
 
 ## Directory
 

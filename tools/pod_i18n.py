@@ -1412,7 +1412,13 @@ TEXT = dict([
        '¿Eliminar los episodios seleccionados?', 'Eliminare gli episodi selezionati?', 'ลบตอนที่เลือกหรือไม่?', 'Usunąć wybrane odcinki?', 'Удалить выбранные выпуски?', 'Видалити вибрані випуски?'),
     _t('Remove the selected downloads?', '移除所选下载？', '移除所選下載？', '選択したダウンロードを削除しますか？', '선택한 다운로드를 제거할까요?', 'Retirer les téléchargements sélectionnés ?', 'Ausgewählte Downloads entfernen?',
        '¿Quitar las descargas seleccionadas?', 'Rimuovere i download selezionati?', 'ลบการดาวน์โหลดที่เลือกหรือไม่?', 'Usunąć wybrane pobrania?', 'Удалить выбранные загрузки?', 'Видалити вибрані завантаження?'),
-    _t('The playing episode was kept', '正在播放的节目已保留', '正在播放的節目已保留', '再生中の項目は残しました', '재생 중인 에피소드는 유지되었습니다', 'L’épisode en lecture a été conservé', 'Die laufende Folge wurde behalten',
+    # Remove Download asks (patch/libsrc.c ls_remove_dl, patch/lvpods.c), with the red button's word
+    _t('Remove', '移除', '移除', '削除', '제거', 'Retirer', 'Entfernen', 'Quitar', 'Rimuovi', 'ลบ', 'Usuń', 'Удалить', 'Видалити'),
+    _t('Remove this download?', '移除此下载？', '移除此下載？', 'このダウンロードを削除しますか？', '이 다운로드를 제거할까요?', 'Retirer ce téléchargement ?', 'Diesen Download entfernen?',
+       '¿Quitar esta descarga?', 'Rimuovere questo download?', 'ลบการดาวน์โหลดนี้หรือไม่?', 'Usunąć to pobranie?', 'Удалить эту загрузку?', 'Видалити це завантаження?'),
+    _t("Remove this album's downloads?", '移除此专辑的下载？', '移除此專輯的下載？', 'このアルバムのダウンロードを削除しますか？', '이 앨범의 다운로드를 제거할까요?', 'Retirer les téléchargements de cet album ?', 'Downloads dieses Albums entfernen?',
+       '¿Quitar las descargas de este álbum?', 'Rimuovere i download di questo album?', 'ลบการดาวน์โหลดของอัลบั้มนี้หรือไม่?', 'Usunąć pobrane utwory tego albumu?', 'Удалить загрузки этого альбома?', 'Видалити завантаження цього альбому?'),
+    _t('The playing episode was kept','正在播放的节目已保留', '正在播放的節目已保留', '再生中の項目は残しました', '재생 중인 에피소드는 유지되었습니다', 'L’épisode en lecture a été conservé', 'Die laufende Folge wurde behalten',
        'Se conservó el episodio en reproducción', 'Episodio in corso mantenuto', 'เก็บตอนที่กำลังเล่นไว้', 'Odtwarzany odcinek został zachowany', 'Воспроизводимый выпуск сохранён', 'Епізод, що відтворюється, збережено'),
     # Saved (patch/podcasts.c, docs/modules/podcasts.md): the Shows page's row and page, and the episode sheet's row
     _t('Saved', '已保存', '已儲存', '保存済み', '저장됨', 'Enregistrés', 'Gesichert', 'Guardados', 'Salvati', 'บันทึกแล้ว', 'Zapisane', 'Сохранённые', 'Збережені'),
@@ -2331,7 +2337,9 @@ TEXT = dict([
     # Recently Played's "..." card (patch/radiopage.c: its red last row, short to fit the card in every language) and Radio Now Playing's Station Info page (patch/radioinfo.c, patch/radionp.c; docs/modules/radio.md)
     _t('Clear History', '清除历史记录', '清除記錄', '履歴を消去', '기록 지우기', 'Effacer l’historique', 'Verlauf löschen',
        'Borrar historial', 'Cancella cronologia', 'ล้างประวัติ', 'Wyczyść historię', 'Очистить историю', 'Очистити історію'),
-    _t('Cleared Recently Played', '已清除最近播放', '已清除最近播放', '最近再生した局を消去しました', '최근 재생을 지웠습니다', 'Lus récemment effacés', 'Zuletzt gespielte gelöscht',
+    _t('Clear Recently Played?', '清除最近播放？', '清除最近播放？', '最近再生した局を消去しますか？', '최근 재생을 지울까요?', 'Effacer les lus récemment ?', 'Zuletzt gespielte löschen?',
+       '¿Borrar lo reproducido recientemente?', 'Cancellare le riprodotte di recente?', 'ล้างรายการที่เล่นล่าสุดหรือไม่?', 'Wyczyścić ostatnio odtwarzane?', 'Очистить недавно воспроизведённые?', 'Очистити нещодавно відтворені?'),
+    _t('Cleared Recently Played','已清除最近播放', '已清除最近播放', '最近再生した局を消去しました', '최근 재생을 지웠습니다', 'Lus récemment effacés', 'Zuletzt gespielte gelöscht',
        'Reproducidas recientemente borradas', 'Riprodotte di recente cancellate', 'ล้างรายการที่เล่นล่าสุดแล้ว', 'Wyczyszczono ostatnio odtwarzane', 'Недавно воспроизведённые очищены', 'Нещодавно відтворені очищено'),
     _t('Could not clear Recently Played', '无法清除最近播放', '無法清除最近播放', '最近再生した局を消去できません', '최근 재생을 지울 수 없음', 'Impossible d’effacer les lus récemment', 'Zuletzt gespielte nicht gelöscht',
        'No se pudo borrar lo reproducido recientemente', 'Impossibile cancellare le riprodotte di recente', 'ล้างรายการที่เล่นล่าสุดไม่ได้', 'Nie można wyczyścić ostatnio odtwarzanych', 'Не удалось очистить недавно воспроизведённые', 'Не вдалося очистити нещодавно відтворені'),

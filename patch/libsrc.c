@@ -11,6 +11,7 @@
 #include "i18n.h"
 #include "songops.h"
 #include "libsrc.h"
+#include "lvconfirm.h"
 #include "sbapi.h"
 #include "sbsrc.h"
 #include "tdapi.h"
@@ -331,5 +332,18 @@ unsigned ls_caps(const lib_src_t *src) { return !src || src == &lib_stock ? LS_C
 int ls_favorite(const lib_src_t *src, void *rec, int was) {
     int r = src->act(src, rec, was ? LS_ACT_UNFAVORITE : LS_ACT_FAVORITE);
     if (r == 0) pod_toast(TR(was ? "Removed from Favorites" : "Added to Favorites"));
+    return r;
+}
+
+int ls_remove_dl(const lib_src_t *src, void *rec) {
+    int album = src == &lib_td && tds_is_dl_album(rec), r = -1;
+    void *one = _create_deque("stSongInfo"); /* the page may read its list again while the question is up */
+    if (!one) return -1;
+    deque_init(one);
+    _deque_push_back(one, rec);
+    if (deque_size(one) == 1 &&
+        lvconfirm_ask(TR(album ? "Remove this album's downloads?" : "Remove this download?"), TR("Remove")))
+        r = src->act(src, deque_at(one, 0), LS_ACT_DELETE_DL);
+    deque_destroy(one);
     return r;
 }

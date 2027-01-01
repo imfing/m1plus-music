@@ -883,8 +883,7 @@ static void lvfi_delete(int row) {
     int dirs, ok;
     if (!lvfd_take(row, &dirs)) return;
     if (!lvfd_refused()) {
-        lvconfirm_labels(TR("Cancel"), TR("Delete"), 1);
-        ok = pod_confirm(TR(dirs ? "Delete folder and everything in it?" : "msg_delfile"));
+        ok = lvconfirm_ask(TR(dirs ? "Delete folder and everything in it?" : "msg_delfile"), TR("Delete"));
         if (ok && lvfi.win && m1_is_top(lvfi.win) && !lvfd_refused()) {
             if (lvfd_start(0)) return;
             pod_toast(TR("msg_delfilefailed"));

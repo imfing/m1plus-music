@@ -1635,7 +1635,7 @@ static void lsg_album_act(int i, int act) {
 static void lsg_td_dl_alb_act(int i, int act) {
     void *r = lsg_album(i);
     if (r && act == RMA_EXPORT) lib_td.act(&lib_td, r, LS_ACT_EXPORT);
-    if (r && act == RMA_DELETE_DL && lib_td.act(&lib_td, r, LS_ACT_DELETE_DL) == 0) lsg_refresh(1);
+    if (r && act == RMA_DELETE_DL && ls_remove_dl(&lib_td, r) == 0) lsg_refresh(1);
 }
 
 static void lsg_td_queue_act(int i, int act) {

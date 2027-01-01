@@ -4465,6 +4465,29 @@ def album_removal_tests(ctx):
     remove('682')
     expect(left() == 1, 'the last one removed: the page closes')
     m.destroy()
+    # "..." > Remove Download of the whole album
+    m = LVTD(signed_in=True)
+    m.thread, m.wifi = None, 0
+    m.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
+    p = _track(m, '683', title='Song')
+    m.u.mem_write(p + TD_ID + 2 * TD_TEXT + TD_ID, b'One Song')
+    m.u.mem_write(p + TD_ID + 3 * TD_TEXT + TD_ID, b'alb-1s')
+    path = f'{DL_ROOT}/cache/683_q2.flac'
+    m.fs[path] = _fake_flac(8192)
+    m.call(PSYMS['tda_dl_add'], a0=p, count=BIG)
+    albums = lambda: m.deques.get(m.call(PSYMS['tds_dl_albums'], count=BIG), [])
+    m.call(PSYMS['album_open_src'], a0=PSYMS['lib_td'], a1=0, a2=albums()[0], count=BIG); m.settle(); m.tick(20)
+    m.u.mem_map(L.WIN, 0x1000)
+    for yes in (False, True):
+        m.confirm_yes = yes
+        m.tap_at(237, 25); m.settle()
+        words = L.menu(m)
+        calls = L.pick(m, 'Remove Download') if 'Remove Download' in words else []
+        asked = [c[1] for c in calls if c[0] == 'confirm']
+        m.settle()
+        expect(asked == ["Remove this album's downloads?"] and len(albums()) == (0 if yes else 1) and left() == int(yes),
+               f'the album asks, {"Remove" if yes else "Cancel"} ({words}, {asked}, {len(albums())}, {left()})')
+    m.destroy()
 
 
 def download_info_tests(ctx):

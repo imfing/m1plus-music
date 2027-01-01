@@ -285,6 +285,7 @@ def act_tests(ctx):
     calls = m.pick('Save Episode')
     expect([c for c in calls if c[0] == 'addMyFav'], f'Save Episode is the star ({[c[0] for c in calls if "Fav" in c[0]]})')
     m.act(HOLD, m.row('Bravo 2'))
+    m.handlers[PSYMS['pod_confirm']] = 'yes'
     m.pick('Remove Download')
     expect(f'{ROOT}/bravo/b2.mp3' not in m.fs and m.cards()[m.row('Bravo 2')][3] == 'Download', f'Remove Download ({m.cards()[m.row("Bravo 2")]!r})')
     # a card's inline pill plays a local episode directly
@@ -734,6 +735,7 @@ def episode_tests(ctx):
     m.act(MORE); m.pick('Mark as Played')
     m.act(MORE)
     expect('Mark as Unplayed' in [w for w, _ in m.sheet()], f'marked ({m.sheet()})')
+    m.handlers[PSYMS['pod_confirm']] = 'yes'
     m.pick('Remove Download')
     expect(f'{ROOT}/bravo/b2.mp3' not in m.fs and m.pill() == '20m', f'removed: its length, the feed gave no size ({m.pill()!r})')
     m.act(HEAD, 0)
@@ -1234,6 +1236,28 @@ def delete_safety_tests(ctx):
     expect(m.titles() == ['ep1'] and m.state(h_ep1)[0] == 2 and m.state(h_b2)[0] == 0
            and m.toasts(calls) == ['The playing episode was kept'],
            f'Downloaded Select keeps playing row/mark, resets deleted mark, toasts ({m.titles()}, {m.toasts(calls)})')
+    m.destroy()
+
+    # 3. Remove Download of one episode: asks; the playing one is kept without a question; the rows may move while it asks
+    m = machine(cards=show_card, cls=PCN.NM)
+    m.u.mem_map(WIN, 0x1000)
+    m.act(OPEN, m.row('Downloaded'))
+    def remove(title, yes, meanwhile=None):
+        m.confirm_yes, m.on_confirm = yes, meanwhile
+        m.act(HOLD, m.row(title)); calls = m.pick('Remove Download')
+        m.on_confirm = None
+        return confirms(calls), unlinks(calls), m.toasts(calls)
+    got = remove('Bravo 2', False)
+    expect(got[0] == ['Remove this download?'] and not got[1] and b2 in m.fs and 'Bravo 2' in m.titles(), f'Cancel keeps the episode ({got})')
+    m.track(b2)
+    got = remove('Bravo 2', True)
+    expect(got[0] == [] and b2 in m.fs and got[2] == ['The playing episode was kept'], f'the playing episode: no question ({got})')
+    m.track(ep1)
+    for _ in range(40): m.tick()   # (the page reads its list again for the new track)
+    def moved(mm):
+        mm.fs.pop(b3); mm.nested(PSYMS['lpc_reload'])
+    got = remove('Bravo 2', True, moved)
+    expect(b2 not in m.fs and b1 in m.fs and ep1 in m.fs and ep2 in m.fs, f'rows read again meanwhile: only the asked one goes ({got})')
     m.destroy()
 
     # Stop after each show instead of settling. The first eight yield 299 files, then

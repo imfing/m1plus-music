@@ -39,7 +39,8 @@ TIDAL's own-playlist `Add to Playlist` (and `Remove from Playlist` inside owned 
 server's favourite (no stock call), no Pin, `Go to Track Radio` on TIDAL tracks, and `Go to Album`
 (omitted inside an album page via `no_album`) / `Go to Artist` when known. Play Next / After pass the source's
 queue record to `upnext_add`, which skips the file test for a known stream address; an undownloaded DSD track
-asks `ls_dsd_confirm`. Get Info reads the source's data for a server record.
+asks `ls_dsd_confirm`, and Remove Download asks first everywhere (`ls_remove_dl`). Get Info reads the source's data for a
+server record.
 
 ## Sheets from a table
 

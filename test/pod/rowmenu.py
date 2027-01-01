@@ -255,10 +255,12 @@ def source_tests(ctx):
             (dict(dl=LS_DL_WAIT), 'Cancel Download', 'rm_ic_cxdl', 'Favorite', 'rm_ic_fav', ACT_CANCEL_DL), (dict(dl=LS_DL_ACTIVE, pct=42), 'Cancel Download', 'rm_ic_cxdl', 'Favorite', 'rm_ic_fav', ACT_CANCEL_DL),
             (dict(dl=LS_DL_DONE, fav=1), 'Remove Download', 'pc_ic_trash', 'Undo Favorite', 'rm_ic_unfav', ACT_DELETE_DL), (dict(fav=1), 'Download', 'rm_ic_dl', 'Undo Favorite', 'rm_ic_unfav', ACT_DOWNLOAD)]
     for st, third, icon, fav, favicon, act in want:
-        S = Sheet(src=True); S.state(2, **st)
+        S = Sheet(src=True); S.state(2, **st); S.m.confirm_yes = True
         expect(S.open(2) and S.word(2) == (third, icon) and S.word(3) == (fav, favicon) and 'checkFavExist' not in S.m.names(), f'{st}: {S.word(2)}, {S.word(3)}, no stock favourite call')
         calls = S.tap(2)
         expect(S.m.fake['acts'] == [(S.recs[2], act)] and closed(S.m) and not S.m.up_calls and not S.m.cb_calls and not toasts_in(calls) and not S.m.fake['queued'], f'{third}: src->act({act}) on the row, no queue and no picker ({S.m.fake["acts"]})')
+    S = Sheet(src=True); S.state(2, dl=LS_DL_DONE); S.m.confirm_yes = False; S.open(2); calls = S.tap(2)
+    expect([c[1] for c in calls if c[0] == 'confirm'] == ['Remove this download?'] and not S.m.fake['acts'] and closed(S.m), f'Remove Download asks, Cancel removes nothing ({S.m.fake["acts"]})')
     for fav, act_ret, toast in ((0, 0, 'Added to Favorites'), (1, 0, 'Removed from Favorites'), (0, -1, None)):
         S = Sheet(src=True); f = S.m.fake
         f['act_ret'] = act_ret; S.state(3, fav=fav); S.open(3); calls = S.tap(3); names = [c[0] for c in calls]

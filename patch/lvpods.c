@@ -25,6 +25,7 @@
 #include "pcregion.h"
 #include "pcdetail.h"
 #include "lvlists.h"
+#include "lvconfirm.h"
 
 int lvu_text_w(const char *text, unsigned px); /* patch/lvgl/lvcore.c: only while LVGL is up */
 
@@ -1798,7 +1799,9 @@ static void lpc_sel_bar(void) {
     }
     if (lpc.level == LPL_DLS) {
         for (i = lpc.dl ? lpc.dl->nip : 0; lpc.dl && i < lpc.dl->nip + lpc.dl->nd; ++i) files |= m1_sel_is(&lpc.ms, i);
-        if (!pod_confirm(files ? TR("Delete the selected episodes?") : TR("Remove the selected downloads?"))) return;
+        if (!(files ? lvconfirm_ask(TR("Delete the selected episodes?"), TR("Delete"))
+                    : lvconfirm_ask(TR("Remove the selected downloads?"), TR("Remove"))))
+            return;
         if (!lpc.selecting || !lpc.ms.nsel || lpc.level != LPL_DLS) return;
         for (i = 0; lpc.dl && i < lpc.dl->nip + lpc.dl->nd; ++i) {
             const lpc_dl_t *d = lpc_dl(i);
@@ -1815,7 +1818,7 @@ static void lpc_sel_bar(void) {
             if (dld && d->hash) pc_mark(d->hash, 0);
         }
     } else if (lpc.level == LPL_SHOW || lpc.level == LPL_ALLEPS) {
-        if (!pod_confirm(TR("Delete the selected episodes?"))) return;
+        if (!lvconfirm_ask(TR("Delete the selected episodes?"), TR("Delete"))) return;
         if (!lpc.selecting || !lpc.ms.nsel || (lpc.level != LPL_SHOW && lpc.level != LPL_ALLEPS)) return;
         for (i = 0; i < lpc.nshown; ++i) {
             const pc_ep_t *e = lpc_ep(i);
@@ -2217,6 +2220,12 @@ static void lpc_delete_played(void) {
     pg_deleted_toast(n, kept, freed, lpc_toast_fits);
 }
 
+/* pg_remove_ep keeps the playing episode and says so: nothing to ask then. */
+static int lpc_ep_plays(const char *dir, const pc_ep_t *e) {
+    char path[PC_FILE * 3 + 24];
+    return e->state == PC_LOCAL && pg_join_in(lpc.root, path, sizeof path, dir, e->file) && pg_playing(path);
+}
+
 /* A row of an episode's sheet: the episode is found again by its key. */
 static void lpc_ep_act(int id, int si) {
     const pc_show_t *s = &lpc.shows[si];
@@ -2253,8 +2262,16 @@ static void lpc_ep_act(int id, int si) {
     } else if (id == SR_DL)
         pg_dl_toggle(lpc.root, s->dir, e->file);
     else if (id == SR_RM) {
-        if (lpc.level == LPL_DLS) lvl_removing(lpc.held_row);
-        pg_remove_ep(lpc.root, s->dir, e);
+        char dir[PC_FILE];
+        const lpc_dl_t *d;
+        memcpy(dir, s->dir, sizeof dir); /* the shows and the rows are read again while the question is up */
+        if (!lpc_ep_plays(dir, e) && !lvconfirm_ask(TR("Remove this download?"), TR("Remove"))) {
+            free(all);
+            return;
+        }
+        if (pg_remove_ep(lpc.root, dir, e) && lpc.level == LPL_DLS && (d = lpc_dl(lpc.held_row)) != 0 &&
+            d->hash == e->hash)
+            lvl_removing(lpc.held_row);
     } else if (id == SR_SAVE) {
         if (lpc.level == LPL_SAVED) lvl_removing(lpc.held_row);
         pg_save_toggle(lpc.root, s, e);

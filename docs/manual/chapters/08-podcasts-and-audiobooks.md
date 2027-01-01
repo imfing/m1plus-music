@@ -35,7 +35,7 @@ While the full list loads, the row shows a count (**Tap to Retry** if it fails).
 - **In-show search:** Tap the magnifying glass on a show's page, or pull down from the top of the show or its All Episodes list. Results update live as you type—numbers match whole episode numbers (`37` matches `Ep 37`, not `137`), and Chinese titles match by pinyin initials. Playing a result queues from that episode in the show's order. Tap **Search All Episodes** at the bottom of results (Wi-Fi needed) to fetch and search the entire archive.
 - **Long-press shortcuts:**
   - Hold a **show tile** or **Subscriptions row** for **Play Latest**, **Refresh Feed**, **Mark All as Played**, **Pin Show** (pins the show to Home) and **Unsubscribe**.
-  - Hold a **Downloaded** or **Saved** row, a **Continue Listening** item or an **episode** for **Play**, **Save Episode**, **Mark as Played / Unplayed**, **Go to Show** and **Remove Download**.
+  - Hold a **Downloaded** or **Saved** row, a **Continue Listening** item or an **episode** for **Play**, **Save Episode**, **Mark as Played / Unplayed**, **Go to Show** and **Remove Download** (asks first; the episode being played is kept).
 
 ## Manage podcast downloads
 
