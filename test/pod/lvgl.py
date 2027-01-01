@@ -934,6 +934,10 @@ def glyph_store_tests(ctx):
         note()
     cjk = {g: n for g, n in asked.items() if g[0] >= 0x4e00}
     expect(len(cjk) > 1100 and max(cjk.values()) == 1, f'each of {len(cjk)} characters is rasterized once while the list goes by (most: {max(cjk.values())})')
+    expect(list(m.owned.values()).count(256 * 1024) == 2,
+           f'both glyph stores allocate 256 KB mask buffers ({sorted(m.owned.values())})')
+    m.destroy()
+    expect(256 * 1024 not in m.owned.values() and not m.bitmaps, f'glyph stores freed on destroy ({list(m.owned.values())})')
     # Cross-page persistence: switching between LVGL pages keeps cached glyphs and UI icons until theme/language change or full exit
     m = LVS()
     for extra in ('pod_chev', 'pod_nav_more', 'pod_nav_more_down'):
@@ -3748,18 +3752,84 @@ def songs_playlist_sort_tests(ctx):
         expect(all(m.s32(r + O['REC_DISC']) == pl_id for r in shown_recs),
                f'pl {pl_id}: playlist rows keep REC_DISC == pl_id after sort')
         if pl_id == 7:
-            # Query failure falls back gracefully to Album + track order (without disc numbers)
+            # Query failure falls back gracefully to Album + track order (without disc numbers),
+            # and does not cache ldb_ok so returning after recovery restores multi-disc order even with unchanged DB stat
+            m.db = {'/mnt/data/database.db': [100, 0, 4096]}
             m.pl_discs_fail = True
             open_sort(m); pick(m, 'Album'); m.settle()
             expect(titles(m) == ['Solo', 'D2T1', 'D1T1', 'D1T2', 'D2T2'],
                    f'pl {pl_id}: disc query failure falls back to Album+track order ({titles(m)})')
             m.pl_discs_fail = False
+            m.away()
+            expect(titles(m) == want_az,
+                   f'pl {pl_id}: returning after disc query recovery restores multi-disc order ({titles(m)})')
+            seen = []
+            m.top_main = 0x20001000
+            for _ in range(2): m.tick()
+            m.top_main = WIN
+            for _ in range(4): m.tick(); seen += m.calls
+            expect(('loadLocalClassList', O['CLASS_PLAYLIST_SONGS']) not in seen,
+                   f'pl {pl_id}: subsequent return after complete sort skips reload ({[c[0] for c in seen]})')
             open_sort(m); pick(m, 'Artist'); m.settle()
             m.call(PSYMS['lsg_act'], a0=6, a1=0, count=BIG); m.settle()  # row 0 = Solo
             pick(m, 'Remove from Playlist'); m.settle(); m.tick(10)
             expect(titles(m) == ['D1T1', 'D1T2', 'D2T1', 'D2T2'],
                    f'pl {pl_id}: Remove from Playlist works while sorted by Artist ({titles(m)})')
         m.destroy()
+
+    # Regression: playlist Artist/Album sort cache tracks Sort Tags (both st_begin OOM recovery and Use Sort Tags toggle)
+    ST = sibling('sorttags')
+    st_blob = ST.table({(ST.PERSON, 'Band'): 'AAA'})
+    db = '/mnt/data/database.db'
+    # 1. st_begin OOM while Use Sort Tags is ON must not cache ldb_ok; returning after memory recovers applies Sort Tags
+    m = LVG(files={ST.SETTING: b'1\n', ST.ST: st_blob})
+    m.fresh_rows = True; m.db = {db: [100, 0, 4096]}
+    r_act = m.SG.make_song(m, 'Solo', 'Act', 'Air', rid=600)
+    r_band = m.SG.make_song(m, 'Epic', 'Band', 'Sky', rid=601)
+    for j, r in enumerate((r_act, r_band)):
+        m.setword(r + O['REC_DISC'], 7); m.setword(r + O['REC_ID'], 1200 + j)
+    m.playlist_songs[7] = [r_act, r_band]
+    m.show('songs_open_playlist', 7, m.cstr('SortTagPl'))
+    m.calloc_fail_size = len(st_blob) + 2
+    open_sort(m); pick(m, 'Artist'); m.settle()
+    expect(titles(m) == ['Solo', 'Epic'], f'st_begin OOM falls back to raw Artist order ({titles(m)})')
+    m.calloc_fail_size = 0
+    m.away()
+    expect(titles(m) == ['Epic', 'Solo'], f'returning after st_begin OOM recovery applies Sort Tags ({titles(m)})')
+    # 2. Toggling Use Sort Tags OFF -> ON (or ON -> OFF) with unchanged DB reloads and updates order; unchanged return skips reload
+    seen = []
+    m.top_main = 0x20001000
+    for _ in range(2): m.tick()
+    m.top_main = WIN
+    for _ in range(4): m.tick(); seen += m.calls
+    expect(('loadLocalClassList', O['CLASS_PLAYLIST_SONGS']) not in seen,
+           f'unchanged return with Sort Tags loaded skips reload ({[c[0] for c in seen]})')
+    m.fs[ST.SETTING] = b'0\n'
+    m.away()
+    expect(titles(m) == ['Solo', 'Epic'], f'toggling Use Sort Tags OFF with unchanged DB restores raw order ({titles(m)})')
+    m.fs[ST.SETTING] = b'1\n'
+    m.away()
+    expect(titles(m) == ['Epic', 'Solo'], f'toggling Use Sort Tags ON with unchanged DB re-sorts with Sort Tags ({titles(m)})')
+    # 3. Replacing the sort-names table with unchanged DB and switch ON reloads and applies the new table
+    m.fs[ST.ST] = ST.table({(ST.PERSON, 'Band'): 'ZZZ'})
+    m.away()
+    expect(titles(m) == ['Solo', 'Epic'], f'replacing sort-names table with unchanged DB reloads ({titles(m)})')
+    # 4. Sorting while card is unmounted, then remounting card with unchanged DB reloads and applies Sort Tags
+    m.card_mounted = False
+    m.fs[ST.ST] = st_blob
+    m.away()
+    expect(titles(m) == ['Solo', 'Epic'], f'card unmounted falls back to raw Artist order ({titles(m)})')
+    m.card_mounted = True
+    m.away()
+    expect(titles(m) == ['Epic', 'Solo'], f'remounting card with unchanged DB reloads and applies Sort Tags ({titles(m)})')
+    seen = []
+    m.top_main = 0x20001000
+    for _ in range(2): m.tick()
+    m.top_main = WIN
+    for _ in range(4): m.tick(); seen += m.calls
+    expect(('loadLocalClassList', O['CLASS_PLAYLIST_SONGS']) not in seen,
+           f'unchanged sort-names table still skips reload ({[c[0] for c in seen]})')
+    m.destroy()
 
 GENRE_VIEW, HIRES_VIEW = '/mnt/data/m1plus/genre-view', '/mnt/data/m1plus/hi-res-view'
 # A genre's songs as the scan has them: title, artist, the album's number, disc, track. Album 1 is by two artists; album 9 is not of the genre.
@@ -4029,6 +4099,90 @@ def songs_life_tests(ctx):
     m.call(PSYMS['vol_key_open'], a0=ev, a1=1, count=BIG)
     expect(m.word(pod.DATA['G_VOLUME'][0]) == 42 and [m.px(x, 24) for x in range(80, 220, 8)] == before_hud,
            'pocket volume key while screen off steps volume without drawing ghost HUD')
+    # Foreground return gating: Songs, Favorites, Most Played and Playlists skip myfav and list reloads when DB and fs_epoch are unchanged
+    def bounce_lsg(mm):
+        seen = []
+        mm.top_main = 0x20001000
+        for _ in range(2): mm.tick()
+        mm.top_main = WIN
+        for _ in range(4): mm.tick(); seen += mm.calls
+        return seen
+    db = '/mnt/data/database.db'
+    # 1. Songs: returning with unchanged DB runs zero myfav and zero song queries; fs_dirty triggers one myfav reload;
+    #    ordinary Songs list read does not stat database.db for ldb
+    m = LVG(); m.db = {db: [100, 0, 4096]}; m.show()
+    fav_n = len(getattr(m, 'fav_queries', []))
+    m.calls = []
+    m.call(PSYMS['lsg_read'], count=BIG)
+    expect(not any(c[0] == '__xstat' and db in str(c[1]) for c in m.calls),
+           f'Songs lsg_read skips lib_db_sig stat calls ({[c for c in m.calls if c[0] == "__xstat"]})')
+    seen = bounce_lsg(m)
+    expect(len(getattr(m, 'fav_queries', [])) == fav_n and not any(c[0] == 'loadLocalClassList' for c in seen),
+           f'Songs return with unchanged DB skips myfav and song queries (fav {fav_n}->{len(getattr(m, "fav_queries", []))})')
+    m.call(PSYMS['fs_dirty'], count=10000)
+    bounce_lsg(m)
+    expect(len(getattr(m, 'fav_queries', [])) == fav_n + 1,
+           f'Songs return after fs_dirty reloads myfav once ({fav_n}->{len(getattr(m, "fav_queries", []))})')
+    m.destroy()
+    # 2. Favorites: unchanged return skips reload; fs_dirty (epoch) reloads even with same DB stat; DB mtime bump reloads too
+    m = LVG(); m.db = {db: [100, 0, 4096]}; m.show('songs_open_list', O['HOME_FAV'])
+    fav_n = len(getattr(m, 'fav_queries', []))
+    seen = bounce_lsg(m)
+    expect(('loadLocalClassList', O['CLASS_FAV']) not in seen and len(getattr(m, 'fav_queries', [])) == fav_n,
+           f'Favorites return with unchanged DB and epoch skips reload ({[c[0] for c in seen]})')
+    m.call(PSYMS['fs_dirty'], count=10000)
+    seen = bounce_lsg(m)
+    expect(('loadLocalClassList', O['CLASS_FAV']) in seen, 'Favorites return after fs_dirty reloads even with same DB stat')
+    m.db[db][0] += 1
+    seen = bounce_lsg(m)
+    expect(('loadLocalClassList', O['CLASS_FAV']) in seen, 'Favorites return after DB mtime bump reloads')
+    m.destroy()
+    # 3. Most Played and Playlist: unchanged return skips reload; DB mtime bump reloads
+    m = LVG(); m.db = {db: [100, 0, 4096]}; m.class_lists[O['CLASS_OFTEN']] = list(m.songs)
+    m.show('songs_open_list', O['HOME_MOST'])
+    expect(('loadLocalClassList', O['CLASS_OFTEN']) not in bounce_lsg(m), 'Most Played return with unchanged DB skips reload')
+    m.db[db][0] += 1
+    expect(('loadLocalClassList', O['CLASS_OFTEN']) in bounce_lsg(m), 'Most Played return after DB mtime bump reloads')
+    m.destroy()
+    m = LVG(); m.db = {db: [100, 0, 4096]}; m.playlist()
+    expect(('loadLocalClassList', O['CLASS_PLAYLIST_SONGS']) not in bounce_lsg(m), 'Playlist return with unchanged DB skips reload')
+    m.db[db][0] += 1
+    expect(('loadLocalClassList', O['CLASS_PLAYLIST_SONGS']) in bounce_lsg(m), 'Playlist return after DB mtime bump reloads')
+    m.destroy()
+    # 4. Empty/failed initial Favorites read does not cache ldb_ok so return retries
+    m = LVG(); m.db = {db: [100, 0, 4096]}; m.class_lists[O['CLASS_FAV']] = []
+    m.show('songs_open_list', O['HOME_FAV'])
+    m.class_lists[O['CLASS_FAV']] = list(m.songs)
+    expect(('loadLocalClassList', O['CLASS_FAV']) in bounce_lsg(m), 'empty initial Favorites read retries on return')
+    m.destroy()
+    # 5. In-window Now Playing return (lsg.stale -> lsg_again) skips queries when unchanged, and reloads after fs_dirty
+    m = LVG(); m.db = {db: [100, 0, 4096]}; m.show('songs_open_list', O['HOME_FAV'])
+    m.pill(0)
+    expect(m.call(PSYMS['lvp_on'], count=100000) == 1, 'Play opens Now Playing over Favorites')
+    fav_n = len(getattr(m, 'fav_queries', []))
+    m.calls = []
+    m.call(PSYMS['lvn_close'], count=100000)
+    seen = []
+    for _ in range(40):
+        m.tick(1); seen += m.calls
+        if m.call(PSYMS['lvp_on'], count=100000) == 0:
+            break
+    for _ in range(4): m.tick(1); seen += m.calls
+    expect(len(getattr(m, 'fav_queries', [])) == fav_n and ('loadLocalClassList', O['CLASS_FAV']) not in seen,
+           f'returning from in-window Now Playing to Favorites skips myfav and list reload ({len(getattr(m, "fav_queries", []))}, {[c[0] for c in seen if c[0] == "loadLocalClassList"]})')
+    m.pill(0)
+    m.call(PSYMS['fs_dirty'], count=10000)
+    m.calls = []
+    m.call(PSYMS['lvn_close'], count=100000)
+    seen = []
+    for _ in range(40):
+        m.tick(1); seen += m.calls
+        if m.call(PSYMS['lvp_on'], count=100000) == 0:
+            break
+    for _ in range(4): m.tick(1); seen += m.calls
+    expect(('loadLocalClassList', O['CLASS_FAV']) in seen,
+           'returning from in-window Now Playing after fs_dirty reloads Favorites')
+    m.destroy()
 
 # LVGL Folders (patch/lvfolders.c), over the stock folder model of test/pod/folders.py
 FOL, RM = sibling('folders'), sibling('rowmenu')

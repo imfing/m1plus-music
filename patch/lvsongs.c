@@ -36,6 +36,7 @@
 #include "keyboard.h"
 #include "nextalbum.h"
 #include "plmeta.h"
+#include "sorttags.h"
 #include "lvlists.h"
 #include "lvalbums.h"
 #include "lvsrc.h"
@@ -83,6 +84,10 @@ static struct {
     unsigned count, sig;
     void *albums;
     unsigned db[PL_SIG]; /* the database as the albums were read, for a list with an albums view */
+    unsigned ldb[LIB_DB_SIG]; /* database signature when the song list was last read */
+    unsigned st_sig[4]; /* sort-names header signature when a playlist was sorted by Artist/Album */
+    int ldb_ok;
+    unsigned fav_epoch; /* fs_epoch() when the song list was last read */
     cc_recent_t covers;
     az_t az; /* its sections only: no widget of it exists here */
     int rv; /* the albums view: the list's albums (valb, rows of the library's), shown as v says */
@@ -170,6 +175,22 @@ static int lsg_direct(void) { return !lsg_lib() && !lsg_playlist() && !lsg_view_
 static int lsg_changes(void) {
     return lsg.l.cls == CLASS_FAV || lsg.l.cls == CLASS_RECENT || lsg.l.cls == CLASS_OFTEN ||
            lsg.l.cls == CLASS_PLAYLIST_SONGS;
+}
+static int lsg_uses_sort_tags(void) {
+    return lsg_playlist() && !lsg.s.src && !lsg.adding && !lsg.editing &&
+           (lsg.pl_sort == PL_SORT_ARTIST || lsg.pl_sort == PL_SORT_ALBUM);
+}
+/* Whether a list whose table can change while covered (Favorites, Recently/Most Played, Playlist) needs a re-query. */
+static int lsg_list_moved(void) {
+    unsigned db[LIB_DB_SIG], st[4];
+    if (!lsg_changes()) return 0;
+    if (lsg.l.cls == CLASS_FAV && fs_epoch() != lsg.fav_epoch) return 1;
+    if (lsg_uses_sort_tags()) {
+        st_sig(st);
+        if (st[0] != lsg.st_sig[0] || st[1] != lsg.st_sig[1] || st[2] != lsg.st_sig[2] || st[3] != lsg.st_sig[3])
+            return 1;
+    }
+    return !lsg.ldb_ok || !lib_db_sig(db) || !lib_db_same(db, lsg.ldb);
 }
 static int lsg_flipped(void) { return lsg_lib() && lsg.rev && lsg.sort < 3; }
 static int lsg_addrow(void) { return lsg_playlist() && !lsg.s.src && !lsg.count && !lsg.list && lsg.pic; }
@@ -766,12 +787,16 @@ static int lsg_read(void) {
     lsg.m.line = lsg.m.line_icon = (const char *)0, lsg.m.link = (const char *)0;
     lsg.az.nsec = lsg.az.years = lsg.az.nrail = 0;
     if (lsg.rv) {
+        lsg.ldb_ok = 0;
         if (lsg_td_dl()) lsrc_mark(&lsg.s), lsg.td_dlq = tda_dl_queued();
         n = lsg_read_albums();
         nomem = !lsg_td_dl() && !lsg.valb;
         for (i = 0; i < n; ++i) sig = (sig ^ cc_album_key(cc_row(lsg.valb, lsg.v.order, i))) * FNV_PRIME;
     } else {
         const lib_src_t *src = lsg.s.src;
+        unsigned ldb[LIB_DB_SIG], st_cur[4] = {0, 0, 0, 0};
+        int ldb_ok = 0, sort_ok = 1;
+        unsigned fe = fs_epoch();
         lsg_free_albums();
         if (src) { /* completeness is read before the list: one read after "complete" is the whole one */
             lsrc_mark(&lsg.s);
@@ -783,8 +808,10 @@ static int lsg_read(void) {
             if (!list && src->state) st = src->state(src, lsg.s.which, lsg_scope());
             if (list && (lsg.s.which == LS_DOWNLOADED || lsg_td_queue()) && src->dl_rows) src->dl_rows(src, &lsg.dlq);
             if (lsg_td_dl()) lsg.td_dlq = tda_dl_queued();
-        } else if (songs_query(&lsg.l) > 0)
-            list = *(void **)PDEQ_SHOWLIST;
+        } else {
+            if (lsg_changes()) ldb_ok = lib_db_sig(ldb);
+            if (songs_query(&lsg.l) > 0) list = *(void **)PDEQ_SHOWLIST;
+        }
         if (list && lsg_flipped()) songs_reverse(list);
         if (list && lsg_sorts() && lsg.by != LSG_BY_ADDED)
             songs_sort(list, lsg.by, lsg.byrev);
@@ -811,8 +838,10 @@ static int lsg_read(void) {
                                                              SONGS_BY_YEAR};
                     if (lsg.s.src)
                         songs_sort(list, pl_by[lsg.pl_sort], lsg.pl_rev);
-                    else
-                        songs_sort_playlist(list, pl_by[lsg.pl_sort], lsg.pl_rev, lsg.l.pl_id);
+                    else {
+                        if (lsg_uses_sort_tags()) st_sig(st_cur);
+                        sort_ok = songs_sort_playlist(list, pl_by[lsg.pl_sort], lsg.pl_rev, lsg.l.pl_id);
+                    }
                 }
             }
         }
@@ -846,6 +875,13 @@ static int lsg_read(void) {
             sig = ((sig ^ sk[0]) * FNV_PRIME ^ sk[1]) * FNV_PRIME;
         }
         if (ranked && !rank) nomem = 1;
+        if (!src && ldb_ok && list && !nomem && sort_ok) {
+            memcpy(lsg.ldb, ldb, sizeof lsg.ldb);
+            memcpy(lsg.st_sig, st_cur, sizeof lsg.st_sig);
+            lsg.ldb_ok = 1;
+        } else
+            lsg.ldb_ok = 0;
+        lsg.fav_epoch = fe;
     }
     if (lsg.finding && !lsg.count) {
         lsg.finding = 0;
@@ -915,7 +951,7 @@ static int lsg_read(void) {
     if (lsg.selecting && (sig != old || lsg.sel.count != lsg.count) && !m1_sel_reset(&lsg.sel, lsg.count))
         lsg.selecting = lsg.editing = 0;
     lsg_chrome();
-    if (!lsg_shape()) lsg.m.empty = TR("Not enough memory"), lsg.m.count = lsg.art.count = 0;
+    if (!lsg_shape()) lsg.m.empty = TR("Not enough memory"), lsg.m.count = lsg.art.count = 0, lsg.ldb_ok = 0;
     if (was && was != lsg.own) deque_destroy(was);
     return sig == old && (unsigned)lsg.m.count == oldn;
 }
@@ -1852,7 +1888,7 @@ static void lsg_again(void) {
     if (lsg.s.src) {
         lsg.s.look = time_now_ms(); /* (the next tick looks at gen) */
         lvl_redraw();
-    } else if (lsg.dirty || lsg.renamed || lsg_changes() || sort != lsg.sort ||
+    } else if (lsg.dirty || lsg.renamed || lsg_list_moved() || sort != lsg.sort ||
                (lsg.rv ? !lsg.m.count || lsg_moved() /* (none: it may have been the memory) */
                        : lsg.count && !lsg_valid())) {
         lsg.dirty = 0;
@@ -1873,7 +1909,7 @@ static void lsg_front(void) {
             lvl_redraw();
         }
     }
-    fs_dirty(); /* (Now Playing's own star changes the favourites without calling us) */
+    fs_check(); /* (reload myfav only if database.db or fs_dirty moved it) */
     if (lsg.picker) { /* the picker put its own title and class there */
         lsg.picker = 0;
         *(int *)G_CLASS_TYPE = lsg.l.cls;
@@ -1906,7 +1942,7 @@ static int lsg_work(void) {
     }
     if (lsg.stale) {
         lsg.stale = 0;
-        fs_dirty();
+        fs_check();
         lsg_again();
         return 1;
     }
@@ -1932,9 +1968,12 @@ static int lsg_work(void) {
         lsg.sheet = 0;
         if (lsg.l.cls == CLASS_FAV) {
             void *hr = lsg_rec(lsg.held);
-            fs_dirty();
-            if (hr && !fs_has_rec(hr)) lvl_removing(lsg.held);
-            lsg_refresh(1);
+            fs_check();
+            if (lsg_list_moved()) {
+                if (hr && !fs_has_rec(hr)) lvl_removing(lsg.held);
+                lsg_refresh(1);
+            } else
+                lvl_redraw();
         } else
             lvl_redraw();
     }
@@ -2071,7 +2110,7 @@ static int lsg_begin(void *win) {
         if (!(lsg.row = so_row_deque(l->album))) return -1;
         lsg.l.album = deque_at(lsg.row, 0);
     }
-    fs_dirty();
+    fs_check();
     if (!lsg.s.src)
         lsg_library();
     else if (lsg_want_scope && !(lsg.scope = so_row_deque(lsg_want_scope)))

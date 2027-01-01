@@ -27,6 +27,9 @@ static struct {
     fs_ent_t *tab; /* FS_SLOTS slots, heap; 0 until the first read */
     unsigned n; /* songs in the table */
     int ok; /* the table is what myfav holds (it was read since the last fs_dirty) */
+    unsigned db[LIB_DB_SIG]; /* database signature at the last successful read */
+    int db_ok;
+    unsigned epoch; /* bumped by every fs_dirty() */
 } fs __attribute__((section(".scratch")));
 
 /* One byte into both hashes: FNV-1a, and a rotate-xor-multiply of its own. */
@@ -77,16 +80,36 @@ static void fs_clear(void) {
     fs.n = 0;
 }
 
-/* Reads the set. Marked read first: a failed query leaves it empty and fs_dirty is what asks again. */
+/* Reads the set. Marked read first: a failed query leaves it empty and fs_dirty (or fs_check) asks again. */
 static void fs_load(void) {
+    unsigned db[LIB_DB_SIG];
+    int db_ok;
     fs.ok = 1;
+    fs.db_ok = 0;
     if (!fs.tab) fs.tab = calloc(FS_SLOTS, sizeof *fs.tab);
     fs_clear();
     if (!fs.tab) return;
-    if (toolsQueryDbTable(STOCK_DB_PATH, "select * from myfav", (void *)fs_row, 0) < 0) fs_clear();
+    db_ok = lib_db_sig(db);
+    if (toolsQueryDbTable(STOCK_DB_PATH, "select * from myfav", (void *)fs_row, 0) < 0) {
+        fs_clear();
+        return;
+    }
+    if (db_ok) memcpy(fs.db, db, sizeof fs.db);
+    fs.db_ok = db_ok;
 }
 
-void fs_dirty(void) { fs.ok = 0; }
+void fs_dirty(void) {
+    fs.ok = 0;
+    ++fs.epoch;
+}
+
+void fs_check(void) {
+    unsigned db[LIB_DB_SIG];
+    if (!fs.ok) return;
+    if (!fs.db_ok || !lib_db_sig(db) || !lib_db_same(db, fs.db)) fs.ok = 0;
+}
+
+unsigned fs_epoch(void) { return fs.epoch; }
 
 int fs_has(const char *name, const char *path, int cue_start, int cue_end) {
     unsigned a, b;

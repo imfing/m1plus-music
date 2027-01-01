@@ -130,7 +130,8 @@ Stock shows every song list in `allmusic_page`, with the class as context. Ours 
   mosaic; Edit temporarily restores Playlist Order for drag-to-reorder). No sections or rail.
 - **Most Played**: the grey line is `N plays · Artist` (N = `REC_TRACK` + 1), count first so a long artist is
   what is cut.
-- **Read again when back in front**: Recently Played, Most Played and Favorites always; others only after Search
+- **Read again when back in front**: Recently Played, Most Played, Favorites and playlists check `lib_db_sig`
+  (plus `fs_epoch` for Favorites) and skip re-querying and re-sorting when unchanged; others only after Search
   or the picker, a rename, a sort change, or when another query replaced the stock list.
 - **Empty**: "No songs"; the library says "Update Library first".
 

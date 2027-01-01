@@ -505,7 +505,7 @@ static int lvo_work(void) {
 
 static void lvo_front(void) {
     int all = lvo.picker;
-    fs_dirty();
+    fs_check();
     lvo_shut();
     if (lvs_layers_front() || lvo.gone) return; /* (the work reads it once they have closed) */
     if (lvo.picker) { /* its title and class there */
@@ -560,7 +560,7 @@ static int lvo_begin(void *win) {
     lvo.art.nobuild = 1;
     lvo.l.first_file = -1, lvo.sel.can = lvo_can;
     fol_sort_load(&lvo.l);
-    fs_dirty();
+    fs_check();
     folder_enter(-1, 0); /* as the stock folder_page_init: the root list of storages */
     *(int *)G_CLASS_TYPE = LVO_CLASS;
     lvo_index(0);

@@ -416,7 +416,7 @@ static void lvse_front(void) {
         lvkb_set_text(lvse.saved_text);
     }
     if (lvs_layers_front()) return;
-    fs_dirty();
+    fs_check();
     if (!se_eng_valid()) {
         lvse.wait_ms = 0;
         if (lvse.typed[0]) {
@@ -472,7 +472,7 @@ static int lvse_begin(void *win) {
     lvse.m.nrec = se_eng_nrec();
     lvse.m.recent = lvse.m.nrec > 0;
     for (i = 0; i < lvse.m.nrec && i < 5; ++i) lvse.m.rec[i] = se_eng_rec(i);
-    fs_dirty();
+    fs_check();
     lvse.tick_at = time_now_ms();
     lvsr_give(&lvse.m);
     return 0;

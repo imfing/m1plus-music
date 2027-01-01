@@ -24,8 +24,10 @@ A favourite song shows a small grey star right after its title in list rows. The
 - **Storage:** an open-addressing table of `FS_SLOTS` pairs of independent 32-bit hashes, allocated on first use and
   kept; lookups run no SQL. At most `FS_MAX` songs; later rows have no star. A failed query or no memory leaves it empty
   until the next `fs_dirty`.
-- **Freshness:** `fs_dirty` marks it stale and the next `fs_has` reads again. Call it after each writer of ours (row
-  sheet, Control Center, picker) and at each page's open and return to the front, which covers stock's own star.
+- **Freshness:** `fs_dirty` marks it stale and advances `fs_epoch`, and the next `fs_has` reads again. Call
+  `fs_dirty` after each writer of ours (row sheet, Now Playing, Control Center, Queue, picker, Files, Delete).
+  Pages call `fs_check` on open and return to the front: it marks stale only when `lib_db_sig` moved (covering
+  stock's own star and database writes) or was not recorded, skipping `select * from myfav` on unchanged returns.
 
 Pages call `fs_has` / `fs_has_rec` when they read a row; paint never reads the table from stock.
 `tools/preview/preview_icons.py` (`fav_star`) draws the star for previews.

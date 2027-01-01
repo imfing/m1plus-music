@@ -164,12 +164,13 @@ static int sg_cmp(unsigned a, unsigned b) {
     return d ? d : a < b ? -1 : a > b;
 }
 
-static void sg_sort(void *list, int by, int rev, int pl_id) {
+static int sg_sort(void *list, int by, int rev, int pl_id) {
     unsigned n = list ? deque_size(list) : 0, i, *v;
     char tmp[REC_SIZE];
     int need_keys = by != SONGS_BY_YEAR;
     int need_discs = pl_id >= 0 && (by == SONGS_BY_ARTIST || by == SONGS_BY_ALBUM);
-    if (n < 2) return;
+    int st_ok = 1, ok;
+    if (n < 2) return 1;
     v = calloc(n, sizeof *v);
     sg_rec = calloc(n, sizeof *sg_rec);
     sg_key = (const char **)0;
@@ -178,11 +179,13 @@ static void sg_sort(void *list, int by, int rev, int pl_id) {
     if (v && sg_rec) {
         for (i = 0; i < n; ++i) v[i] = i, sg_rec[i] = deque_at(list, i);
         if (need_keys) {
-            if (by != SONGS_BY_TITLE) st_begin();
+            if (by != SONGS_BY_TITLE) st_ok = st_begin();
             sg_key = cc_name_keys(by == SONGS_BY_TITLE ? n : 2 * n, sg_text, sg_rec);
         }
         if (need_discs && (!need_keys || sg_key)) sg_load_discs(pl_id, n);
     }
+    ok = st_ok && v != (unsigned *)0 && sg_rec != (void **)0 && (!need_keys || sg_key != (const char **)0) &&
+         (!need_discs || sg_disc != (int *)0);
     if (v && sg_rec && (!need_keys || sg_key)) {
         cc_heapsort(v, n, sg_cmp);
         for (i = 0; i < n; ++i) { /* place i gets record v[i], a cycle at a time; a place that is done names itself */
@@ -203,10 +206,11 @@ static void sg_sort(void *list, int by, int rev, int pl_id) {
     free((void *)sg_key);
     free(sg_disc);
     sg_rec = (void **)0, sg_key = (const char **)0, sg_disc = (int *)0, sg_n = 0;
+    return ok;
 }
 
-void songs_sort(void *list, int by, int rev) { sg_sort(list, by, rev, -1); }
-void songs_sort_playlist(void *list, int by, int rev, int pl_id) { sg_sort(list, by, rev, pl_id); }
+int songs_sort(void *list, int by, int rev) { return sg_sort(list, by, rev, -1); }
+int songs_sort_playlist(void *list, int by, int rev, int pl_id) { return sg_sort(list, by, rev, pl_id); }
 
 /* What a genre's stock row tap leaves in the browsing record (@0x53784c): classinfo[0] = 0xff09, the name (0x80 bytes, cut as snprintf cuts it) at + 0x30d, the byte + 0xc. */
 static void sg_genre_info(const char *name, int unknown) { songs_genre_record(name, unknown); }
@@ -267,19 +271,72 @@ const char *songs_sub(void *rec, int cls, char *buf, unsigned size) {
 /* sort_flag of "Time added (descending)": getAllMusic runs sort_time_desc, `select * from songtable ORDER BY time_create desc` */
 #define RV_SORT_TIME_DESC 3
 
+typedef struct {
+    unsigned hash, row; /* top bit of row marks an album already emitted into rows[] */
+} sg_rv_t;
+
+static int sg_rv_less(const sg_rv_t *a, const sg_rv_t *b) {
+    return a->hash != b->hash ? a->hash < b->hash : a->row < b->row;
+}
+
 /* The albums of the newest songs: the full `time_create desc` query (stock's "Time added (descending)" order, sort_flag 3 of getAllMusic, the flag put back at once),
  * each song resolved to the library album row of its album name (getAllAlbum groups by album COLLATE NOCASE, so a compilation's tracks all find the row of the album, and
- * so does its cover key), the first RV_MAX distinct rows in order; a song with no album is skipped. The query replaces *pdeq_showlist: the songs view reads its list again
- * when it comes back. 1 when done (rn may be 0), 0 when there was no memory (nothing was queried). */
+ * so does its cover key), the first SONGS_RV_MAX distinct rows in order; a song with no album is skipped. Uses a hash-sorted index over albums for O((M + N) log M) matching
+ * (exact cc_nocase verification on hash hits, linear fallback on OOM). The query replaces *pdeq_showlist: the songs view reads its list again when it comes back. */
 unsigned songs_recent_albums(void *albums, int cls, unsigned *rows) {
+    static const unsigned gap[] = {3937, 1750, 701, 301, 132, 57, 23, 10, 4, 1};
     void *list;
-    unsigned i, j, n, rn = 0, nlib = albums ? deque_size(albums) : 0;
+    unsigned i, j, g, n, m = 0, rn = 0, nlib = albums ? deque_size(albums) : 0;
     int flag = *(int *)SORT_FLAG;
+    sg_rv_t *idx;
     *(int *)SORT_FLAG = RV_SORT_TIME_DESC;
     list = loadLocalClassList(CLASS_ALL_SONGS) > 0 ? *(void **)PDEQ_SHOWLIST : (void *)0;
     *(int *)SORT_FLAG = flag;
     *(int *)G_CLASS_TYPE = cls;
     n = list && nlib ? deque_size(list) : 0;
+    if (!n) return 0;
+    idx = calloc(nlib, sizeof *idx);
+    if (idx) {
+        for (i = 0; i < nlib; ++i) {
+            void *r = deque_at(albums, i);
+            const char *a = cc_str(r, REC_ALBUM);
+            if (I(r, REC_ID) == -1 || !*a) continue;
+            idx[m].hash = m1_fnv_fold(FNV_SEED, a);
+            idx[m].row = i;
+            ++m;
+        }
+        for (g = 0; m > 1 && g < sizeof gap / sizeof gap[0]; ++g)
+            for (i = gap[g]; i < m; ++i) {
+                sg_rv_t x = idx[i];
+                for (j = i; j >= gap[g] && sg_rv_less(&x, &idx[j - gap[g]]); j -= gap[g]) idx[j] = idx[j - gap[g]];
+                idx[j] = x;
+            }
+        for (i = 0; m && i < n && rn < SONGS_RV_MAX; ++i) {
+            const char *album = cc_str(deque_at(list, i), REC_ALBUM);
+            unsigned h, lo = 0, hi = m;
+            if (!*album) continue;
+            h = m1_fnv_fold(FNV_SEED, album);
+            while (lo < hi) {
+                unsigned mid = (lo + hi) / 2;
+                if (idx[mid].hash < h)
+                    lo = mid + 1;
+                else
+                    hi = mid;
+            }
+            for (; lo < m && idx[lo].hash == h; ++lo) {
+                unsigned r = idx[lo].row & 0x7fffffffu;
+                if (!cc_nocase(cc_str(deque_at(albums, r), REC_ALBUM), album)) {
+                    if (!(idx[lo].row & 0x80000000u)) {
+                        idx[lo].row |= 0x80000000u;
+                        rows[rn++] = r;
+                    }
+                    break;
+                }
+            }
+        }
+        free(idx);
+        return rn;
+    }
     for (i = 0; i < n && rn < SONGS_RV_MAX; ++i) {
         const char *album = cc_str(deque_at(list, i), REC_ALBUM);
         if (!*album) continue;

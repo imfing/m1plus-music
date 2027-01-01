@@ -159,7 +159,7 @@ static void lmx_again(void) {
 }
 
 static void lmx_front(void) {
-    fs_dirty(); /* (Now Playing's own star changes the favourites without calling us) */
+    fs_check(); /* (reload myfav only if database.db or fs_dirty moved it) */
     if (lvs_layers_front())
         lmx.stale = 1;
     else
@@ -242,7 +242,7 @@ static int lmx_begin(void *win) {
     lmx.n = dp_songs(&lmx.rows);
     lmx_gone = !lmx.n && lmx.rows; /* (no rows: no memory) */
     if (!lmx.n || lmx.n > DP_ROWS_MAX) return -1;
-    fs_dirty();
+    fs_check();
     dp_keys(lmx.rows, lmx.n, lmx.key);
     lmx_art();
     lmx.art.count = (int)lmx.n, lmx.art.nobuild = 1;

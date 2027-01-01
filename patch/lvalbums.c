@@ -802,7 +802,7 @@ static void lvb_front(void) {
     int rev, sort, n, same, ok, tags;
     unsigned db[LIB_DB_SIG];
     void *fresh;
-    fs_dirty(); /* (Now Playing's own star changes the favourites without calling us) */
+    fs_check(); /* (reload myfav only if database.db or fs_dirty moved it) */
     if (lvs_layers_front()) {
         lvb.stale = 1;
         return;
@@ -908,7 +908,7 @@ static void lvb_setup(void *win, int which) {
     lvb.s.src = lvb_want.src, lvb.s.which = LS_ALBUMS;
     lvb.art.nobuild = lvb.s.src != (const lib_src_t *)0;
     if (lvb.s.src) lvb.art.make = lvb_src_tile;
-    fs_dirty();
+    fs_check();
     lvb.v.list = c == '1' ? 0 : c == '0' ? 1 : !ALBUMS_DEFAULT_GRID;
     lvb.v.cols = k == '3' ? 3 : k == '4' ? 4 : 2;
     lvb.m.heading = lvb_heading, lvb.m.rail_text = lvb_rail_text;

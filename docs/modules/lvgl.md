@@ -59,7 +59,7 @@ Lists, touch, scrolling, select mode, menus and the server lists: [LVGL lists](l
   `lvh_on_paint` draws that bitmap on `lv_view`, and only the box LVGL drew is invalidated.
 - LVGL's pixels are B, G, R. The pages give it colours and covers with red in the low byte (`lvu_rgb`), so
   the frame needs no swap.
-- Stock glyphs (`font_get_glyph`) use two 1024-glyph, 128 KB caches. When one fills the older clears.
+- Stock glyphs (`font_get_glyph`) use two 1024-glyph, 256 KB caches. When one fills the older clears.
   `LVU_BOLD` selects the lyrics face (`lvu_bold_font`). `lvu_icon` uses theme images. Both caches persist across
   stacked LVGL pages and flush on theme/language changes (`lvh_relight`, `lvh_look`) or when the last LVGL window closes.
   Language changes free all fonts, so `lvh_font` keeps no pointers and `fr_changes` restarts LVGL.

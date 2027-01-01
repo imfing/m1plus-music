@@ -5,6 +5,7 @@
 #include "common.h"
 #include "home.h"
 #include "covercache.h"
+#include "favset.h"
 #include "i18n.h"
 #include "podcasts.h"
 #include "songops.h"
@@ -60,6 +61,7 @@ int so_delete(int cls, void *list, unsigned count, const unsigned char *sel, uns
     if (r != CONFIRM_DELETE_LIBRARY && r != CONFIRM_DELETE_FILE) return 0;
     if (!valid || !valid() || !so_selection(count, sel)) return -1;
     batch_delete_file(cls, list, *(void **)SEL_VEC, 0, r == CONFIRM_DELETE_FILE);
+    fs_dirty();
     pod_toast(TR("msg_delsongsuccess"));
     return 1;
 }

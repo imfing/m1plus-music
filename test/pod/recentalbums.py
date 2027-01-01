@@ -51,6 +51,40 @@ def data_tests(ctx):
     _, got = recent([(f's{i}', f'Artist {i}', f'Album {i:02d}') for i in range(75)])
     expect(got == [f'Album {i:02d}' for i in range(60)], f'75 albums: the newest 60 ({len(got)})')
     expect(recent([('a', 'X', ''), ('b', 'Y', '')])[1] == [] and recent([])[1] == [], 'no song has an album, or no songs: none')
+    # Large library: O((M + N) log M) hash-sorted album index skips Unknown Album (id=-1), stays exact on case-folded duplicates,
+    # and avoids O(N * M) scans; OOM fallback to linear scan produces identical results.
+    m = FlagMachine(); m.setword(SORT_FLAG, 2)
+    if PERF: m.count()
+    nlib = 600
+    lib_recs = [m.record(album='Unknown', artist='?', path='/mnt/mmc/lib/u.flac', rid=-1)] + [
+        m.record(album=f'Album {i:04d}', artist=f'Artist {i}', path=f'/mnt/mmc/lib/{i}.flac', rid=1000 + i)
+        for i in range(nlib)
+    ]
+    # 540 newest songs: first 300 from missing albums (worst case for linear scan), then duplicates & newest 60 distinct albums
+    song_recs = [m.record(title=f'miss{i}', artist='X', album=f'Missing {i:04d}', path=f'/mnt/mmc/m/x{i}.flac', rid=i + 1) for i in range(300)]
+    want = []
+    for k in range(80):
+        idx = (k * 7 + 13) % nlib
+        name = f'Album {idx:04d}'
+        if len(want) < 60: want.append(name)
+        for dup in range(3):
+            nm = name.upper() if dup == 1 else name
+            song_recs.append(m.record(title=f't{k}_{dup}', artist='A', album=nm, path=f'/mnt/mmc/m/{k}_{dup}.flac', rid=500 + k * 3 + dup))
+    m.class_lists[ALL] = song_recs
+    albums, rows = m.new_deque(lib_recs), m.alloc(4 * 60)
+    m.deque_reads.clear()
+    n = m.call(PSYMS['songs_recent_albums'], a0=albums, a1=O['CLASS_RECENTADD'], a2=rows, count=20000000)
+    album_reads = m.deque_reads.get(albums, 0)
+    got_big = [m.read_cstr(m.word(m.deques[albums][m.word(rows + 4 * i)] + O['REC_ALBUM'])) for i in range(n)]
+    expect(got_big == want and album_reads < 2000,
+           f'600 albums x 540 songs indexed lookup matches exact order with {album_reads} album reads (got {len(got_big)})')
+    if PERF:
+        expect(m.icount < 3_000_000, f'indexed songs_recent_albums costs {m.icount:,} instructions')
+    # OOM fallback matches exact order too
+    m.calloc_fail_size = (nlib + 1) * 8
+    n2 = m.call(PSYMS['songs_recent_albums'], a0=albums, a1=O['CLASS_RECENTADD'], a2=rows, count=80000000)
+    got_oom = [m.read_cstr(m.word(m.deques[albums][m.word(rows + 4 * i)] + O['REC_ALBUM'])) for i in range(n2)]
+    expect(got_oom == want, f'OOM linear fallback produces identical 60 albums ({len(got_oom)})')
 
 
 SECTIONS = [asset_tests, data_tests]

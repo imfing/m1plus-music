@@ -93,7 +93,7 @@ unsigned lvh_rgb(unsigned bgr); /* a colour word (red in the low byte) as 0xRRGG
 void lvh_round(unsigned *px, int side, int r); /* a picture's corners cut in its alpha */
 unsigned lvh_tone(unsigned key, const unsigned *px, int n); /* the album's colour, from n pixels unless it is known */
 
-/* The album page's stock side (patch/lvalbum.c), for the page it opens over, which says fs_dirty when another window was in
+/* The album page's stock side (patch/lvalbum.c), for the page it opens over, which says fs_check when another window was in
  * front. */
 void lvt_from(int item); /* the item whose cover the album page came out of */
 int lvt_sleep(void), lvt_wake(void); /* another LVGL page opens over it; it is back: 1 when it is open */

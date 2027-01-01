@@ -268,17 +268,29 @@ static int lvt_picture(void) {
 /* The shared worker: the cover that is missing, then the tracks' lengths. */
 /* 1 when done or started; 0 when the shared worker is busy/orphaned and lvt_work should retry. */
 static int lvt_lengths(void) {
+    struct {
+        const char *path;
+        unsigned size;
+    } *pend = (void *)0;
     unsigned size, total = 0, miss = 0;
     char dur[64];
-    int i, v;
+    int i, v, ret = 1;
     if (lvt.s.src || *lvt.m.foot || !m1_card_mounted() || !lvt_valid()) return 1;
     if (!lvt.lheld) dur_acquire(), lvt.lheld = 1;
     for (i = 0; i < lvt.m.count; ++i) {
-        v = dur_song(lvt_rec(i), &size);
-        if (!v) return 1; /* unreadable, or gone: no total */
-        if (v < 0)
+        void *r = lvt_rec(i);
+        v = dur_song(r, &size);
+        if (!v) goto out; /* unreadable, or gone: no total */
+        if (v < 0) {
+            if (!lvt.tried) {
+                if (!pend && !(pend = calloc((unsigned)lvt.m.count, sizeof *pend))) {
+                    ret = 0;
+                    goto out;
+                }
+                pend[miss].path = cc_str(r, REC_PATH), pend[miss].size = size;
+            }
             ++miss;
-        else
+        } else
             total += (unsigned)v;
     }
     if (!miss) {
@@ -287,20 +299,23 @@ static int lvt_lengths(void) {
                   (const char *)0);
         lvt.m.foot = lvt.foot;
         lvd_changed(1);
-        return 1;
+        goto out;
     }
-    if (lvt.tried) return 1;
-    if (!cc_build_open(miss, CC_DURATIONS)) return 0;
+    if (lvt.tried) goto out;
+    if (!cc_build_open(miss, CC_DURATIONS)) {
+        ret = 0;
+        goto out;
+    }
     lvt.job = LVT_LENGTHS, lvt.tried = 1;
-    for (i = 0; i < lvt.m.count; ++i) {
-        const char *path = cc_str(lvt_rec(i), REC_PATH);
-        if (dur_song(lvt_rec(i), &size) < 0 && cc_build_add_dur(path, dur_key(path), size) < 0) {
+    for (i = 0; (unsigned)i < miss; ++i)
+        if (cc_build_add_dur(pend[i].path, dur_key(pend[i].path), pend[i].size) < 0) {
             lvt_job_end();
-            return 1;
+            goto out;
         }
-    }
     if (!cc_build_start()) lvt_job_end();
-    return 1;
+out:
+    free(pend);
+    return ret;
 }
 
 static void lvt_measured(void) {
@@ -531,7 +546,7 @@ const lvd_model *lvt_load(void *win, unsigned cls, void *row) {
 /* In front again. 1: the album has no tracks any more. */
 int lvt_front(void) {
     if (!lvt.on) return 0;
-    fs_dirty();
+    fs_check();
     if (lvt.s.src)
         lvt_read(0);
     else if (lvt.picker) { /* the picker put its own title and class there */
@@ -792,7 +807,7 @@ static struct {
 static int lvo_begin(void *win) {
     const lvd_model *m;
     lvo.tried = 1;
-    fs_dirty(); /* (Now Playing's own star changes the favourites without calling us) */
+    fs_check();
     lvt_src_hint(lvo.src);
     m = lvt_load(win, lvo.cls, lvo.row);
     if (!m) return -1;

@@ -336,8 +336,11 @@ def album_tests(ctx):
     m = album(n=3, spoil=cue, durations={TRACKS[0]: 2100}); jobs = build_durs(m)
     expect(build_state(m)['mode'] == 2 and [j[0] for j in jobs] == [TRACKS[0]], f'only the last CUE track needs the file: one job ({jobs})')
 
-    # nothing known: one durations set for this album; no line until all are measured
+    # nothing known: one durations set for this album; no line until all are measured, and each track file is stat'd once (not twice)
     m = album(secs=SECS); s, jobs = build_state(m), build_durs(m)
+    opens = [c[1] for c in m.seen if c[0] == 'fopen' and c[1] in TRACKS]
+    expect(len(opens) == len(TRACKS) and sorted(opens) == sorted(TRACKS),
+           f'lvt_lengths probes each track file once in a single pass ({len(opens)} opens for {len(TRACKS)} tracks)')
     expect(s['mode'] == 2 and s['running'] == 1 and [(j[0], j[2]) for j in jobs] == list(zip(TRACKS, SIZES)) and not foot(m), f'a CC_DURATIONS set of the 8 files, no line yet ({s})')
     m.seen = []; stand(m); expect('pthread_join' not in [c[0] for c in m.seen] and not foot(m), 'the worker still running: nothing')
     work(m)
@@ -354,6 +357,29 @@ def album_tests(ctx):
     m = album(secs=SECS, spoil=lambda m: fn(m, 'cc_build_open', 3, 0))
     expect(not foot(m) and not started(m) and build_state(m)['total'] == 0, 'the worker is held by another set: nothing started')
     fn(m, 'cc_build_stop'); stand(m, 120); work(m); expect(foot(m) == '8 tracks, 46 minutes', f'free again: measured ({foot(m)})')
+
+    # transient OOM on pend (8 * 8 = 64 bytes) aborts the scan on the first missing track without leaving a hole, and retries cleanly
+    def fail_pend_once(mm):
+        orig = mm._hook
+        left = [1]
+        def wrapped(u, address, size, d):
+            if mm.handlers.get(address) == 'calloc' and u.reg_read(UC_MIPS_REG_A0) * u.reg_read(UC_MIPS_REG_A1) == 64 and left[0]:
+                left[0] -= 1
+                u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+            return orig(u, address, size, d)
+        mm._hook = wrapped
+    m = album(secs=SECS, spoil=fail_pend_once)
+    expect([j[0] for j in build_durs(m)] == TRACKS,
+           f'transient pend OOM retries cleanly and submits all {len(TRACKS)} tracks ({len(build_durs(m))})')
+    work(m)
+    expect(foot(m) == '8 tracks, 46 minutes', f'transient pend OOM still reaches full album total ({foot(m)})')
+    # persistent pend OOM stops at track 0 instead of scanning all 8 files, then succeeds once memory returns
+    m = album(secs=SECS, calloc_fail_size=64)
+    opens_oom = [c[1] for c in m.seen if c[0] == 'fopen' and c[1] in TRACKS]
+    expect(not started(m) and all(p == TRACKS[0] for p in opens_oom) and bool(opens_oom),
+           f'persistent pend OOM aborts at track 0 without probing tracks 1..7 ({set(opens_oom)})')
+    m.calloc_fail_size = 0; stand(m, 60); work(m)
+    expect(foot(m) == '8 tracks, 46 minutes', f'recovers after pend OOM clears ({foot(m)})')
 
     # an unreadable track: no total, and it is not measured again while its size is the same
     m = album(secs=SECS[:6] + [0] + SECS[7:]); work(m); rows = dict((k, t) for k, _, t in parse(m.fs[DUR]))

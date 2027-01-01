@@ -22,7 +22,7 @@
 #define GLYPHS 2048 /* a store's slots, a power of two; at most half of them are used */
 #define GLYPH_SHIFT 21 /* 32 less its bits */
 #define SCALED 320 /* px: the largest cover scale_square makes */
-#define GLYPH_BYTES (128 * 1024) /* a store's masks */
+#define GLYPH_BYTES (256 * 1024) /* a store's masks */
 #define SEGS 4 /* animated segmented controls tracked per page */
 #define SEG_W 0.032f /* critically damped thumb spring, per ms (~180 ms settle) */
 

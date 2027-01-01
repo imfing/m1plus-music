@@ -388,7 +388,7 @@ int lvk_open(void *win) {
     if (!lvk.tex) return -1;
     lvk.win = win, lvk.on = 1;
     lvk.next = time_now_ms() + LVK_LOOK_MS;
-    fs_dirty(); /* (Now Playing's own star changes the favourites without calling us) */
+    fs_check(); /* (reload myfav only if database.db or fs_dirty moved it) */
     lvk_placeholder(LIST_ART, LIST_R, lvk_blank());
     lvk.m.title = lvk.title, lvk.m.artist = lvk.artist, lvk.m.cover = lvk_head();
     lvk.m.queue_word = TR("Queue"), lvk.m.clear_word = TR("Clear"), lvk.m.empty_word = TR("No upcoming songs");

@@ -96,15 +96,20 @@ int st_toggle(void) {
     return home_write_atomic(SORTTAGS_FILE, next ? "1\n" : "0\n") != 0 ? -1 : next;
 }
 
-void st_begin(void) {
+void st_sig(unsigned sig[4]) {
+    if (!st_setting() || !st_head(sig)) memset(sig, 0, 4 * sizeof *sig);
+}
+
+int st_begin(void) {
     unsigned h[4];
-    int on = st_setting() && st_head(h), lost;
-    if (on && st_mem.buf && st_same(h, st_mem.h)) return;
+    int on = st_setting() && st_head(h), lost = 0;
+    if (on && st_mem.buf && st_same(h, st_mem.h)) return 1;
     free(st_mem.buf);
     memset(&st_mem, 0, sizeof st_mem);
-    if (!on) return;
+    if (!on) return 1;
     memcpy(st_mem.h, h, sizeof h);
     st_mem.buf = st_read(&st_mem.t, h, &lost);
+    return !lost;
 }
 
 static st_ent_t *st_lookup(const st_tab_t *t, const unsigned h[2]) {

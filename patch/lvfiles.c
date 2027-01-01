@@ -1310,7 +1310,7 @@ static int lvfi_work(void) {
 static void lvfi_front(void) {
     unsigned kb;
     int dir, mtime = 0;
-    fs_dirty();
+    fs_check();
     if (lvs_layers_front() || lvfd.run || lvfi_swapped()) return;
     storage_stat(lvfi.path, &dir, &kb, &mtime, 0);
     if (mtime != lvfi.mtime)

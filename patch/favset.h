@@ -11,5 +11,9 @@
 int fs_has(const char *name, const char *path, int cue_start, int cue_end);
 /* The same for a stock song record. */
 int fs_has_rec(void *rec);
-/* A favourite was added or removed (or may have been: stock's own star changes the table without calling us): the next lookup reads the set again. */
+/* A favourite was added or removed: marks the set stale and advances fs_epoch(). */
 void fs_dirty(void);
+/* Check whether the database changed since the last read; marks stale only when it moved (or could not be stat'd). */
+void fs_check(void);
+/* Monotonic counter bumped by every fs_dirty(), for pages that need to notice in-process favourite edits. */
+unsigned fs_epoch(void);

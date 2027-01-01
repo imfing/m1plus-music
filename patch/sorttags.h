@@ -9,11 +9,14 @@
 /* Settings > Library > Use Sort Tags (off by default) */
 int st_setting(void);
 int st_toggle(void); /* flip it, saved atomically; the new state, or -1 when it could not be saved */
+/* Current Sort Tags signature: all zeroes when off, unmounted or no valid table, else the 16-byte header. */
+void st_sig(unsigned sig[4]);
 
 /* The pages (UI thread). st_begin before a list is ordered: the table is read when the switch is on and the card's file is not the one in memory, and dropped when the switch is off.
+ * Returns 1 when ready (off, absent, already loaded, or read cleanly), 0 when a valid table could not be read (no memory).
  * st_person (artists and album artists) and st_album: the sort name, or the name itself. The answer lives until the next st_begin.
  * artists_order and cc_album_order_* call st_begin; a page asks for a letter only for a list they ordered. */
-void st_begin(void);
+int st_begin(void);
 const char *st_person(const char *name);
 const char *st_album(const char *name);
 

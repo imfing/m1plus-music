@@ -98,6 +98,8 @@ class QueryMachine(Machine):
         for r, v in saved.items(): self.u.reg_write(r, v)
 
     def _hook(self, u, address, size, _):
+        if self.handlers.get(address) == '__xstat':
+            u.reg_write(UC_MIPS_REG_V0, 0xffffffff); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
         if address in self.tramp:
             a0, a1, a2, a3 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3))
             assert self.read_cstr(a0) == '/mnt/data/database.db' and ((a2, a3) == (123, 1) or (a2 > 0x1000 and a3 == 0)), 'the callback and the sort flag pass through'
@@ -421,3 +423,20 @@ def favset_tests(ctx):
     ok = [has('c0.flac', '/mnt/mmc/Music/c0.flac'), has(f'c{last}.flac', f'/mnt/mmc/Music/c{last}.flac'), has(f'c{last + 1}.flac', f'/mnt/mmc/Music/c{last + 1}.flac'), has(f'c{FS_MAX + 49}.flac', f'/mnt/mmc/Music/c{FS_MAX + 49}.flac'),
           has('new.flac', '/mnt/mmc/Music/new.flac')]
     expect(ok == [1, 1, 0, 0, 1] and len(q.queries) == 6, f'FS_MAX ({FS_MAX}) songs are kept, in the table\'s order; the rest have no star ({ok}, {len(q.queries)} queries)')
+    # fs_check skips re-query when database.db signature is unchanged, and reloads when DB mtime or fs_dirty moves it
+    db = '/mnt/data/database.db'
+    lm = ListMachine()
+    lm.db = {db: [100, 0, 4096]}
+    lm.fav_rows = [('a.flac', '/mnt/mmc/Music/a.flac', 'a', 0, 0)]
+    lhas = lambda name, path: lm.call(PSYMS['fs_has'], a0=lm.cstr(name), a1=lm.cstr(path), count=4000000) & 0xff
+    e0 = lm.call(PSYMS['fs_epoch'], count=10000)
+    expect(lhas('a.flac', '/mnt/mmc/Music/a.flac') == 1 and len(lm.fav_queries) == 1, 'initial fs_has loads myfav once with DB sig')
+    lm.call(PSYMS['fs_check'], count=100000)
+    expect(lhas('a.flac', '/mnt/mmc/Music/a.flac') == 1 and len(lm.fav_queries) == 1, 'fs_check with unchanged database.db skips re-query')
+    lm.db[db][0] += 1
+    lm.call(PSYMS['fs_check'], count=100000)
+    expect(lhas('a.flac', '/mnt/mmc/Music/a.flac') == 1 and len(lm.fav_queries) == 2, 'fs_check reloads myfav after database.db mtime changes')
+    lm.call(PSYMS['fs_dirty'], count=100000)
+    e1 = lm.call(PSYMS['fs_epoch'], count=10000)
+    expect(e1 == e0 + 1 and lhas('a.flac', '/mnt/mmc/Music/a.flac') == 1 and len(lm.fav_queries) == 3,
+           f'fs_dirty advances fs_epoch ({e0}->{e1}) and forces reload even with unchanged database.db ({len(lm.fav_queries)})')
