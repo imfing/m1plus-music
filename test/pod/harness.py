@@ -731,6 +731,7 @@ class Machine:
         self.next = SCRATCH
         self.heap = HEAP
         self.calls = []
+        self.db = {}                # __xstat: path -> [mtime, nsec, size]; never a class attribute: a worker's next sections would see it
         self.py_log = []            # the engine's calls over the machine's life (call() clears calls): im_open_decoder, im_close_decoder, py_lemma_id (char), py_splids (char)
         self.strings = {}           # the language's table for the mocked locale_info_tr: key -> text (none: English, the key itself)
         self.bound = {}             # (widget, event) -> (handler, ctx): the latest widget_on, whatever call it was in
@@ -2359,7 +2360,6 @@ class Machine:
 
     gpio = {}                 # patch/power.c: the levels /dev/gpio's ioctl answers with, by pin name
     fb = None                 # Screenshot: the frame buffer /dev/fb0 answers with (see the ioctl / mmap mocks)
-    db = {}                   # __xstat: path -> [mtime, nsec, size]
     stat_fs = ('/mnt/mmc/.m1plus/playlist-covers', '/mnt/data/m1plus/playlists-meta')   # __xstat: paths not in db whose state follows their text in fs (patch/plcover.c, patch/plmeta.c keep the text they read while the state holds)
     card_mounted = True       # statfs tells the card's mount point from its parent
     blits = ()              # the Albums grid's canvas_draw_image calls (bitmap, src rect, dst rect), texts, text measures

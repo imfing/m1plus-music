@@ -53,8 +53,9 @@ Both hooks resume stock through PIC-prologue trampolines.
 - **Status bar off** (the default): the page has all 480 px. LVGL's bitmap starts at y 30, so the top 30 rows are
   drawn a second time (`lvu_draw_over`, `lvn_over`, `lvp_strip`) and put on the bar; the Queue and menu scrims
   too. A tap there is the page's and opens no Volume; a pull from there is the Control Center's.
-- A drag on the bar seeks once, on release. A pull from the grabber moves the page: each move resets
-  `PRESSDOWN_Y` out of the Control Center's reach.
+- A drag on the bar seeks once, on release. A pull that begins on the page moves it: each move resets
+  `PRESSDOWN_Y` out of the Control Center's reach. One that begins on the status bar keeps it: stock sends a move to
+  whatever is under the finger, so those reach the page as well.
 - Long titles and artists roll (`lvu_roll`), both together, only while the cover side stands still.
 - `recent_note` runs twice a second, about once with the screen off, for Recently Played, scrobbles and stats.
 - **Sides:** swipe left for the [lyrics](lyrics.md), again for track information. The cover shrinks to the top

@@ -1031,5 +1031,55 @@ def instant_cover_tests(ctx):
     expect(list(m9.owned.values()) == [65536] and not m9.bitmaps, 'guest album-page open clean destroy')
 
 
+TSMOVE, BAR_H = 0x4cda28, 30   # on_wm_tsmove_fun; the status bar's height
+
+
+def pull_start_tests(ctx):
+    """A pull over Now Playing that begins on the status bar opens Control Center at any speed; one that begins on the page never does."""
+    expect = ctx.expect
+
+    def player(cls):
+        class Pull(cls):
+            opened = 0
+
+            def _hook(self, u, address, size, _):
+                name = self.handlers.get(address)
+                if name not in ('pull_open', 'pull_zero'): return super()._hook(u, address, size, _)
+                self.opened += name == 'pull_open'
+                u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+
+        m = Pull(); m.album(); m.tap_at(120, L.NP_ROW); m.settle(); m.reports(1); m.tick(80)
+        m.handlers[PSYMS['pd_open_dialog']] = 'pull_open'
+        for a in (0x5d1834, 0x4d816c): m.handlers[a] = 'pull_zero'   # airplayGetFlag, reset_poweroptions_timer
+        for a in (0xa0a100, 0xa0b470, 0xa0a0fc, 0xa0a114, 0xa0a1dc, 0xa08d05, 0x98116c, 0xa0a154, pod.DATA['LOCK_PAGEFLAG'][0]):
+            m.setword(a, 0)   # the other gates of stock's two handlers: open
+        m.setword(m.widgets['lv_view'] + 4, BAR_H)   # the touches below carry screen coordinates
+        return m
+
+    def stock(m, fn, y):
+        e = m.alloc(0x30); m.u.mem_write(e, bytes(0x30)); m.setword(e + O['PE_X'], 200); m.setword(e + O['PE_Y'], y)
+        m.call(fn, a0=0, a1=e, count=2000000)
+
+    def pull(m, y0, step):
+        """Stock's order: the widget under the finger (or the one that grabbed the press), then the window manager's handler."""
+        m.setword(pod.DATA['DROPDOWN_STATE'][0], 0); m.opened = 0
+        page = y0 >= BAR_H
+        if page: m.point('down', 200, y0)
+        stock(m, pod.TSDOWN, y0)
+        for y in range(y0 + step, y0 + 12 * step + 1, step):
+            if page or y >= BAR_H: m.point('move', 200, y)
+            stock(m, TSMOVE, y)
+            if m.opened: break
+        if page: m.point('abort', 200, y)
+        return m.opened
+
+    for what, cls in (('Status Bar on', L.LVN), ("Status Bar off, the panel's own events", L.LVNP)):
+        m = player(cls)
+        lost = [(y, s) for s in (2, 8, 24) for y in (2, 10, 18, BAR_H - 1) if pull(m, y, s) != 1]
+        expect(not lost, f'{what}: a pull from the status bar opens Control Center (lost: {lost})')
+        took = [(y, s) for s in (2, 8, 24) for y in (BAR_H, 50, 80) if pull(m, y, s)]
+        expect(not took and m.up() == 1, f"{what}: a pull from the page stays the page's (opened: {took})")
+
+
 SECTIONS = [sleep_wake_lyrics_tests, sleep_wake_queue_tests, inplace_cover_tests, idle_lyrics_fallback_tests,
-            unlock_snap_tests, track_switch_shrink_tests, instant_cover_tests]
+            unlock_snap_tests, track_switch_shrink_tests, instant_cover_tests, pull_start_tests]

@@ -2026,8 +2026,10 @@ static int lvh_on_touch(void *ctx, void *e) {
     }
     lvh.quiet = 0;
     lvh_retime(LVH_TICK_MS);
-    if (lvp_on() && *(int *)e == EVT_POINTER_MOVE)
-        *(volatile int *)PRESSDOWN_Y = 480; /* a pull from its grabber is not the Control Center's (patch/pulldown.c) */
+    /* A pull from its grabber is not the Control Center's (patch/pulldown.c). One that began on the status bar is: its
+     * moves come here too once the finger is over the page, before stock reads the press point. */
+    if (lvp_on() && *(int *)e == EVT_POINTER_MOVE && *(volatile int *)PRESSDOWN_Y >= LVU_FS_H - LVU_H)
+        *(volatile int *)PRESSDOWN_Y = 480;
     if (lvkb_tracking()) *(volatile int *)BEFORE_PRESS_Y = 0;
     if (lvh.panel) return RET_OK; /* (the next tick reads it) */
     type = *(int *)e;
