@@ -5,6 +5,7 @@ from harness import *   # noqa: F401,F403  (test/patch.py initialises the harnes
 
 import os, re
 import pod_recent
+import pod_pins_home
 import pod_i18n
 
 RECENT = '/mnt/mmc/.m1plus/recently-played'
@@ -167,6 +168,16 @@ def tests(ctx):
     expect([t for t, _ in build_jobs(m)] == ['/mnt/mmc/m/5/1.flac', '/mnt/mmc/m/3/1.flac', '/mnt/mmc/m/1/1.flac'] and build_state(m)['total'] == 3,
            f'the shelf\'s missing albums first, in its order, then the rest, each once ({build_jobs(m)})')
     expect([e[1] for e in pod_recent.parse(m.fs[RECENT])] == [key_of(5), key_of(3), key_of(0)], 'the shelf\'s stale keys are the rows\' now')
+    # 3c. The pins' albums come before the shelf's, and the poll that sees a cover made has the pins look again.
+    m = home_machine(6, missing={1, 2, 3, 4, 5})
+    m.fs[RECENT] = pod_recent.dump([(pod_recent.identity('Album 3'), key_of(3), 1, 'Album 3', 'Artist 3', '/x/3.flac')])
+    m.fs['/mnt/mmc/.m1plus/home-pins'] = pod_pins_home.dump([('p', 3, (key_of(4), key_of(2), 0, 0), 'Mix', ''), ('a', pod_recent.identity('Album 4'), (key_of(4), 0, 0, 0), 'Album 4', '')])
+    m.call(PSYMS['pins_start'], a0=m.window, count=8000000)
+    scan(m)
+    expect([t for t, _ in build_jobs(m)] == [f'/mnt/mmc/m/{i}/1.flac' for i in (4, 2, 3, 1, 5)], f'the pins\' albums in their order, the shelf\'s, the rest, each once ({build_jobs(m)})')
+    m.watch[PSYMS['pins_refresh']] = 'pins_refresh'
+    finish_worker(m, (4,))
+    expect([c for c in fired(m, 'hc_on_poll', 8000000) if c[0] == 'pins_refresh'], 'a cover was made: the pins look again')
     m = home_machine(6, missing={1, 3, 5}); m.fs[SORT_FILE] = b'1\n'
     m.fs[RECENT] = pod_recent.dump([(pod_recent.identity('Album 3'), key_of(3), 1, 'Album 3', 'Artist 3', '/x/3.flac')])
     scan(m)

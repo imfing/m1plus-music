@@ -12,6 +12,7 @@
 #include "common.h"
 #include "i18n.h"
 #include "lvhome.h"
+#include "pins.h"
 
 #define P(w, off) (*(void **)((char *)(w) + (off)))
 
@@ -22,6 +23,7 @@
 #define HC_POLL_MS 500
 #define HC_DOTS_MS 400 /* the waiting text's dots: one more every 400 ms (1, 2, 3, back to 1) */
 #define HC_BATCH 64 /* albums stat'ed per scan step */
+#define HC_FIRST (PINS_ROWS + SH_TILES)
 #define HC_SCAN_MS 20 /* between steps: input is served in between */
 
 static struct {
@@ -50,8 +52,9 @@ static struct {
     unsigned lcur, lcount, lsaved;
     int len, lmore, lerr;
     int trunc; /* the cover pass could not queue every missing album (CC_MAX_JOBS, or no memory): not stamped, another chunk follows it */
-    unsigned rows[SH_TILES]; /* the shelf's albums (recent_rekey) the scan's order puts first, and how many */
-    int shelf;
+    unsigned rows
+        [HC_FIRST]; /* the albums Home shows (pins_rows, then recent_rekey) the scan's order puts first, and how many */
+    int first;
     unsigned next,
         nhash; /* a truncated chunk: the scan cursor where the next one starts, and the hash of the scan order */
 } hc __attribute__((section(".scratch")));
@@ -72,14 +75,14 @@ static struct {
 static struct {
     int have, sigok; /* n and h are the library's; sig is the database state they were read in (and was readable) */
     unsigned n, h, oh,
-        sig[HC_SIG]; /* oh: the cover keys in stored order, position-sensitive (the scan order is the stored one plus the shelf rows) */
+        sig[HC_SIG]; /* oh: the cover keys in stored order, position-sensitive (the scan order is the stored one after the rows) */
 } lib __attribute__((section(".scratch")));
 
 /* A chain of cover passes (the albums did not fit one set, CC_MAX_JOBS): where the next chunk's scan starts, kept while Home is in the background. Valid for the library signature (n, h)
- * and the mode (rebuild) it was taken for; oh is lib.oh then (the stored order: a reordered list shows there); rows / shelf make the rest of the order the chunk had. */
+ * and the mode (rebuild) it was taken for; oh is lib.oh then (the stored order: a reordered list shows there); rows / first make the rest of the order the chunk had. */
 static struct {
-    int valid, rebuild, shelf, missed; /* missed: hc_missed of the chunks before */
-    unsigned n, h, cur, oh, rows[SH_TILES];
+    int valid, rebuild, first, missed; /* missed: hc_missed of the chunks before */
+    unsigned n, h, cur, oh, rows[HC_FIRST];
 } rs __attribute__((section(".scratch")));
 
 static int hc_has(const char *p, const char *tag) {
@@ -468,6 +471,7 @@ static int hc_on_poll(const void *unused) {
         hc.done = done;
         hc_text();
         recent_refresh(); /* the tiles that found no file try again */
+        pins_refresh();
     }
     if (done >= cc_build_total()) {
         int stalled = cc_build_stalled(),
@@ -487,7 +491,7 @@ static int hc_on_poll(const void *unused) {
             rs.valid = 1, rs.rebuild = hc.rebuild, rs.n = lib.n,
             rs.h =
                 lib.h; /* the chunk finished: the next one starts where this scan stopped (an unfinished chunk leaves the record at its own start) */
-            rs.cur = hc.next, rs.oh = hc.nhash, rs.shelf = hc.shelf;
+            rs.cur = hc.next, rs.oh = hc.nhash, rs.first = hc.first;
             memcpy(rs.rows, hc.rows, sizeof rs.rows);
         }
         hc_end();
@@ -507,17 +511,17 @@ static int hc_on_poll(const void *unused) {
 
 /* The scan in steps (as lvs_build's): the first call opens the set, every call considers HC_BATCH albums in the list's order and,
  * while more remains, re-arms itself; the worker starts only after the last step. */
-/* The scan's order: as stored (NULL), with the Recently Played albums moved to the front, most recent first, so the shelf's covers are made
+/* The scan's order: as stored (NULL), with the albums Home shows moved to the front (the pins', then Recently Played), so its covers are made
  * first (the rest keep their order). Not the Albums page's display order: Album Order by artist would sort the whole library on the UI thread
  * at every chunk, and Albums and Cover Flow build what they show themselves. No memory for an order: the stored one. */
-static unsigned *hc_order(void *albums, const unsigned *rows, int shelf) {
+static unsigned *hc_order(void *albums, const unsigned *rows, int first) {
     unsigned n = deque_size(albums), *v, i, p, k;
     int s;
-    if (!shelf) return (unsigned *)0;
+    if (!first) return (unsigned *)0;
     v = calloc(n, sizeof *v);
     if (!v) return v;
     for (i = 0; i < n; ++i) v[i] = i;
-    for (s = 0, k = 0; s < shelf; ++s) {
+    for (s = 0, k = 0; s < first; ++s) {
         for (p = k; p < n && v[p] != rows[s]; ++p) {
         }
         if (p == n) continue; /* already moved (two entries, one row) */
@@ -555,8 +559,9 @@ static int hc_on_start(const void *unused) {
         }
         hc.trunc = 0;
         hc.astage = hc.atrunc = hc.aok = 0;
-        /* Recently Played: a stale cover key names a file the build never makes; its albums are queued first */
-        hc.shelf = recent_rekey(hc.albums, hc.rows);
+        hc.first = pins_rows(hc.albums, hc.rows);
+        /* Recently Played: a stale cover key names a file the build never makes */
+        hc.first += recent_rekey(hc.albums, hc.rows + hc.first);
         hc.count = hc.albums ? deque_size(hc.albums) : 0;
         hc_lib_of(hc.albums); /* the library's signature, and the database's state it was read in */
         st_read();
@@ -594,13 +599,13 @@ static int hc_on_start(const void *unused) {
             return RET_OK;
         }
         resume = rs.valid && rs.rebuild == hc.rebuild && rs.n == lib.n && rs.h == lib.h;
-        if (resume) { /* a chain of chunks: the same order (the shelf as it was), the scan from where the last chunk stopped */
-            hc.shelf = rs.shelf;
+        if (resume) { /* a chain of chunks: the same order (the first ones as they were), the scan from where the last chunk stopped */
+            hc.first = rs.first;
             memcpy(hc.rows, rs.rows, sizeof hc.rows);
         }
-        hc.order = hc_order(hc.albums, hc.rows, hc.shelf);
-        if ((hc.shelf && !hc.order) || !cc_build_open(cap, hc.rebuild ? CC_REBUILD : CC_MISSING)) {
-            hc_free_scan(); /* (no memory for the shelf's order: not scanned in another order, which a chain's cursor would not fit; the next foreground asks again) */
+        hc.order = hc_order(hc.albums, hc.rows, hc.first);
+        if ((hc.first && !hc.order) || !cc_build_open(cap, hc.rebuild ? CC_REBUILD : CC_MISSING)) {
+            hc_free_scan(); /* (no memory for the order: not scanned in another order, which a chain's cursor would not fit; the next foreground asks again) */
             hc_show(0);
             return RET_OK;
         }

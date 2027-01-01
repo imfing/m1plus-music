@@ -430,6 +430,91 @@ def section_tests(ctx):
            f'a renamed playlist\'s pin shows its new name at the next to-foreground and keeps its tile ({first_names}, {home_model(m)[1]})')
 
 
+def refresh_tests(ctx):
+    """Cover files that the build makes while Home stays in front (pins_refresh): each kind of tile takes them without a to-foreground."""
+    expect = ctx.expect
+    red, green, blue, grey = (200, 40, 40), (40, 200, 90), (40, 90, 220), (90, 90, 90)
+    near = lambda p, rgb: all(abs((p >> (8 * k) & 255) - c) <= 3 for k, c in enumerate(rgb))
+    ka, kb = album_key('A1', 'One'), album_key('A2', 'Two')
+    spots = ((20, 20), (70, 20), (20, 70), (70, 70))
+    m = PH(entries=[album('One', 'A1'), playlist(3, 'Mix', (ka, kb)), folder('/mnt/mmc/Music/Jazz', (ka, kb)), folder('/mnt/mmc/Music/Solo', (kb,)), show('Show')])
+    m.images['p_folder'] = (16, 16, bytes((70, 60, 50, 255)) * 256)
+    m.begin(); tiles_decode(m)
+    at = lambda i, x=45, y=45: pic_px(m, home_pic(m, i), x, y)
+    quads = lambda i: [at(i, x, y) for x, y in spots]
+    def refresh():
+        m.calls = []
+        m.call(PSYMS['pins_refresh'], count=8000000)
+        return [t for t in m.timers if t[0] == PSYMS['pn_tick']]
+    expect(near(at(0), grey) and near(at(1), grey) and near(at(2), (70, 60, 50)) and near(at(3), (70, 60, 50)), 'no cover file yet: the placeholders')
+    m.timers = []
+    expect(not refresh(), 'no new file: no timer, nothing decoded')
+
+    m.cover('A1', 'One', red)
+    before = len(m.cover_looks)
+    expect(refresh() and near(at(2), (70, 60, 50)), 'a file is there: the tick is armed, the old tile shows until it runs')
+    tiles_decode(m)
+    expect(near(at(0), red), f'the album has its cover ({at(0):#x})')
+    for i, kind in ((1, 'playlist'), (2, 'folder')):
+        q = quads(i)
+        expect(near(q[0], red) and near(q[3], red) and not near(q[1], green) and at(i, 0, 0) >> 24 == 0, f'the {kind}\'s mosaic has the one cover ({[hex(v) for v in q]})')
+    expect(near(at(3), (70, 60, 50)) and len(m.cover_looks) == before, 'a folder whose album is not made waits; the show is not looked up')
+
+    m.timers = []; m.cover('A2', 'Two', green)
+    shown = quads(1)
+    expect(refresh() and quads(1) == shown, 'the second file: the half mosaic shows until the tick')
+    for _ in range(3):   # one tick a tile: a mosaic is never left between two looks
+        m.call(PSYMS['pn_tick'], a0=0, count=40000000)
+    for i in (1, 2):
+        q = quads(i)
+        expect(near(q[0], red) and near(q[1], green) and near(q[2], green) and near(q[3], red), f'tile {i}: the whole mosaic, in one tick ({[hex(v) for v in q]})')
+    expect(near(at(3), green), 'the folder of one album has its cover')
+    m.timers = []
+    expect(not refresh(), 'every tile is whole: nothing more')
+
+    # behind another page nothing is touched; the to-foreground takes the files, a mosaic's too
+    m = PH(entries=[playlist(3, 'Mix', (ka, kb))]); m.begin(); tiles_decode(m)
+    m.call(PSYMS['pins_home_over'], a0=1, count=4000000)
+    m.cover('A1', 'One', red); m.cover('A2', 'Two', blue); m.timers = []
+    expect(not refresh(), 'Home behind another page: no timer')
+    m.call(PSYMS['pins_home_over'], a0=0, count=8000000); tiles_decode(m)
+    q = quads(0)
+    expect(near(q[0], red) and near(q[1], blue), f'the to-foreground makes the mosaic again ({[hex(v) for v in q]})')
+
+    # folder mosaic whose new cover file fails to decode keeps p_folder instead of falling back to p_default
+    m = PH(entries=[folder('/mnt/mmc/Music/Jazz', (ka, kb))])
+    m.images['p_folder'] = (16, 16, bytes((70, 60, 50, 255)) * 256)
+    m.begin(); tiles_decode(m)
+    bad = art_file(ka); m.present.add(bad); m.files[bad] = 4096
+    m.timers = []
+    expect(refresh(), 'an unreadable cover file still triggers a retry')
+    tiles_decode(m)
+    expect(near(at(0), (70, 60, 50)), f'folder mosaic with no decodable quarter keeps p_folder ({at(0):#x})')
+
+    # mosaic mid-decode (qi > 0, art == 0): a cover file written for an earlier quarter is picked up instead of sticking half-grey
+    m = PH(entries=[playlist(3, 'Mix', (ka, kb))])
+    m.cover('A2', 'Two', green)
+    m.begin()
+    m.call(PSYMS['pn_first'], count=40000000)   # decodes quarter 0 (ka missing -> grey), leaves qi == 1, art == 0
+    m.cover('A1', 'One', red)
+    m.call(PSYMS['pins_refresh'], count=8000000)
+    n = 0
+    while m.call(PSYMS['pn_tick'], a0=0, count=40000000) == O['RET_REPEAT'] and n < 12: n += 1
+    q = quads(0)
+    expect(near(q[0], red) and near(q[1], green) and near(q[2], green) and near(q[3], red),
+           f'mosaic mid-decode picks up a cover written for quarter 0 ({[hex(v) for v in q]})')
+
+    # artist pin refreshes via pins_refresh while Home stays in front
+    A = sibling('artists')
+    m = PH(entries=[artist('Nina Simone')]); m.begin(); tiles_decode(m)
+    expect(at(0, 45, 8) == 0xff333333, 'artist pin without photo starts as circle placeholder')
+    A.seed_photos(m, ('Nina Simone',), color=green)
+    m.timers = []
+    expect(refresh(), 'artist photo arrived: tick armed')
+    tiles_decode(m)
+    expect(near(at(0), green) and at(0, 0, 0) >> 24 == 0, f'artist pin takes its photo via pins_refresh ({at(0):#x})')
+
+
 def sheet_tests(ctx):
     """Home pins sheet rows and actions (pins_home_rows, pins_home_act): song (2 rows), playlist and album (6 rows with 2 group breaks); Play Next and Play After queue every track in order via upnext_add; Add to Playlist marks every track for the picker; Unpin removes the line."""
     expect = ctx.expect
@@ -1250,4 +1335,4 @@ def show_tests(ctx):
     expect(H.parse(m.fs[PINS]) == [s2, ENTRIES[0]], 'Unpin Show removes the line')
 
 
-SECTIONS = [constants_and_asset_tests, file_and_api_tests, section_tests, sheet_tests, reorder_tests, recent_sheet_tests, artist_tests, read_error_tests, artist_scope_tests, cue_and_album_tests, pin_write_tests, folder_tests, show_tests]   # tools/check.py runs each as its own task
+SECTIONS = [constants_and_asset_tests, file_and_api_tests, section_tests, refresh_tests, sheet_tests, reorder_tests, recent_sheet_tests, artist_tests, read_error_tests, artist_scope_tests, cue_and_album_tests, pin_write_tests, folder_tests, show_tests]   # tools/check.py runs each as its own task

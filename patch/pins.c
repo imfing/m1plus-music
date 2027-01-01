@@ -74,6 +74,8 @@ static struct {
         [PIN_MAX]; /* an artist's tile that shows the placeholder (no photo yet): it looks again when the menu is in front */
     unsigned tkey[PIN_MAX], tck[PIN_MAX][4];
     unsigned tcov[PIN_MAX]; /* a playlist tile's chosen cover (plc_t.sig), 0 the mosaic */
+    char thas[PIN_MAX]; /* a mosaic's cover files that were there when its tile was begun */
+    char tagain[PIN_MAX]; /* more files are there now: the tile is made again, what it has shows until then */
 } pn __attribute__((section(".scratch")));
 
 /* The file */
@@ -750,13 +752,35 @@ static void pn_set(grid_tile_t *t, const pin_t *e) {
         t->art = 2; /* no album with a cover: the placeholder (a folder's own, pn_make) */
 }
 
+/* How many of a mosaic tile's cover files are there. */
+static int pn_files(const grid_tile_t *t) {
+    char url[80];
+    int q, n = 0;
+    for (q = 0; q < t->nq; ++q) n += cc_url(url, t->qkey[q]) != (const char *)0;
+    return n;
+}
+
+/* Tile i (made for pin e) is finished (or a mosaic mid-decode) without all its pictures: make it again when there is more to show now. */
+static void pn_retry(unsigned i, const pin_t *e) {
+    const grid_tile_t *t = &pn.g.tiles[i];
+    char url[80];
+    int st;
+    if (!t->art && (!pn_mosaic(e->kind) || !t->qi)) return;
+    if (e->kind == 'r') {
+        st = pn.tph[i] ? ap_lookup(e->name, AP_HEAD, url) : AP_NONE;
+        if (st == AP_PHOTO || st == AP_LEAD) pn.tagain[i] = 1;
+    } else if (pn_mosaic(e->kind)) {
+        if (!pn.tcov[i] && pn.thas[i] < t->nq && pn_files(t) > pn.thas[i]) pn.tagain[i] = 1;
+    } else if (t->art == 2 && (e->kind == 'c' || cc_url(url, e->ck[0])))
+        pn.tagain[i] = 1; /* (a show may have a picture now: only the decode tells) */
+}
+
 /* The tiles for the pins. A tile whose pin (and cover keys) moved to another place keeps its cover and takes the pin's name again; the others are made again; a tile whose cover was only the placeholder
- * tries again when its cache file exists now. */
+ * tries again when its cache file exists now (pn_retry). */
 static void pn_tiles(void) {
     grid_tile_t old[PIN_MAX];
-    char okind[PIN_MAX], oph[PIN_MAX];
+    char okind[PIN_MAX], oph[PIN_MAX], ohas[PIN_MAX], oagain[PIN_MAX];
     unsigned okey[PIN_MAX], ock[PIN_MAX][4], ocov[PIN_MAX], i, j, used = 0;
-    char url[80];
     plc_t pc;
     if (!pn.g.tiles) return;
     memcpy(old, pn.g.tiles, sizeof old);
@@ -765,12 +789,16 @@ static void pn_tiles(void) {
     memcpy(okey, pn.tkey, sizeof okey);
     memcpy(ock, pn.tck, sizeof ock);
     memcpy(ocov, pn.tcov, sizeof ocov);
+    memcpy(ohas, pn.thas, sizeof ohas);
+    memcpy(oagain, pn.tagain, sizeof oagain);
     memset(pn.g.tiles, 0, sizeof old);
     memset(pn.tkind, 0, sizeof pn.tkind);
     memset(pn.tph, 0, sizeof pn.tph);
     memset(pn.tkey, 0, sizeof pn.tkey);
     memset(pn.tck, 0, sizeof pn.tck);
     memset(pn.tcov, 0, sizeof pn.tcov);
+    memset(pn.thas, 0, sizeof pn.thas);
+    memset(pn.tagain, 0, sizeof pn.tagain);
     for (i = 0; i < PIN_MAX && i < pn.n; ++i) {
         const pin_t *e = &pn.ent[i];
         for (j = 0; j < PIN_MAX; ++j)
@@ -778,17 +806,7 @@ static void pn_tiles(void) {
                 ocov[j] == pn_cover(e, &pc)) {
                 used |= 1u << j;
                 memcpy(&pn.g.tiles[i], &old[j], sizeof old[j]);
-                pn.tph[i] = oph[j];
-                if (e->kind == 'r') {
-                    int st = oph[j] ? ap_lookup(e->name, AP_HEAD, url) : AP_NONE;
-                    if (st == AP_PHOTO || st == AP_LEAD) { /* the photo exists now */
-                        grid_free_art(&pn.g.tiles[i]);
-                        pn.g.tiles[i].art = 0, pn.tph[i] = 0;
-                    }
-                } else if (e->kind == 'c') {
-                    if (old[j].art == 2) pn.g.tiles[i].art = 0; /* the show may have a picture now */
-                } else if (old[j].art == 2 && !pn_mosaic(e->kind) && cc_url(url, e->ck[0]))
-                    pn.g.tiles[i].art = 0; /* the cover exists now */
+                pn.tph[i] = oph[j], pn.thas[i] = ohas[j], pn.tagain[i] = oagain[j];
                 break;
             }
         if (j == PIN_MAX) pn_set(&pn.g.tiles[i], e);
@@ -797,6 +815,7 @@ static void pn_tiles(void) {
         pn.tkey[i] = e->key;
         memcpy(pn.tck[i], e->ck, sizeof pn.tck[i]);
         pn.tcov[i] = pn.g.tiles[i].cov;
+        pn_retry(i, e);
     }
     for (j = 0; j < PIN_MAX; ++j)
         if (!(used >> j & 1)) grid_free_art(&old[j]); /* the bitmaps of the tiles that were not kept */
@@ -850,15 +869,20 @@ static const char *pn_show_url(const char *dir, char *url, unsigned size) {
 static void pn_make(unsigned i) {
     grid_tile_t *t = &pn.g.tiles[i];
     plc_t pc;
+    int again = pn.tagain[i];
+    if (again) {
+        grid_free_art(t);
+        t->art = t->qi = t->qok = 0;
+        pn.tagain[i] = pn.tph[i] = 0;
+    }
+    if (pn_mosaic(pn.tkind[i]) && !t->qi) pn.thas[i] = (char)pn_files(t);
     if (pn.tkind[i] == 'p' && pn.tcov[i] && plc_get((int)pn.ent[i].key, pn.ent[i].name, &pc))
         grid_plc(&pn.g, t, &pc);
     else if (pn.tkind[i] == 'p')
         grid_mosaic(&pn.g, t, pn.tmp);
-    else if (
-        pn.tkind[i] ==
-        'f') { /* the mosaic of its albums; no cover (or none that decodes): the folder placeholder, the tile's own bitmap */
+    else if (pn.tkind[i] ==
+             'f') { /* the mosaic of its albums; no cover (or none that decodes): the folder placeholder */
         if (pn.tck[i][0]) grid_mosaic(&pn.g, t, pn.tmp);
-        if (t->art != 1 && !t->bmp) grid_art_res(&pn.g, t, GRID_FOLDER);
     } else if (pn.tkind[i] == 'r')
         pn_artist_art(i);
     else if (
@@ -869,6 +893,8 @@ static void pn_make(unsigned i) {
         grid_art_url(&pn.g, t, pn_pin_of((int)i, &e) ? pn_show_url(e.path, url, sizeof url) : (const char *)0);
     } else
         grid_art(&pn.g, t);
+    while (again && !t->art) grid_mosaic(&pn.g, t, pn.tmp); /* all its quarters now: it showed a cover a moment ago */
+    if (pn.tkind[i] == 'f' && t->art != 1 && !t->bmp) grid_art_res(&pn.g, t, GRID_FOLDER);
     if (t->art != 1 && !pn.g.placeholder)
         grid_placeholder(
             &pn.g); /* one bitmap shared by the tiles without a cover (a mosaic's unfinished tile shows it too) */
@@ -879,7 +905,7 @@ static int pn_next(void) {
     unsigned i;
     if (!pn.shown || !pn.g.tiles) return -1; /* a section that is not shown needs no covers */
     for (i = 0; i < PIN_MAX; ++i)
-        if (pn.g.tiles[i].album && !pn.g.tiles[i].art) return (int)i;
+        if (pn.g.tiles[i].album && (!pn.g.tiles[i].art || pn.tagain[i])) return (int)i;
     return -1;
 }
 
@@ -957,6 +983,32 @@ static void pn_apply(void) {
     pn.shown = want;
     lvhome_changed();
     if (want) pn_kick();
+}
+
+void pins_refresh(void) {
+    pin_t e;
+    int i;
+    if (!pn.win || !pn.fg || !pn.shown || !pn.g.tiles) return;
+    for (i = 0; i < PIN_MAX; ++i)
+        if (pn.tkind[i] != 'c' && pn_pin_of(i, &e)) /* (a show's picture is not the cover build's) */
+            pn_retry((unsigned)i, &e);
+    pn_kick();
+}
+
+int pins_rows(void *albums, unsigned *rows) {
+    int at[PINS_ROWS], n = 0;
+    unsigned count = albums ? deque_size(albums) : 0, i, k;
+    for (k = 0; k < PINS_ROWS; ++k) at[k] = -1;
+    for (i = 0; pn.win && pn.n && i < count; ++i) {
+        unsigned key = cc_album_key(deque_at(albums, i));
+        for (k = 0; key && k < 4 * pn.n; ++k) {
+            const pin_t *e = &pn.ent[k / 4];
+            if (at[k] < 0 && e->kind != 'r' && e->kind != 'c' && !pn.tcov[k / 4] && e->ck[k % 4] == key) at[k] = (int)i;
+        }
+    }
+    for (k = 0; k < PINS_ROWS; ++k)
+        if (at[k] >= 0) rows[n++] = (unsigned)at[k];
+    return n;
 }
 
 /* The library: finding the pinned item, opening it, playing it */

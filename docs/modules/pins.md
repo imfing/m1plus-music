@@ -20,6 +20,9 @@ Cached covers are pre-decoded within Home's warm-up budget, the rest one per tic
 - **Album:** its cover key's cache file; else the shared placeholder.
 - **Playlist:** the 2 x 2 mosaic of the album keys stored at pin time, so Home runs no query. A playlist with a chosen
   cover ([plcover](plcover.md#the-stored-choice)) shows that, and follows changes to it.
+- **Made while Home is in front:** a tile without all its pictures looks again as the [cover build](homecover.md#the-build)
+  goes on (`pins_refresh`) and at every to-foreground. A mosaic is made again in one tick, so it never goes back to the
+  placeholder on the way.
 - **Folder** and **show:** see [Folder pins](#folder-pins) and [Show pins](#show-pins).
 
 ## Touch

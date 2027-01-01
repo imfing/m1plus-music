@@ -4,6 +4,13 @@
  */
 #pragma once
 
+/* Home's cover build (patch/homecover.c). pins_refresh: cover files were made; the tiles in front that lack one look again.
+ * pins_rows: the pins' albums as indices into `albums`, in the pins' order (an album may come twice), for the build to make
+ * first; rows holds PINS_ROWS, their count is returned. */
+#define PINS_ROWS (4 * PIN_MAX)
+void pins_refresh(void);
+int pins_rows(void *albums, unsigned *rows);
+
 #define PINS_OK 0
 #define PINS_FULL -1 /* PIN_MAX are pinned already (the toast is shown) */
 #define PINS_FAIL \
