@@ -609,6 +609,7 @@ def hires_cover_tests(ctx):
     import io
     from PIL import Image
     m = open_np_w(choice=1, bare=True)
+    advance(m, 4000); m.settle()   # (too slow: stock's file is shown by now)
     snap_before = (m.px(80, 90), m.px(160, 140), m.px(240, 200))
     # Build a real 320x320 bright-red JPEG, then fail jpeg_read_scanlines at row 140 and fail widget_load_image
     buf_jpg = io.BytesIO()
@@ -674,8 +675,8 @@ def hires_cover_tests(ctx):
         m.setword(m.songs[1] + O['REC_PATH'], m.cstr(path)); m.present.add(path)
         buf = io.BytesIO(); Image.new('RGB', (264, 264), (10, 200, 30)).save(buf, 'JPEG')
         m.COVER = '/tmp/coverpic.jpg'; m.contents = {m.COVER: buf.getvalue()}; m.fs[m.COVER] = buf.getvalue()
-        m.reports(1); m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_EMBEDDED']); m.tick(40); m.settle()
-        was = m.px(160, 140)
+        m.w_other = True; m.reports(1); m.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_EMBEDDED']); m.tick(40); m.settle()   # (the worker busy: stock's file is shown)
+        was = m.px(160, 140); m.w_other = False; m.tick(40); m.settle()
         expect(len(m.w_jobs) == (other is not None), f'{label}: {"extracted" if other is not None else "not extracted"} with the Status Bar on ({m.w_jobs})')
         if other is not None: m.finish_hi(320, 320, pat320); m.tick(10); m.settle()
         expect((m.px(160, 140) != was) == bool(other), f'{label}: {"ours replaces it" if other else "it stays"} ({was:#x}, {m.px(160, 140):#x})')

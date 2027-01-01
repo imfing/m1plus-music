@@ -1448,7 +1448,7 @@ static int lvfv_decode(void) {
     side = w > h ? w : h;
     if (side > LVU_W) side = LVU_W;
     memset(&pic, 0, sizeof pic);
-    if (!cc_decode_cover(lvfv.win, url, 0, (unsigned *)0, side, &pic) || !pic.pixels) return 0;
+    if (!cc_decode_cover(lvfv.win, url, 0, 0, (unsigned *)0, side, &pic) || !pic.pixels) return 0;
     lvfv.px = pic.pixels;
     lvfv.pic.px = pic.pixels, lvfv.pic.w = (int)pic.w, lvfv.pic.h = (int)pic.h;
     snprintf(size, sizeof size, "%s", lvfv.size);

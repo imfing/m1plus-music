@@ -1058,6 +1058,150 @@ def instant_cover_tests(ctx):
     expect(list(m9.owned.values()) == [65536] and not m9.bitmaps, 'guest album-page open clean destroy')
 
 
+def one_upgrade_tests(ctx):
+    """From the album's small picture (the preview of a track change, or the one the page opened with) straight to our 320 px cover: stock's
+    file is not shown between the two, and only when ours does not come (the worker busy, nothing extracted, too slow)."""
+    expect = ctx.expect
+    I = sibling('lvidle')
+    red, blue, green = (210, 30, 30), (25, 60, 220), (10, 200, 30)
+    flat = lambda rgb, n: bytes((*rgb, 255)) * (n * n)
+    shown = lambda m: m.px(160, 140)
+    SRC = pod.DATA['COVER_SRC'][0]
+
+    def stock_done(m, rec, rgb, src):
+        m.COVER = '/tmp/coverpic.jpg' if src == O['COVER_SRC_EMBEDDED'] else '/tmp/externpic.jpg'
+        m.setword(SRC, src)
+        m.u.mem_write(pod.DATA['COVER_PARSED'][0], m.read_cstr(m.word(rec + O['REC_PATH'])).encode() + b'\0')
+        m.files[m.COVER] = 5000 + sum(rgb); m.present.add(m.COVER)
+        m.images['file://' + m.COVER] = (264, 264, flat(rgb, 264))
+
+    def changed(bare=True, flac=False, busy=False):
+        """Another album's track, its preview up (red) while stock is at work; then stock's file, another picture (blue)."""
+        m = I.open_np_w(choice=0, bare=bare)
+        rec = m.album_tracks['E04'][0]
+        p = L.art_file(L.album_key(m.read_cstr(m.word(rec + O['REC_ARTIST'])), 'E04'))
+        m.present.add(p); m.files[p] = 4096; m.images['file://' + p] = (168, 168, flat(red, 168))
+        path = '/mnt/mmc/m/e1.' + ('flac' if flac else 'mp3')
+        m.setword(rec + O['REC_PATH'], m.cstr(path)); m.present.add(path)
+        m.setword(SRC, O['COVER_SRC_BUSY'])
+        m.play([rec], 0); m.pt = (0, 200, 1)
+        m.tick(60); m.settle()
+        if m.w_held: m.w_held = False   # (the first track's job, dropped)
+        m.w_jobs.clear(); m.w_other = busy
+        stock_done(m, rec, blue, O['COVER_SRC_EMBEDDED'])
+        return m
+
+    def watch(m, ticks):
+        seen = []
+        for _ in range(ticks):
+            m.tick()
+            if shown(m) not in seen: seen.append(shown(m))
+        return seen
+
+    for label, kw in (('Status Bar off', {}), ("Status Bar on, a FLAC file", {'bare': False, 'flac': True})):
+        m = changed(**kw)
+        expect(shown(m) == L.rgba(*red), f'{label}: the preview is up')
+        seen = watch(m, 40)
+        expect(seen == [L.rgba(*red)] and len(m.w_jobs) == 1, f"{label}: it stays while ours is made, stock's file is not shown ({[hex(c) for c in seen]}, {m.w_jobs})")
+        m.w_not_stock = True
+        m.finish_hi(320, 320, flat(green, 320))
+        seen = watch(m, 40)
+        expect(seen[-1] == L.rgba(*green) and set(seen) <= {L.rgba(*red), L.rgba(*green)} and not m.w_held,
+               f'{label}: then ours, in one step ({[hex(c) for c in seen]})')
+        expect(L.box(m.frame(), L.rgba(*green))[0] == (20 if kw == {} else O['NP_ART_X']), f'{label}: in its place, without a turn')
+        seen = watch(m, 60)
+        expect(seen == [L.rgba(*green)] and len(m.w_jobs) == 1, f'{label}: and it stays ({[hex(c) for c in seen]}, {len(m.w_jobs)})')
+        m.destroy()
+        expect(list(m.owned.values()) == [65536] and not m.bitmaps, f'{label}: clean destroy')
+
+    m = changed(bare=False)
+    seen = watch(m, 40)
+    expect(seen[-1] == L.rgba(*blue) and not m.w_jobs, f"Status Bar on, an MP3 file: no cover of ours is due, so stock's is shown ({[hex(c) for c in seen]})")
+    m.destroy()
+
+    m = changed(busy=True)
+    seen = watch(m, 20)
+    expect(seen[-1] == L.rgba(*blue) and not m.w_jobs, f"the worker busy: stock's file at once ({[hex(c) for c in seen]})")
+    m.destroy()
+
+    m = changed()
+    watch(m, 20); m.w_done = 1
+    seen = watch(m, 30)
+    expect(seen[-1] == L.rgba(*blue), f"nothing extracted: stock's file ({[hex(c) for c in seen]})")
+    m.destroy()
+
+    m = changed()
+    watch(m, 20); m.present.add(I.HI_TMP); m.files[I.HI_TMP] = 99; m.w_done = 1   # (a file no decoder reads)
+    seen = watch(m, 30)
+    expect(seen[-1] == L.rgba(*blue) and I.HI_TMP not in m.present, f"an extracted file that cannot be read: stock's file, no tile ({[hex(c) for c in seen]})")
+    m.destroy()
+
+    m = changed()
+    I.advance(m, 2000); early = shown(m)
+    I.advance(m, 2000); m.tick(20)
+    expect(early == L.rgba(*red) and shown(m) == L.rgba(*blue) and m.w_held, f"too slow: stock's file after 3 s, and the job goes on ({early:#x}, {shown(m):#x})")
+    m.finish_hi(320, 320, flat(green, 320)); m.tick(20); m.settle()
+    expect(shown(m) == L.rgba(*green), f'and ours replaces it once it is there ({shown(m):#x})')
+    m.destroy()
+
+    # Stock's file is shown after all, then ours: what the picture shows stays in its place. Both are reduced from the same 600 px one,
+    # stock's with the corners on the corners.
+    import io
+    from PIL import Image
+    saw = Image.new('L', (600, 1)); saw.putdata([int(255 * abs((i + 0.5) / 600 * 14 % 2 - 1) + 0.5) for i in range(600)])
+    saw = saw.resize((600, 600)).convert('RGB')
+    buf = io.BytesIO()
+    saw.transform((264, 264), Image.Transform.AFFINE, (599 / 263, 0, 0.5 - 599 / 263 / 2, 0, 1, 0), Image.Resampling.BILINEAR).save(buf, 'JPEG', quality=98, subsampling=0)
+    m = changed(busy=True)
+    m.contents = {m.COVER: buf.getvalue()}; m.fs[m.COVER] = buf.getvalue(); m.files[m.COVER] = len(buf.getvalue())
+    m.tick(40); m.settle()
+    before = [m.px(x, 140) & 255 for x in range(20, 300)]
+    m.w_other = False; m.tick(20)
+    m.finish_hi(320, 320, saw.resize((320, 320), Image.Resampling.BOX).convert('RGBA').tobytes()); m.tick(20); m.settle()
+    after = [m.px(x, 140) & 255 for x in range(20, 300)]
+    def moved(xs):
+        d = [((before[x] - after[x]), (after[x + 1] - after[x - 1]) / 2) for x in xs]
+        d = [e / k for e, k in d if abs(k) > 9]
+        return sum(d) / len(d)
+    left, right = moved(range(4, 60)), moved(range(220, 276))
+    expect(before != after and abs(left) < 0.12 and abs(right) < 0.12, f"from stock's file to ours the picture does not move ({left:+.2f} px at the left, {right:+.2f} at the right)")
+    m.destroy()
+
+    # The screen off over a small cover of an MP3 file (Status Bar on), and on again at the album's next track, whose cover is large:
+    # nothing of ours is due for that one.
+    def jpeg(side):
+        b = io.BytesIO(); Image.new('RGB', (side, side), blue).save(b, 'JPEG')
+        return b.getvalue()
+    m = changed(bare=False)
+    m.contents = {m.COVER: jpeg(90)}; m.fs[m.COVER] = jpeg(90)
+    m.tick(40); m.w_done = 1; m.tick(20); m.settle()
+    jobs, win, rec = len(m.w_jobs), m.top_main, m.album_tracks['E04'][1]
+    m.setword(rec + O['REC_PATH'], m.cstr('/mnt/mmc/m/e2.mp3')); m.present.add('/mnt/mmc/m/e2.mp3')
+    m.top_main = m.alloc(0x80); m.tick(1)
+    m.play([rec], 0); m.pt = (0, 200, 1); m.setword(SRC, O['COVER_SRC_BUSY'])
+    m.top_main = win; cb = m.bound[(win, O['EVT_WINDOW_TO_FG'])]
+    m.call(cb[0], a0=cb[1], a1=0, count=BIG)
+    stock_done(m, rec, green, O['COVER_SRC_EMBEDDED'])
+    m.contents = {m.COVER: jpeg(264)}; m.fs[m.COVER] = jpeg(264)
+    m.tick(40); m.settle()
+    expect(jobs == 1 and len(m.w_jobs) == 1, f'back on the next track: the last one\'s small cover starts no extraction ({m.w_jobs})')
+    m.destroy()
+
+    # A tap on an album's track: the page opens with the album page's cover, and that one stays until ours is there.
+    m = I.LVIW(bare=True); I.set_idle(m, 0); m.album()
+    m.tap_at(120, L.NP_ROW); m.settle()
+    m.play(m.songs, 1); m.status, m.pt = 2, (0, 200, 1)
+    first = shown(m)
+    stock_done(m, m.songs[1], blue, O['COVER_SRC_FOLDER'])
+    seen = watch(m, 40)
+    expect(seen == [first] and first != L.rgba(*blue) and len(m.w_jobs) == 1, f"opened by a tap: the album page's cover stays while ours is made ({[hex(c) for c in seen]}, {m.w_jobs})")
+    m.finish_hi(320, 320, flat(green, 320))
+    seen = watch(m, 40)
+    expect(seen[-1] == L.rgba(*green) and L.rgba(*blue) not in seen, f'opened by a tap: then ours, in one step ({[hex(c) for c in seen]})')
+    m.destroy()
+    expect(list(m.owned.values()) == [65536] and not m.bitmaps, 'opened by a tap: clean destroy')
+
+
 TSMOVE, BAR_H = 0x4cda28, 30   # on_wm_tsmove_fun; the status bar's height
 
 
@@ -1109,4 +1253,5 @@ def pull_start_tests(ctx):
 
 
 SECTIONS = [sleep_wake_lyrics_tests, sleep_wake_queue_tests, inplace_cover_tests, idle_lyrics_fallback_tests,
-            unlock_snap_tests, track_switch_shrink_tests, instant_cover_tests, pull_start_tests]
+            unlock_snap_tests, track_switch_shrink_tests, instant_cover_tests, one_upgrade_tests,
+            pull_start_tests]

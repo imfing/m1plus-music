@@ -1842,7 +1842,7 @@ def np_bar_tests(ctx):
     """LVGL Now Playing has the whole screen unless Settings > Now Playing > Status Bar is on: the rows above the page are its own (patch/lvgl/lvnow.c lvn_over, patch/lvplay.c lvp_strip)."""
     expect = ctx.expect; row = W * 4
     near = lambda a, b: max(abs(p - q) for p, q in zip(a, b)) <= 12
-    m = playing(bare=True); m.settle(); px = over_page(m)
+    m = playing(bare=True); m.tick(20, us=200_000); m.settle(); px = over_page(m)   # (no worker here: stock's cover is shown once ours is late)
     expect(set(px[3::4]) == {255} and near(px[29 * row:], m.frame()[:row]) and len({px[y * row:][:row] for y in range(30)}) > 10, 'the ground goes on above the page, with the grabber, opaque')
     expect(max(px[(y * W + 160) * 4] for y in range(10, 22)) > px[(4 * W + 160) * 4] + 60, 'the grabber is there')
     green = [(x, y) for y in range(300) for x in range(W) if m.frame()[(y * W + x) * 4:][:3] == bytes((10, 200, 30))]

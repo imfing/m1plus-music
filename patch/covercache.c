@@ -196,11 +196,22 @@ static void cr_weights(int t, int w[4]) {
     w[1] += 256 - (w[0] + w[1] + w[2] + w[3]);
 }
 
-static void cr_row(const unsigned char *line, unsigned sw, const unsigned char *at, unsigned tw, unsigned char *dst) {
+/* Where target pixel i of n reads a side of `side` source pixels, in Q8: centre on centre. full: the source is stock's own
+ * resize, which puts the corner pixels of the decoded picture on the corners of its own (x * (sw - 1) / (dw - 1)), so what it shows
+ * is a little smaller about the middle than the picture is, by 1/full - 1/(the decoded side). full is stock's whole side (0: not
+ * stock's), `side` what a centred crop left of it. The decoded side is not known here; stock decodes to 512..1024 px
+ * (cc_stock_dims), and 8/3 of its own 264 is in the middle of that, a tenth of a pixel off at most. */
+static int cr_at(unsigned i, unsigned n, unsigned side, unsigned full) {
+    int pos = (int)(((2u * i + 1u) * side << 7) / n) - 128;
+    return full ? pos - (pos - ((int)(side - 1) << 7)) * 5 / (8 * (int)full) : pos;
+}
+
+static void cr_row(const unsigned char *line, unsigned sw, const unsigned char *at, unsigned tw, unsigned char *dst,
+                   unsigned full) {
     unsigned x, ro = at[0], go = at[1], bo = at[2], ao = at[3];
     int max_i = (int)sw - 1;
     for (x = 0; x < tw; ++x) {
-        int pos = (int)(((2u * x + 1u) * sw << 7) / tw) - 128, ix, t, wt[4], i;
+        int pos = cr_at(x, tw, sw, full), ix, t, wt[4], i;
         int acc[3] = {0, 0, 0};
         if (pos <= 0)
             ix = 0, t = 0;
@@ -223,15 +234,14 @@ static void cr_row(const unsigned char *line, unsigned sw, const unsigned char *
     }
 }
 
-/* Separable Catmull-Rom bicubic resize of a w x h RGBA buffer into tw x th over black (tw <= AR_MAX). */
-void cc_smooth_rect(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
-                    unsigned tw, unsigned th, unsigned *out) {
+static void cr_rect(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
+                    unsigned tw, unsigned th, unsigned *out, unsigned fw, unsigned fh) {
     unsigned char rbuf[4][AR_MAX * 3];
     int ridx[4] = {-1, -1, -1, -1}, max_i = (int)h - 1;
     unsigned y, x;
     if (!w || !h || !tw || !th || tw > AR_MAX) return;
     for (y = 0; y < th; ++y) {
-        int pos = (int)(((2u * y + 1u) * h << 7) / th) - 128, iy, t, wt[4], i;
+        int pos = cr_at(y, th, h, fh), iy, t, wt[4], i;
         const unsigned char *sr[4];
         unsigned *dst = out + y * tw;
         if (pos <= 0)
@@ -246,7 +256,7 @@ void cc_smooth_rect(const unsigned char *data, unsigned w, unsigned h, unsigned 
             if (sy < 0) sy = 0;
             if (sy > max_i) sy = max_i;
             slot = sy & 3;
-            if (ridx[slot] != sy) cr_row(data + (unsigned)sy * stride, w, at, tw, rbuf[slot]), ridx[slot] = sy;
+            if (ridx[slot] != sy) cr_row(data + (unsigned)sy * stride, w, at, tw, rbuf[slot], fw), ridx[slot] = sy;
             sr[i] = rbuf[slot];
         }
         for (x = 0; x < tw; ++x) {
@@ -264,16 +274,33 @@ void cc_smooth_rect(const unsigned char *data, unsigned w, unsigned h, unsigned 
     }
 }
 
-/* Smooth resize of the centred square: exact area average when shrinking or 1:1 (cc_box), separable Catmull-Rom
- * bicubic when enlarging (size > min(w, h)) to avoid box-filter stair-stepping on upscaled covers. */
-void cc_smooth(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
-               unsigned size, unsigned *out) {
+/* Separable Catmull-Rom bicubic resize of a w x h RGBA buffer into tw x th over black (tw <= AR_MAX). */
+void cc_smooth_rect(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
+                    unsigned tw, unsigned th, unsigned *out, int stock) {
+    cr_rect(data, w, h, stride, at, tw, th, out, stock ? w : 0, stock ? h : 0);
+}
+
+static void cr_square(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
+                      unsigned size, unsigned *out, int stock) {
     unsigned side = w < h ? w : h;
     if (size <= side || side < 2 || size > AR_MAX) {
         cc_box(data, w, h, stride, at, size, out);
         return;
     }
-    cc_smooth_rect(data + (h - side) / 2 * stride + (w - side) / 2 * 4, side, side, stride, at, size, size, out);
+    cr_rect(data + (h - side) / 2 * stride + (w - side) / 2 * 4, side, side, stride, at, size, size, out, stock ? w : 0,
+            stock ? h : 0);
+}
+
+/* Smooth resize of the centred square: exact area average when shrinking or 1:1 (cc_box), separable Catmull-Rom
+ * bicubic when enlarging (size > min(w, h)) to avoid box-filter stair-stepping on upscaled covers. */
+void cc_smooth(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
+               unsigned size, unsigned *out) {
+    cr_square(data, w, h, stride, at, size, out, 0);
+}
+
+void cc_smooth_stock(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
+                     unsigned size, unsigned *out) {
+    cr_square(data, w, h, stride, at, size, out, 1);
 }
 
 #ifndef CF_HOST
@@ -436,7 +463,7 @@ unsigned cc_album_rep_key(const char *album) {
 }
 
 void cc_fit_rgba(const unsigned char *data, unsigned w, unsigned h, unsigned stride, const unsigned char *at,
-                 unsigned size, cc_picture_t *pic) {
+                 unsigned size, cc_picture_t *pic, int stock) {
     ar_t a;
     box_out_t o;
     unsigned y, long_side = w > h ? w : h;
@@ -465,7 +492,7 @@ void cc_fit_rgba(const unsigned char *data, unsigned w, unsigned h, unsigned str
     if ((pic->w > w || pic->h > h) && w >= 2 && h >= 2 && pic->w <= AR_MAX && pic->h <= AR_MAX) {
         pic->pixels = calloc(pic->w * pic->h, 4);
         if (!pic->pixels) return;
-        cc_smooth_rect(data, w, h, stride, at, pic->w, pic->h, pic->pixels);
+        cc_smooth_rect(data, w, h, stride, at, pic->w, pic->h, pic->pixels, stock);
         return;
     }
     if (!ar_init(&a, w, h, pic->w, pic->h)) return;
@@ -509,13 +536,14 @@ static int cc_read(void *w, const char *url, int unload, unsigned size, int box,
         const unsigned char a = at[format][3], mask[4] = {a, a, a, 4}; /* (4: past the pixel, so taken as opaque) */
         unsigned stride = bitmap_get_line_length(bitmap);
         if (out)
-            (box == 4   ? cc_smooth
+            (box == 5   ? cc_smooth_stock
+             : box == 4 ? cc_smooth
              : box == 2 ? cc_box_top
              : box      ? cc_box
                         : cc_sample)(data, iw, ih, stride, box == 3 ? mask : at[format], size, out);
         if (pic && (iw != ih || iw > size)) {
             pic->w = iw, pic->h = ih;
-            if (fit && fit <= AR_MAX) cc_fit_rgba(data, iw, ih, stride, at[format], fit, pic);
+            if (fit && fit <= AR_MAX) cc_fit_rgba(data, iw, ih, stride, at[format], fit, pic, box == 5);
         }
         bitmap_unlock_buffer(bitmap);
     }
@@ -527,9 +555,10 @@ int cc_decode(void *w, const char *url, int unload, unsigned size, int box, unsi
     return cc_read(w, url, unload, size, box, out, 0, (cc_picture_t *)0);
 }
 
-int cc_decode_cover(void *w, const char *url, unsigned size, unsigned *square, unsigned fit, cc_picture_t *pic) {
+int cc_decode_cover(void *w, const char *url, int stock, unsigned size, unsigned *square, unsigned fit,
+                    cc_picture_t *pic) {
     memset(pic, 0, sizeof *pic);
-    return cc_read(w, url, 1, size, 4, square, fit, pic);
+    return cc_read(w, url, 1, size, stock ? 5 : 4, square, fit, pic);
 }
 
 /* A stock list copied into a deque of our own, so later stock queries cannot pull it away. */

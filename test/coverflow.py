@@ -55,13 +55,13 @@ def build(tmp):
     lib.cc_stock_fit.argtypes = [ctypes.c_uint] * 3 + [ctypes.POINTER(ctypes.c_uint)] * 2
     lib.cc_stock_dims.restype = None
     lib.cc_stock_dims.argtypes = [ctypes.c_uint] * 3 + [ctypes.POINTER(ctypes.c_uint)] * 2
-    for f in (lib.cc_sample, lib.cc_box, lib.cc_smooth):
+    for f in (lib.cc_sample, lib.cc_box, lib.cc_smooth, lib.cc_smooth_stock):
         f.restype = None
         f.argtypes = [ctypes.c_char_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint,
                       ctypes.c_char_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint)]
     lib.cc_smooth_rect.restype = None
     lib.cc_smooth_rect.argtypes = [ctypes.c_char_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint,
-                                   ctypes.c_char_p, ctypes.c_uint, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint)]
+                                   ctypes.c_char_p, ctypes.c_uint, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint), ctypes.c_int]
     return lib
 
 
@@ -666,6 +666,46 @@ def main():
         lib.cc_smooth(bytes(src), src_w, src_h, src_w * 4, rgba, tile, sm_down)
         expect(list(sm_down) == list(ref_down), 'cc_smooth matches cc_box when downscaling')
 
+        # 17b. Now Playing puts our 320 px picture in the place of stock's 264 px one: both reduced from the same decoded picture, stock's
+        #      with the corners on the corners (x * (sw - 1) / (dw - 1)), and both shown at 280 px. What they show is in the same place.
+        def sawtooth(side):   # steep lines all over, so that a part of a pixel shows
+            return [int(255 * abs((i + 0.5) / side * 14 % 2 - 1) + 0.5) for i in range(side)]
+        def rgba_of(row, rows=0):
+            return b''.join(bytes((v, v, v, 255)) for v in row) * (rows or len(row))
+        def off(a, ref, n):   # mean shift in px, measured on the slopes (the value over the slope), at the two sides
+            shift, row = [], n // 2 * n
+            for xs in (range(2, 60), range(n - 60, n - 2)):
+                d = [((a[row + x] & 255) - (ref[row + x] & 255), ((ref[row + x + 1] & 255) - (ref[row + x - 1] & 255)) / 2) for x in xs]
+                d = [e / s for e, s in d if abs(s) > 5]
+                shift.append(sum(d) / len(d))
+            return shift
+        for decoded in (512, 600, 750, 1000):
+            src_row = sawtooth(decoded)
+            at = [x * (decoded - 1) / 263 for x in range(264)]
+            stock = [int(src_row[int(p)] * (1 - p % 1) + src_row[min(int(p) + 1, decoded - 1)] * (p % 1) + 0.5) for p in at]
+            full, ours320, ours, plain, fixed = rgba_of(src_row), *((ctypes.c_uint * (n * n))() for n in (320, 280, 280, 280))
+            lib.cc_box(full, decoded, decoded, decoded * 4, rgba, 320, ours320)
+            lib.cc_box(bytes(ours320), 320, 320, 320 * 4, rgba, 280, ours)
+            lib.cc_smooth(rgba_of(stock), 264, 264, 264 * 4, rgba, 280, plain)
+            lib.cc_smooth_stock(rgba_of(stock), 264, 264, 264 * 4, rgba, 280, fixed)
+            was, now = off(plain, ours, 280), off(fixed, ours, 280)
+            expect(max(map(abs, now)) < 0.12 and min(map(abs, was)) > 0.15 and was[0] * was[1] < 0,
+                   f"stock's picture of a {decoded} px one lies where ours does ({now[0]:+.2f}, {now[1]:+.2f} px; uncorrected {was[0]:+.2f}, {was[1]:+.2f})")
+            # Idle Display's whole picture, 320 px wide
+            whole, full320 = (ctypes.c_uint * (320 * 320))(), (ctypes.c_uint * (320 * 320))()
+            lib.cc_box(full, decoded, decoded, decoded * 4, rgba, 320, full320)
+            lib.cc_smooth_rect(rgba_of(stock), 264, 264, 264 * 4, rgba, 320, 320, whole, 1)
+            now = off(whole, full320, 320)
+            expect(max(map(abs, now)) < 0.12, f'and so does the whole picture at 320 px ({now[0]:+.2f}, {now[1]:+.2f} px)')
+            if decoded % 4: continue   # (the crop below would be half a pixel off the middle)
+            # A picture twice as wide as high: stock's is 264 x 132, and its middle square is shown.
+            lib.cc_box(rgba_of(src_row, decoded // 2), decoded, decoded // 2, decoded * 4, rgba, 280, ours)
+            lib.cc_smooth_stock(rgba_of(stock, 132), 264, 132, 264 * 4, rgba, 280, fixed)
+            now = off(fixed, ours, 280)
+            expect(max(map(abs, now)) < 0.14, f'and the middle of a wide one ({now[0]:+.2f}, {now[1]:+.2f} px)')
+        lib.cc_smooth_stock(flat_img, ART, ART, ART * 4, rgba, 264, sm_flat)
+        expect(all(sm_flat[i] == (0xff000000 | 10 | 200 << 8 | 90 << 16) for i in range(0, 264 * 264, 17)), 'cc_smooth_stock preserves flat colours exactly')
+
         # 18. Full-screen Cover Flow smooth=2 (168 px portrait & landscape with 1/2 and 1/4 horizontal mipmaps):
         #     suppresses high-frequency checkerboard aliasing on tilted side covers while keeping the 168 x 168
         #     centre cover pixel-exact at rest.
@@ -704,14 +744,14 @@ def main():
         #     and upscales ramps monotonically without large step jumps.
         rect_flat = bytes((40, 120, 210, 255)) * (300 * 200)
         rect_out = (ctypes.c_uint * (320 * 213))()
-        lib.cc_smooth_rect(rect_flat, 300, 200, 300 * 4, rgba, 320, 213, rect_out)
+        lib.cc_smooth_rect(rect_flat, 300, 200, 300 * 4, rgba, 320, 213, rect_out, 0)
         expect(all(rect_out[i] == (0xff000000 | 40 | 120 << 8 | 210 << 16) for i in range(0, 320 * 213, 19)),
                'cc_smooth_rect preserves flat colours across non-square upscaling')
         rect_ramp = bytearray()
         for y in range(200):
             for x in range(300):
                 rect_ramp += bytes((x * 255 // 299, y * 255 // 199, 64, 255))
-        lib.cc_smooth_rect(bytes(rect_ramp), 300, 200, 300 * 4, rgba, 320, 213, rect_out)
+        lib.cc_smooth_rect(bytes(rect_ramp), 300, 200, 300 * 4, rgba, 320, 213, rect_out, 0)
         r_row = [rect_out[106 * 320 + x] & 255 for x in range(10, 310)]
         expect(r_row == sorted(r_row) and max(b - a for a, b in zip(r_row, r_row[1:])) <= 2,
                'cc_smooth_rect upscales non-square gradients smoothly')

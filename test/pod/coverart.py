@@ -805,7 +805,7 @@ def extraction_tests(ctx):
     p4k = '/mnt/mmc/Photos/4096.jpg'
     m4k = machine(); m4k.fs[p4k] = jpg4k; m4k.jlog = []
     pic4k = m4k.alloc(12); m4k.u.mem_write(pic4k, bytes(12))
-    m4k.setword(STACK + 16, 320); m4k.setword(STACK + 20, pic4k)
+    m4k.setword(STACK + 16, 0); m4k.setword(STACK + 20, 320); m4k.setword(STACK + 24, pic4k)
     ok_4k = m4k.call(PSYMS['cc_decode_cover'], a0=0, a1=m4k.cstr('file://' + p4k), a2=0, a3=0, count=1 << 40)
     p4_px, p4_w, p4_h = struct.unpack('<3I', m4k.u.mem_read(pic4k, 12))
     opens_4k = [c for c in m4k.calls if c[0] == 'fopen' and c[1] == p4k]
@@ -820,15 +820,15 @@ def extraction_tests(ctx):
     # 1. Normal Now Playing (square=280, fit=0): decodes square directly and reports original non-square dims in pic
     mm = machine(); mm.fs[hi_path] = jpg320w; mm.jlog = []
     sq = mm.alloc(280 * 280 * 4); pic_st = mm.alloc(12); mm.u.mem_write(pic_st, bytes(12))
-    mm.setword(STACK + 16, 0); mm.setword(STACK + 20, pic_st)
-    ok_c1 = mm.call(PSYMS['cc_decode_cover'], a0=0, a1=mm.cstr('file://' + hi_path), a2=280, a3=sq, count=1 << 40)
+    mm.setword(STACK + 16, sq); mm.setword(STACK + 20, 0); mm.setword(STACK + 24, pic_st)
+    ok_c1 = mm.call(PSYMS['cc_decode_cover'], a0=0, a1=mm.cstr('file://' + hi_path), a2=0, a3=280, count=1 << 40)
     p_px, p_w, p_h = struct.unpack('<3I', mm.u.mem_read(pic_st, 12))
     expect(ok_c1 == 1 and not any(c[0] == 'widget_load_image' for c in mm.calls) and p_px == 0 and (p_w, p_h) == (320, 240),
            f'cc_decode_cover (fit=0) bypasses widget_load_image and reports non-square dims ({p_px:#x}, {p_w}x{p_h})')
     # 2. Entering Idle Cover (square=NULL, fit=320): decodes 320x240 1:1 into pic->pixels
     mm = machine(); mm.fs[hi_path] = jpg320w; mm.jlog = []
     pic_st = mm.alloc(12); mm.u.mem_write(pic_st, bytes(12))
-    mm.setword(STACK + 16, 320); mm.setword(STACK + 20, pic_st)
+    mm.setword(STACK + 16, 0); mm.setword(STACK + 20, 320); mm.setword(STACK + 24, pic_st)
     ok_c2 = mm.call(PSYMS['cc_decode_cover'], a0=0, a1=mm.cstr('file://' + hi_path), a2=0, a3=0, count=1 << 40)
     p_px, p_w, p_h = struct.unpack('<3I', mm.u.mem_read(pic_st, 12))
     im_fit = Image.frombytes('RGBA', (p_w, p_h), bytes(mm.u.mem_read(p_px, p_w * p_h * 4))).convert('RGB') if p_px else None
@@ -838,21 +838,32 @@ def extraction_tests(ctx):
     # 3. Active Idle Cover track change (both square=264 and fit=320) on 168x168 cover: upscales both smoothly via libjpeg
     mm = machine(); mm.fs[cpath] = jpg168; mm.jlog = []
     sq = mm.alloc(264 * 264 * 4); pic_st = mm.alloc(12); mm.u.mem_write(pic_st, bytes(12))
-    mm.setword(STACK + 16, 320); mm.setword(STACK + 20, pic_st)
-    ok_c3 = mm.call(PSYMS['cc_decode_cover'], a0=0, a1=mm.cstr('file://' + cpath), a2=264, a3=sq, count=1 << 40)
+    mm.setword(STACK + 16, sq); mm.setword(STACK + 20, 320); mm.setword(STACK + 24, pic_st)
+    ok_c3 = mm.call(PSYMS['cc_decode_cover'], a0=0, a1=mm.cstr('file://' + cpath), a2=0, a3=264, count=1 << 40)
     p_px, p_w, p_h = struct.unpack('<3I', mm.u.mem_read(pic_st, 12))
     expect(ok_c3 == 1 and not any(c[0] == 'widget_load_image' for c in mm.calls) and p_px == 0,
            f'cc_decode_cover on square 168 <= 264 skips redundant fit ({p_px:#x}, {p_w}x{p_h})')
     # With square=NULL, fit=320 on 168x168 cover: upscales 168 -> 320 smoothly
     mm = machine(); mm.fs[cpath] = jpg168; mm.jlog = []
     pic_st = mm.alloc(12); mm.u.mem_write(pic_st, bytes(12))
-    mm.setword(STACK + 16, 320); mm.setword(STACK + 20, pic_st)
+    mm.setword(STACK + 16, 0); mm.setword(STACK + 20, 320); mm.setword(STACK + 24, pic_st)
     ok_c4 = mm.call(PSYMS['cc_decode_cover'], a0=0, a1=mm.cstr('file://' + cpath), a2=0, a3=0, count=1 << 40)
     p_px, p_w, p_h = struct.unpack('<3I', mm.u.mem_read(pic_st, 12))
     im_up = Image.frombytes('RGBA', (p_w, p_h), bytes(mm.u.mem_read(p_px, p_w * p_h * 4))).convert('RGB') if p_px else None
     good_up, msg_up = close_to(im_up, ref168, tol=4.0) if im_up else (False, 'none')
     expect(ok_c4 == 1 and not any(c[0] == 'widget_load_image' for c in mm.calls) and (p_w, p_h) == (320, 320) and good_up,
            f'cc_decode_cover upscales 168 -> 320 via direct libjpeg + cc_smooth_rect ({p_w}x{p_h}, {msg_up})')
+
+    # A file of stock's own resize that is not square (stock=1): read whole, its middle square enlarged to 280 px
+    for w, h in ((264, 176), (176, 264)):
+        jpg_st, ref_st = picture(w, h)
+        mm = machine(); mm.fs['/tmp/coverpic.jpg'] = jpg_st; mm.jlog = []
+        sq = mm.alloc(280 * 280 * 4); pic_st = mm.alloc(12); mm.u.mem_write(pic_st, bytes(12))
+        mm.setword(STACK + 16, sq); mm.setword(STACK + 20, 0); mm.setword(STACK + 24, pic_st)
+        ok_st = mm.call(PSYMS['cc_decode_cover'], a0=0, a1=mm.cstr('file:///tmp/coverpic.jpg'), a2=1, a3=280, count=1 << 40)
+        im_st = Image.frombytes('RGBA', (280, 280), bytes(mm.u.mem_read(sq, 280 * 280 * 4))).convert('RGB')
+        good_st, msg_st = close_to(im_st, ref_st.crop(((w - 176) // 2, (h - 176) // 2, (w + 176) // 2, (h + 176) // 2)), tol=4.0)
+        expect(ok_st == 1 and good_st and not any(c[0] == 'widget_load_image' for c in mm.calls), f"stock's {w}x{h} file: its middle square at 280 px ({msg_st})")
 
     # pv_decode_rect_jpeg: portrait wallpaper thumbnails use libjpeg DCT 1/2 (320x480) and 1/4 (640x960) + area average
     for (sw, sh), want_d in (((320, 480), 2), ((640, 960), 4)):

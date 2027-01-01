@@ -35,14 +35,18 @@ Both hooks resume stock through PIC-prologue trampolines.
 - **Cover:** on opening, the small cover stays until stock has written the track's cover file (`np_cover_file`). On a
   local track change to another album while stock is still parsing (`COVER_SRC_BUSY` or `savecover_path` not yet on
   this track), `lvp_preview` decodes that album's 168 px cache file (`cc_url`, falling back to `cc_album_rep_key`)
-  with Catmull-Rom upscaling so the cover turn and ambient fade start at once; when stock's file lands it replaces
+  with Catmull-Rom upscaling so the cover turn and ambient fade start at once; the sharp picture replaces
   the preview in place without a second turn. Same-album skips keep the already-shown sharper cover. After
   `LVP_STALE_MS` the file is taken anyway, and `LVP_NONE_MS` decides "no cover". `np_cover_file` handles server,
   `/tmp` and audiobook covers. A server track looks again when a cover was fetched (`sba_cover_gen`) and swaps in place.
 - **Sharper cover:** where the page shows a local cover larger than stock's file (Status Bar off, Idle Display's Album
   Cover, or a stock file smaller than the cover slot), or stock's may be the wrong picture (a FLAC file's embedded
   one), `lvp_hi_poll` extracts one as wide as the screen from the
-  track's own source (`LVP_HI_TMP`) on the shared [worker](covercache.md) and swaps it in place. Tracks with the same
+  track's own source (`LVP_HI_TMP`) on the shared [worker](covercache.md) and swaps it in place. While the album's
+  small picture is up (the preview, or the one a tap opened with), `lvp_hold` skips stock's file and waits for ours, for
+  each change of picture shows; the file is shown when ours is late (`LVP_HI_HOLD_MS`) or does not come, and at once
+  when the page opens on what plays. Stock's resize is aligned by the corners, so its file is enlarged with that undone
+  (`cc_smooth_stock`), or the picture would move when ours replaces it. Tracks with the same
   cover share it, or share that the source has none (only within an album when it is not the picture stock shows:
   albums may start with the same icon); a track that did not get the worker in time, or whose extraction
   hung, keeps stock's, and the next asks again. So a page that opens Now Playing lets go of the worker first. Of players

@@ -393,7 +393,7 @@ int pv_decode_cover_jpeg(const char *path, unsigned size, int box, unsigned *out
                     if (jpeg_read_scanlines(dec, line, 1) != 1) goto done;
                     pv_row_rgba((unsigned char *)row, n, ow, (unsigned *)tmp + y * ow);
                 }
-                cc_smooth_rect((const unsigned char *)tmp, ow, oh, ow * 4, rgba, tw, th, pic->pixels);
+                cc_smooth_rect((const unsigned char *)tmp, ow, oh, ow * 4, rgba, tw, th, pic->pixels, box == 5);
                 ok = 1;
             } else {
                 pv_dec_out_t o;
@@ -417,11 +417,12 @@ int pv_decode_cover_jpeg(const char *path, unsigned size, int box, unsigned *out
                 if (jpeg_read_scanlines(dec, line, 1) != 1) goto done;
                 pv_row_rgba((unsigned char *)row, n, ow, (unsigned *)tmp + y * ow);
             }
-            (box == 4 ? cc_smooth
-             : box    ? cc_box
-                      : cc_sample)((const unsigned char *)tmp, ow, oh, ow * 4, rgba, size, out);
+            (box == 5   ? cc_smooth_stock
+             : box == 4 ? cc_smooth
+             : box      ? cc_box
+                        : cc_sample)((const unsigned char *)tmp, ow, oh, ow * 4, rgba, size, out);
             pic->w = w, pic->h = h;
-            cc_fit_rgba((const unsigned char *)tmp, ow, oh, ow * 4, rgba, fit, pic);
+            cc_fit_rgba((const unsigned char *)tmp, ow, oh, ow * 4, rgba, fit, pic, box == 5);
             ok = 1;
         }
     } else if (out) {
@@ -432,15 +433,18 @@ int pv_decode_cover_jpeg(const char *path, unsigned size, int box, unsigned *out
                 if (y >= sy0) pv_row_rgba((unsigned char *)row + sx0 * n, n, size, out + (y - sy0) * size);
             }
             ok = 1;
-        } else if (box == 4 && size > side) {
-            tmp = calloc(side * side, 4);
+        } else if (box >= 4 && size > side) {
+            unsigned cw = side, ch = side;
+            if (box == 5) cw = ow, ch = oh, sx0 = sy0 = 0; /* (given whole: its sides count) */
+            if (cw * ch > 512u * 512u) goto done;
+            tmp = calloc(cw * ch, 4);
             if (!tmp) goto done;
-            for (y = 0; y < sy0 + side; ++y) {
+            for (y = 0; y < sy0 + ch; ++y) {
                 line[0] = (unsigned char *)row;
                 if (jpeg_read_scanlines(dec, line, 1) != 1) goto done;
-                if (y >= sy0) pv_row_rgba((unsigned char *)row + sx0 * n, n, side, (unsigned *)tmp + (y - sy0) * side);
+                if (y >= sy0) pv_row_rgba((unsigned char *)row + sx0 * n, n, cw, (unsigned *)tmp + (y - sy0) * cw);
             }
-            cc_smooth((const unsigned char *)tmp, side, side, side * 4, rgba, size, out);
+            (box == 5 ? cc_smooth_stock : cc_smooth)((const unsigned char *)tmp, cw, ch, cw * 4, rgba, size, out);
             ok = 1;
         } else if (box == 0) {
             unsigned ty = 0, x;
