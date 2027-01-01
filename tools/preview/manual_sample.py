@@ -70,8 +70,9 @@ PLAYS = {'home-shelf': ("Harry's House", 'As It Was'), 'home-pins': ('Rumours', 
          'queue-history': ('Happier Than Ever', 'my future', (('SOUR', 'deja vu'), ('Golden Hour', 'Butterflies'), ('Loud', 'Fading'))),
          'cassette': ('Hotel California', 'Hotel California'), 'cassette-cover': ('SOUR', 'good 4 u'), 'vinyl': ('Supernatural', 'Smooth'),
          'vu-meter': ('Random Access Memories', 'Get Lucky'), 'lyrics-mode': ('After Hours', 'Blinding Lights'), 'pod': ('Dookie', 'Basket Case'),
-         'pod-music': ('Loud', 'Only Girl (In The World)'), 'pod-cf': ('Abbey Road', 'Here Comes the Sun'),
-         'pod-coverflow': ('Abbey Road', 'Here Comes the Sun'), 'pod-now': ('Nevermind', 'Come as You Are'), 'radio-np': ('Homogenic', 'Jóga')}
+         'pod-music': ('Loud', 'Only Girl (In The World)'), 'pod-cf': ('Happier Than Ever', 'my future'),
+         'pod-coverflow': ('Rumours', 'Dreams'), 'pod-now': ('Nevermind', 'Come as You Are'),
+         'pod-music-dark': ('Evolve', 'Believer'), 'pod-cf-dark': ('Lover', 'Cruel Summer'), 'pod-now-dark': ('Currents', 'Let It Happen'), 'radio-np': ('Homogenic', 'Jóga')}
 
 
 def tracks():

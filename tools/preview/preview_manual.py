@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The user manual's screenshots (tools/manual.py): one 320 x 480 PNG per shot name in docs/manual/chapters/, from a built tree
-with the manual's sample library (manual_sample.py). Our LVGL pages are real frames of the payload in the tests' emulator
-(manual_frames.py); the idle pages, Pod and the lock screen come from their look previews' painters. The status bar is the tree's own.
+with the manual's sample library (manual_sample.py). Our LVGL pages and Pod are real frames of the payload in the tests' emulator
+(manual_frames.py); the idle pages and the lock screen come from their look previews' painters. The status bar is the tree's own.
 A committed device capture (docs/manual/shots/NAME.png) still wins over these.
 
   uv run python -I tools/preview/preview_manual.py (--build latest|DIR | --tree WORKDIR) [--out DIR] [NAME ...]

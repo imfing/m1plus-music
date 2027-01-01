@@ -44,54 +44,58 @@ def vu_meter(c):
     return im.convert('RGB')
 
 
-def _pod_theme():
-    import preview_ipod as P
-    P.ALBUMS[:] = [(a[0], a[4]) for a in M.MORE]
-    return P, P.Theme(False)
+# Pod: the page itself, in its own machine (test/pod/ipod.py)
+
+def _pod(h, dark):
+    """Pod on its main menu, the sample library on the card and manual_sample.NOW playing with its full-size cover made."""
+    P = h.sibling('ipod'); m = F.dress(P.machine()); data = P.pod.DATA
+    m.handlers.pop(h.PSYMS['ip_render_measure']); m.fm, m.font = 0x24400000, 0x24400100   # (texts measured and drawn in the build's font)
+    m.fresh_rows = True   # (the shelf orders the rows it read in place)
+    if dark: m.fs['/mnt/data/m1plus/pod-appearance'] = b'1'
+    F.library(m); songs = m.by[M.NOW.album][1]; i = F.track_at(M.NOW_ALBUM, M.NOW.title)
+    m.play(songs, i); m.status, m.pt = 2, (M.NOW.pos, M.NOW.length)
+    m.u.mem_write(data['COVER_PARSED'][0], m.read_cstr(m.word(songs[i] + h.O['REC_PATH'])).encode() + b'\0'); m.setword(data['COVER_SRC'][0], h.O['COVER_SRC_EMBEDDED'])
+    F.picture(m, '/tmp/coverpic.jpg', F.cover(M.NOW.album), 600, size=5000)
+    assert m.open() == 0
+    m.timers = []; _pod_run(m, 100, 60); return P, m
 
 
-def pod(c):
-    P, th = _pod_theme()
-    P.MENU[:] = ['Music', 'Cover Flow', 'Podcasts', 'Settings', 'Shuffle Songs', 'Now Playing']
-    return P.frame(c.s, th, P.screen_main(c.s, th, 240, rgb=M.NOW.rgb), 240).convert('RGB')
+def _pod_run(m, ms=33, n=60):
+    for _ in range(n): m.tick(ms)
 
 
-def pod_music(c):
-    """Pod's Music menu (Albums selected), the playing album's cover in the right pane."""
-    from PIL import ImageDraw
-    P, th = _pod_theme()
-    im = P.screen_main(c.s, th, 240, rgb=M.NOW.rgb)   # as screen_music, with the playing album in the pane
-    ImageDraw.Draw(im).rectangle((0, 0, 159, 239), fill=th.bg + (255,))
-    P.title_bar(c.s, im, th, 'Music', width=160)
-    P.rows(c.s, im, th, P.MUSIC, P.MUSIC.index('Albums'), x1=160)
-    return P.frame(c.s, th, im, 240).convert('RGB')
+def _pod_step(P, m, by):
+    """The wheel a row at a time, so a long list does not speed up."""
+    for _ in range(abs(by)): m.turn(0, (P.STEP_DEG + 3) * (1 if by > 0 else -1)); _pod_run(m, 300, 2)
 
 
-def pod_albums(c):
-    """Pod's Albums list: cover rows from the sample library by title, the third selected."""
-    from PIL import Image
-    P, th = _pod_theme()
-    alb = [F.album_of(n) for n in ('Golden Hour', 'Happier Than Ever', "Harry's House", 'Homogenic')]
-    im = Image.new('RGBA', (P.W, 240), th.bg + (255,)); P.title_bar(c.s, im, th, 'Albums', clock=True)
-    P.rich_rows(c.s, im, th, [(a[0], a[1]) for a in alb], 2, True, [a[4] for a in alb])
-    return P.frame(c.s, th, im, 240).convert('RGB')
+def _pod_enter(P, m, row, rows):
+    _pod_step(P, m, rows.index(row)); m.tap(P.CX, P.CY); _pod_run(m)
 
 
-def pod_cf(c):
-    """Pod's Cover Flow at rest on the playing album (screen_cf puts ALBUMS[3] in the centre)."""
-    P, th = _pod_theme()
-    order = [a for a in M.MORE if a[0] != M.NOW.album]; order.insert(3, M.NOW_ALBUM)
-    P.ALBUMS[:] = [(a[0], a[4]) for a in order]
-    return P.frame(c.s, th, P.screen_cf(c.s, th, 240, caption=(M.NOW.album, M.NOW.artist)), 240).convert('RGB')
+def pod_shot(screen, dark=False):
+    """A Pod shot: screen(P, m) goes there from the main menu. The page fills the screen, without the status bar."""
+    def shot(h): P, m = _pod(h, dark); screen(P, m); return m.lv_frame(), None
+    return F.live(shot)
 
 
-def pod_now(c):
-    """Pod's Now Playing: the tilted cover, title / artist / album, the place in the album and the progress bar."""
-    import preview_icons as PI
-    P, th = _pod_theme()
-    n = len(M.NOW_ALBUM[5]); no = next(i + 1 for i, (t, _) in enumerate(M.NOW_ALBUM[5]) if t == M.NOW.title)
-    meta = (M.NOW.title, M.NOW.artist, M.NOW.album, f'{no} / {n}', M.mmss(M.NOW.pos), '-' + M.mmss(M.NOW.length - M.NOW.pos))
-    return P.frame(c.s, th, P.screen_now(c.s, th, 240, meta=meta, art=PI.sample_cover(M.NOW.rgb, 300)), 240).convert('RGB')
+def pod_music(P, m): _pod_enter(P, m, 'Music', P.MAIN_KEYS); _pod_step(P, m, P.MUSIC_KEYS.index('Albums')); _pod_run(m, 100, 60)
+
+
+def pod_albums(P, m):
+    _pod_enter(P, m, 'Music', P.MAIN_KEYS); _pod_enter(P, m, 'Albums', P.MUSIC_KEYS)
+    _pod_step(P, m, [a[0] for a in F.LIB].index("Harry's House") + 1); _pod_step(P, m, -1); _pod_run(m)   # (one further and back: a row under it)
+
+
+def pod_cf(P, m): _pod_enter(P, m, 'Cover Flow', P.MAIN_KEYS)
+
+
+def pod_coverflow(P, m):
+    """The card mid-turn."""
+    pod_cf(P, m); m.tap(P.CX, P.CY); _pod_run(m, n=7)
+
+
+def pod_now(P, m): _pod_enter(P, m, 'Now Playing', P.MAIN_KEYS); _pod_run(m, 100, 30)
 
 
 def lyrics_mode(c):
@@ -101,22 +105,6 @@ def lyrics_mode(c):
     d, b = (os.path.join(c.raw, 'fonts', n) for n in ('default.ttf', 'lyrics.ttf'))
     fonts = {'default': (StbFont(d), Ttf(d)), 'bold': (StbFont(b), Ttf(b))}
     return IL.page(fonts, M.NOW.title, M.NOW.artist, M.NOW.rgb, M.LYRICS, 2).convert('RGB')
-
-
-def pod_coverflow(c):
-    """The settled Cover Flow, then the card flipped over mid-turn (the host build of patch/coverflow.c turns the card's own face)."""
-    import ctypes, tempfile
-    import preview_icons as PI, preview_ipod_card as K
-    P, th = _pod_theme()
-    order = [a for a in M.MORE if a[0] != M.NOW.album]; order.insert(3, M.NOW_ALBUM)   # the playing album centred
-    P.ALBUMS[:] = [(a[0], a[4]) for a in order]
-    with tempfile.TemporaryDirectory() as tmp:
-        lib = K.host.build(tmp)
-        texs = [(ctypes.c_uint * K.host.TEXELS).from_buffer_copy(PI.sample_cover(rgb, K.host.ART).convert('RGBA').tobytes()) for _, rgb in P.ALBUMS[:K.host.RING]]
-        al = M.NOW_ALBUM
-        face = K.face(c.s, th, al[0], al[1], [t for t, _ in al[5]])
-        frame = K.flip_frame(lib, texs, 190, face)
-    return P.frame(c.s, th, K.screen(c.s, th, frame), 240).convert('RGB')
 
 
 # Equalizer
@@ -250,7 +238,9 @@ def audiobooks_librivox(h):
     return F.rest(m)
 
 
-SHOTS = {'cassette': cassette, 'cassette-cover': cassette_cover, 'vinyl': vinyl, 'vu-meter': vu_meter, 'pod': pod, 'pod-music': pod_music, 'pod-albums': pod_albums, 'pod-cf': pod_cf, 'pod-now': pod_now, 'lyrics-mode': lyrics_mode, 'pod-coverflow': pod_coverflow,
+SHOTS = {'cassette': cassette, 'cassette-cover': cassette_cover, 'vinyl': vinyl, 'vu-meter': vu_meter, 'lyrics-mode': lyrics_mode,
+         'pod': pod_shot(lambda P, m: None), 'pod-music': pod_shot(pod_music), 'pod-albums': pod_shot(pod_albums), 'pod-cf': pod_shot(pod_cf), 'pod-coverflow': pod_shot(pod_coverflow), 'pod-now': pod_shot(pod_now),
+         'pod-music-dark': pod_shot(pod_music, True), 'pod-cf-dark': pod_shot(pod_cf, True), 'pod-now-dark': pod_shot(pod_now, True),
          'eq-page': eq_shot('tone'), 'eq-bands': eq_shot('sliders'), 'eq-autoeq': eq_shot('autoeq'),
          'podcasts-home': podcasts_home, 'podcasts-show': podcasts_show, 'podcasts-downloads': podcasts_downloads,
          'audiobooks-home': audiobooks_home, 'audiobooks-book': audiobooks_book, 'audiobooks-librivox': audiobooks_librivox}
