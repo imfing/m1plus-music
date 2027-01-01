@@ -973,6 +973,8 @@ enum {
     LVC_F_PASS_SHOW = 1 << 7, /* password field currently unmasked */
     LVC_F_ACTIVE = 1 << 8, /* focused field / active item */
     LVC_F_MONO = 1 << 9, /* tighter monospace-like text block */
+    LVC_F_SMALL =
+        LVC_F_MONO, /* LVC_ROW, LVC_HDR: smaller type and a lower row, for a page that is only read; LVC_TEXT: as LVC_F_MONO */
     LVC_F_SWATCH = 1 << 10, /* leading colored circle swatch (color in swatch_rgb) */
     LVC_F_CARD = 1 << 11, /* draw card surface behind LVC_CUSTOM or LVC_TEXT */
     LVC_F_NOTAP = 1 << 12, /* non-interactive row (no press highlight) */
@@ -1139,6 +1141,10 @@ typedef struct {
 } lvc_songhead_data;
 
 int lvc_songhead_h(const lvc_songhead_data *d); /* the card's height (lvc_item.max_v) */
+#define LVC_SMALL_PX 17 /* an LVC_F_SMALL row's label; its value 1 px less */
+#define LVC_SMALL_H 38
+int lvc_info_fits(const char *title,
+                  const char *value); /* an LVC_F_SMALL row with LVC_TAIL_INFO shows both in full; neither is NULL */
 
 #define LVC_STORAGE_PARTS 5
 #define LVC_STORAGE_H 92

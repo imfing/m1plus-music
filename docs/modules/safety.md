@@ -28,7 +28,7 @@ Adding a hook:
     untouched; album queries use track order so the first track supplies row and cover.
   - Scan hook: skips dot-folders (not on the boot path).
   - Scan's tag read (`st_scan_info`, `st_tag_close`): stock's calls alone with the kill switch present, read once a scan;
-    outside a scan the second is one comparison, also at boot ([sorttags](sorttags.md)).
+    outside a scan and [Get Info](songinfo.md#the-tags) the second is two comparisons, also at boot ([sorttags](sorttags.md)).
   - Scan finish hook: runs stock's refresh first, then writes one small record when the scan was not
     cancelled ([libupdate](libupdate.md)); not on the boot path.
   - Battery hook: runs stock first from the first status refresh. Only an enabled percentage setting

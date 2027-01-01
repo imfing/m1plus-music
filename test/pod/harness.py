@@ -775,6 +775,8 @@ class Machine:
         self.extern_cover = 0
         self.durations = {}           # path -> seconds TagLib reads (patch/durations.c dur_probe); 0: the file opens but has no audio properties; a path not here: taglib_file_new fails
         self.tag_objs = {}          # taglib_file_new's handles -> path
+        self.file_tags = {}         # path -> {TAGINFO_* offset: text or number} toolsGetMusicInfo reads; none: the record stays as it was
+        self.tag_props, self.tag_lists, self.tag_code = {}, set(), 0   # tag_file: path -> (property map, audio properties, handle)
         self.tag_len_fn = self.alloc(16)   # where the vtable's slot 3 (AudioProperties::length) points: trapped (always SCRATCH)
         self.load_image = 1         # widget_load_image: 0 = success
         self.images = {}            # url -> (w, h, RGBA bytes) widget_load_image decodes when it succeeds
@@ -812,6 +814,18 @@ class Machine:
         self.mtimes = None          # path -> mtime seconds answered to statx (set by a test; None: statx is not answered here)
         self.sys = []               # syscalls the payload made itself (the cover worker's setpriority 4097, patch/covercache.c): (number, a0, a1, a2); answered 0
         if self.COUNT: self.count()
+
+    def tag_file(self, path, tags=(), props=(), audio=None):
+        """A file toolsGetMusicInfo reads to its end (st_tag_close): tags as in file_tags, props {key: [values]}, audio (seconds, kbps, Hz, channels, bits) or None."""
+        if not self.tag_code:
+            lib = self.alloc(0x10200); self.tag_code = self.tag_close = lib + 0x10000   # (the heap: a mapping of its own would keep this engine out of the pool)
+            self.u.mem_write(lib, open(os.path.join(WORK, 'rootfs', pod.LIBTAGC), 'rb').read()[:0x10000])
+            for stem, fn in (('KEYS', 'tag_keys'), ('GET', 'tag_get'), ('FREE', 'tag_free')): self.handlers[lib + pod.TAGC[stem][1]] = fn
+            for i in range(5): self.handlers[self.tag_code + 0x100 + 16 * i] = f'tag_audio{i}'; self.setword(self.tag_code + 0x100 + 16 * i, 0x03e00008)   # (jr ra: a long run of empty words crashes the engine)
+            slot = cdefs.defines(os.path.join(BUILD, 'stock.h'), ['GOT_TAGLIB_FILE_NEW'])['GOT_TAGLIB_FILE_NEW']; self.setword(slot, lib + pod.TAGC['NEW'][1])
+            close = PSYMS['st_tag_close']
+            for i, w in enumerate((0x27bdfeb0, 0xafbf014c, 0x3c190000 | close >> 16, 0x37390000 | close & 0xffff, 0x0320f809, 0, 0x8fbf014c, 0x03e00008, 0x27bd0150)): self.setword(self.tag_code + 4 * i, w)
+        h = self.alloc(8); self.file_tags[path], self.tag_props[path], self.tag_objs[h] = dict(tags), (dict(props), audio, h), path
 
     def _sys(self, u, intno, _):
         if u.reg_read(UC_MIPS_REG_V0) == 4366 and self.mtimes is not None:   # statx(AT_FDCWD, path, 0, STATX_MTIME, buf): the mtime of a path in self.mtimes (patch/cardrun.c)
@@ -1886,13 +1900,32 @@ class Machine:
             self.calls.append(('taglib_album_picture', self.read_cstr(a0), self.read_cstr(a1), a2, a3))
             ret = self.taglib_kind if self.taglib_kind is not None else 2 if self.album_cover else 0
             if ret and self.taglib_data is not None: self.fs['/tmp/.tmp_picture'] = self.taglib_data
+        elif name == 'toolsIconvConvertNew':   # (text, to, from), in place
+            self.u.mem_write(a0, self.read_cstr(a0).encode('latin-1').decode(self.read_cstr(a2)).encode(self.read_cstr(a1)) + b'\0'); ret = 1
+        elif name == 'toolsGetMusicInfo':
+            p = self.read_cstr(a2); self.calls.append(('toolsGetMusicInfo', p, a0)); ret = 1
+            for at, v in self.file_tags.get(p, {}).items(): self.u.mem_write(a1 + at, struct.pack('<I', v) if isinstance(v, int) else v.encode() + b'\0')
+            if p in self.tag_props:   # its end: a 0x150 byte frame and the close with the open file (tag_file)
+                u.reg_write(UC_MIPS_REG_A0, self.tag_props[p][2]); u.reg_write(UC_MIPS_REG_PC, self.tag_close); return
+        elif name in ('tag_keys', 'tag_get'):
+            props = self.tag_props[self.tag_objs[a0]][0]; vals = sorted(props) if name == 'tag_keys' else props.get(self.read_cstr(a1), [])
+            self.calls.append((name,) if name == 'tag_keys' else (name, self.read_cstr(a1))); ret = 0
+            if vals:
+                ret = self.alloc(4 * (len(vals) + 1)); self.tag_lists.add(ret)
+                for i, v in enumerate(vals): self.setword(ret + 4 * i, self.cstr(v))
+                self.setword(ret + 4 * len(vals), 0)
+        elif name == 'tag_free': assert a0 in self.tag_lists, 'freed twice'; self.tag_lists.discard(a0)
+        elif name.startswith('tag_audio'): ret = self.word(a0 + 4 + 4 * int(name[9:]))
         elif name == 'taglib_file_new':   # libtag_c (patch/durations.c dur_probe): a handle for the file, or NULL
             p = self.read_cstr(a0); self.calls.append(('taglib_file_new', p, a1))
             ret = 0
             if p in self.durations: ret = self.alloc(8); self.tag_objs[ret] = p
         elif name == 'taglib_file_audioproperties':   # the AudioProperties object: its vtable word 3 is the (trapped) length()
             self.calls.append(('taglib_file_audioproperties',)); ret = 0
-            sec = self.durations.get(self.tag_objs.get(a0), 0)
+            sec = self.durations.get(self.tag_objs.get(a0), 0); audio = self.tag_props.get(self.tag_objs.get(a0), (0, 0))[1]
+            if audio:   # (seconds, kbps, Hz, channels, bits), behind the vtable words libtag_c's getters read
+                vt, ret, sec = self.alloc(36), self.alloc(24), 0; self.setword(ret, vt)
+                for i, (at, v) in enumerate(zip((12, 20, 24, 28, 32), audio)): self.setword(vt + at, self.tag_code + 0x100 + 16 * i); self.setword(ret + 4 + 4 * i, v)
             if sec:
                 vt = self.alloc(32); self.setword(vt + 12, self.tag_len_fn)
                 ret = self.alloc(8); self.setword(ret, vt); self.setword(ret + 4, sec)

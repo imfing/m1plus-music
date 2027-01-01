@@ -1819,8 +1819,10 @@ int lvradioinfo_open(void) {
 }
 
 /* 7. Song Info (lvsonginfo_open) */
-#define LVSI_MAX_ROWS 36
+#define LVSI_MAX_ROWS 48
 #define LVSI_LOOK_MS 500
+#define LVSI_VERSES 150
+enum { LVSI_DETAILS, LVSI_LYRICS, LVSI_FILE, LVSI_TABS };
 
 static struct {
     void *rec;
@@ -1841,11 +1843,31 @@ static struct {
     int td_cred_loaded;
     td_credits_t credits;
     lvx_row rows[LVSI_MAX_ROWS];
-    int nrows;
+    int nrows, tab;
+    int tabs[LVSI_TABS], ntab; /* the tabs this track has, 0: one page with all of it */
+    char *lyr; /* the words, once lyr_cut what verse points into */
+    int lyr_cut;
+    const char *verse[LVSI_VERSES];
+    unsigned char verse_val[LVSI_VERSES]; /* LVC_TXT_FIRST .. */
+    int nverse;
 } lvsi __attribute__((section(".scratch")));
 
 static void lvsi_item(int i, lvc_item *out) {
+    if (i >= lvsi.nrows && i < lvsi.nrows + lvsi.nverse) {
+        out->kind = LVC_TEXT, out->tail = LVC_TXT_BODY, out->flags = LVC_F_CARD | LVC_F_NOTAP;
+        out->sub = lvsi.verse[i - lvsi.nrows], out->val = lvsi.verse_val[i - lvsi.nrows];
+        return;
+    }
     lvx_emit(lvsi.rows, lvsi.nrows, i, out);
+    if (out->kind == LVC_ROW || out->kind == LVC_HDR || out->kind == LVC_TEXT) out->flags |= LVC_F_SMALL;
+    if (out->kind == LVC_ROW && out->tail == LVC_TAIL_INFO && !lvc_info_fits(out->title, out->value))
+        out->sub = out->value, out->value = (const char *)0, out->tail = LVC_TAIL_NONE;
+    if (out->kind == LVC_SEG)
+        for (out->val = 0; out->val + 1 < lvsi.ntab && lvsi.tabs[out->val] != lvsi.tab;) ++out->val;
+    if (out->kind == LVC_GAP && i == 2 &&
+        lvsi.ntab) /* (the tabs have room of their own; an empty tab's note stands lower) */
+        out->max_v = lvsi.nrows > i + 1 && lvsi.rows[i + 1].kind == LVC_NOTE ? 84 : 8;
+    if (out->kind == LVC_NOTE) out->flags |= LVC_F_CENTER;
     if (out->kind != LVC_CUSTOM) return;
     if (!lvsi.head_h) lvsi.head_h = lvc_songhead_h(&lvsi.head); /* (not in begin: the fonts are not set yet) */
     out->max_v = lvsi.head_h, out->extra = &lvsi.head;
@@ -1891,47 +1913,155 @@ static int lvsi_late(void) {
     return 1;
 }
 
-static void lvsi_build_rows(void) {
-    int n = 0, has_det, i;
-    lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_CUSTOM, LVC_CUST_SONGHEAD, LVC_F_NOTAP, (const char *)0, (const char *)0,
-             (const char *)0);
+static const char *lvsi_text(int id) { return songinfo_text(&lvsi.meta, id); }
 
-    has_det = lvsi.meta.fmt[0] || lvsi.meta.rate[0] || lvsi.meta.bits[0] || lvsi.meta.br[0] || lvsi.meta.dur[0] ||
-              lvsi.meta.size[0];
-    if (has_det) {
-        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_GAP, 0, 0, (const char *)0, (const char *)0, (const char *)0);
-        if (lvsi.meta.fmt[0])
-            lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Format"), (const char *)0,
-                     lvsi.meta.fmt);
-        if (lvsi.meta.rate[0])
-            lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Sample Rate"),
-                     (const char *)0, lvsi.meta.rate);
-        if (lvsi.meta.bits[0])
-            lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Bit Depth"),
-                     (const char *)0, lvsi.meta.bits);
-        if (lvsi.meta.br[0])
-            lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Bitrate"), (const char *)0,
-                     lvsi.meta.br);
-        if (lvsi.meta.dur[0])
-            lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Duration"), (const char *)0,
-                     lvsi.meta.dur);
-        if (lvsi.meta.size[0])
-            lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("File Size"),
-                     (const char *)0, lvsi.meta.size);
+/* A card of the texts from..to that the track has: under a heading, or a gap. */
+static void lvsi_texts(int *n, const char *hdr, int from, int to) {
+    static const char *const label[GI_TEXTS] = {
+        [GI_ALBUM_ARTIST] = "Album Artist",
+        [GI_COMPOSER] = "Composer",
+        [GI_LYRICIST] = "Lyricist",
+        [GI_CONDUCTOR] = "Conductor",
+        [GI_PRODUCER] = "Producer",
+        [GI_REMIXER] = "Remixer",
+        [GI_GENRE] = "Genre",
+        [GI_YEAR] = "Year",
+        [GI_TRACK] = "Track",
+        [GI_DISC] = "Disc",
+        [GI_BPM] = "BPM",
+        [GI_GROUPING] = "Grouping",
+        [GI_COMPILATION] = "Compilation",
+        [GI_LABEL] = "Label",
+        [GI_SORT_TITLE] = "Title",
+        [GI_SORT_ARTIST] = "Artist",
+        [GI_SORT_ALBUM] = "album",
+        [GI_SORT_ALBUM_ARTIST] = "Album Artist",
+        [GI_SORT_COMPOSER] = "Composer",
+        [GI_ADDED] = "Date Added",
+        [GI_MODIFIED] = "Date Modified",
+    };
+    int i, any = 0;
+    for (i = from; i <= to; ++i) {
+        if (!lvsi_text(i)[0]) continue;
+        if (!any++)
+            lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, hdr ? LVC_HDR : LVC_GAP, 0, 0, hdr, (const char *)0, (const char *)0);
+        lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR(label[i]), (const char *)0,
+                 lvsi_text(i));
     }
+}
+
+static void lvsi_para(int *n, const char *hdr, const char *text) {
+    if (!text[0]) return;
+    lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_HDR, 0, 0, hdr, (const char *)0, (const char *)0);
+    lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_TEXT, 0, LVC_F_CARD | LVC_F_NOTAP, (const char *)0, text,
+             (const char *)0);
+}
+
+/* The lyrics in blocks the page shows whole. Once a page. */
+static void lvsi_lyrics(void) {
+    char *text = lvsi.lyr;
+    int i;
+    if (lvsi.lyr_cut) return;
+    lvsi.lyr_cut = 1, lvsi.lyr = (char *)0;
+    if (!text) text = songinfo_lyrics(lvsi.meta.file);
+    if (!text) return;
+    lvsi.nverse = lvtext_split_para(text, 2, 0, &lvsi.lyr, lvsi.verse, lvsi.verse_val, LVSI_VERSES);
+    free(text);
+    for (i = 0; i < lvsi.nverse; ++i)
+        lvsi.verse_val[i] =
+            (i ? lvsi.verse_val[i] ? 0 : LVC_TXT_PARA : LVC_TXT_FIRST) | (i == lvsi.nverse - 1 ? LVC_TXT_LAST : 0);
+}
+
+static void lvsi_build_audio(int *n) {
+    int at = *n;
+    lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_GAP, 0, 0, (const char *)0, (const char *)0, (const char *)0);
+    if (lvsi_text(GI_SOURCE)[0])
+        lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Source"), (const char *)0,
+                 lvsi_text(GI_SOURCE));
+    if (lvsi.meta.fmt[0])
+        lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Format"), (const char *)0,
+                 lvsi.meta.fmt);
+    if (lvsi.meta.rate[0])
+        lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Sample Rate"), (const char *)0,
+                 lvsi.meta.rate);
+    if (lvsi.meta.bits[0])
+        lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Bit Depth"), (const char *)0,
+                 lvsi.meta.bits);
+    if (lvsi_text(GI_CHANNELS)[0])
+        lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Channels"), (const char *)0,
+                 lvsi_text(GI_CHANNELS));
+    if (lvsi.meta.br[0])
+        lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Bitrate"), (const char *)0,
+                 lvsi.meta.br);
+    if (lvsi.meta.dur[0])
+        lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("Duration"), (const char *)0,
+                 lvsi.meta.dur);
+    if (lvsi.meta.size[0])
+        lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_INFO, LVC_F_NOTAP, TR("File Size"), (const char *)0,
+                 lvsi.meta.size);
+    if (*n == at + 1) *n = at;
+}
+
+static void lvsi_build_place(int *n) {
+    lvsi_texts(n, 0, GI_ADDED, GI_MODIFIED);
+    lvsi_para(n, TR("player_location"), lvsi.meta.path);
+}
+
+/* A song's own file has a File tab; without one the same cards stand among the details. */
+static void lvsi_build_details(int *n) {
+    int i, all = !lvsi.meta.file[0];
+    lvsi_texts(n, 0, GI_ALBUM_ARTIST, GI_LABEL);
+    if (all) lvsi_build_audio(n);
     if (lvsi.credits.n > 0) {
-        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_HDR, 0, 0, TR("Credits"), (const char *)0, (const char *)0);
+        lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_HDR, 0, 0, TR("Credits"), (const char *)0, (const char *)0);
         for (i = 0; i < lvsi.credits.n; ++i)
-            lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_NONE, LVC_F_NOTAP, lvsi.credits.v[i].role,
+            lvx_push(lvsi.rows, n, LVSI_MAX_ROWS, LVC_ROW, LVC_TAIL_NONE, LVC_F_NOTAP, lvsi.credits.v[i].role,
                      lvsi.credits.v[i].names, (const char *)0);
     }
-    if (lvsi.meta.path[0]) {
-        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_HDR, 0, 0, TR("player_location"), (const char *)0, (const char *)0);
-        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_TEXT, 0, LVC_F_CARD | LVC_F_NOTAP, (const char *)0, lvsi.meta.path,
+    lvsi_texts(n, TR("Sort As"), GI_SORT_TITLE, GI_SORT_COMPOSER);
+    if (all) lvsi_build_place(n);
+    lvsi_para(n, TR("Comments"), lvsi_text(GI_COMMENTS));
+    lvsi_para(n, TR("Copyright"), lvsi_text(GI_COPYRIGHT));
+}
+
+/* A song with a file: Details (when it has tags), Lyrics, File. Else Details and the lyrics a server's track has in memory. */
+static void lvsi_pick_tabs(void) {
+    int n = 0, file = lvsi.meta.file[0] != 0;
+    lvsi.ntab = 0;
+    if (file) lvsi_build_details(&n);
+    if (!file || n) lvsi.tabs[lvsi.ntab++] = LVSI_DETAILS;
+    if (file && !n) lvsi.tabs[lvsi.ntab++] = LVSI_FILE; /* (no tags: the file comes first) */
+    if (file || lvsi.lyr) lvsi.tabs[lvsi.ntab++] = LVSI_LYRICS;
+    if (file && n) lvsi.tabs[lvsi.ntab++] = LVSI_FILE;
+    lvsi.tab = lvsi.tabs[0];
+    if (lvsi.ntab == 1) lvsi.ntab = 0;
+}
+
+static void lvsi_build_rows(void) {
+    static const char *const name[LVSI_TABS] = {"Details", "Lyrics", "File"};
+    int n = 0, top;
+    lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_CUSTOM, LVC_CUST_SONGHEAD, LVC_F_NOTAP, (const char *)0, (const char *)0,
+             (const char *)0);
+    if (lvsi.ntab)
+        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_SEG, 0, 0, TR(name[lvsi.tabs[0]]), TR(name[lvsi.tabs[1]]),
+                 lvsi.ntab > 2 ? TR(name[lvsi.tabs[2]]) : (const char *)0);
+    top = n;
+    if (lvsi.tab == LVSI_DETAILS)
+        lvsi_build_details(&n);
+    else if (lvsi.tab == LVSI_FILE)
+        lvsi_build_audio(&n), lvsi_build_place(&n);
+    else
+        lvsi_lyrics();
+    if (lvsi.tab == LVSI_LYRICS && lvsi.nverse)
+        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_GAP, 0, 0, (const char *)0, (const char *)0, (const char *)0);
+    else if (n == top) {
+        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_GAP, 0, 0, (const char *)0, (const char *)0, (const char *)0);
+        lvx_push(lvsi.rows, &n, LVSI_MAX_ROWS, LVC_NOTE, 0, 0,
+                 lvsi.tab == LVSI_LYRICS ? TR("player_nolyric") : TR("No info available"), (const char *)0,
                  (const char *)0);
     }
     lvsi.nrows = n;
-    lvsi.m.count = n;
+    lvsi.m.count = n + (lvsi.tab == LVSI_LYRICS ? lvsi.nverse : 0);
     ++lvsi.m.rev;
 }
 
@@ -1948,6 +2078,9 @@ static int lvsi_begin(void *win) {
     lvsi.head.cover = lvsi.cover;
     lvsi.head.title = lvsi.meta.title[0] ? lvsi.meta.title : TR("Unknown");
     lvsi.head.artist = lvsi.meta.artist, lvsi.head.album = lvsi.meta.album;
+    if (lvsi_text(GI_SOURCE)[0])
+        lvsi.lyr = songinfo_sent(rec, lvsi.meta.file[0] != 0); /* (a file's wait for the tab) */
+    lvsi_pick_tabs();
     if (tds_track(rec, &tr) && tr.id[0]) {
         td_str_copy(lvsi.td_id, sizeof lvsi.td_id, tr.id);
         tda_reopen(TD_K_TRACK_CREDITS, lvsi.td_id);
@@ -1972,6 +2105,12 @@ static void lvsi_act(int what, int arg) {
     if (lvp_act(what, arg)) return;
     if (what == LVU_BACK || what == LVC_BACK || what == LVC_BACK_POP) {
         lvh_back();
+        return;
+    }
+    if (what == LVC_SEG_ACT && (arg & 0xff) < lvsi.ntab && lvsi.tabs[arg & 0xff] != lvsi.tab) {
+        lvsi.tab = lvsi.tabs[arg & 0xff];
+        lvsi_build_rows();
+        lvc_reload(&lvsi.m, lvc_off(), 0);
         return;
     }
     if (what == LVC_RIGHT) {
@@ -2014,6 +2153,7 @@ static void lvsi_end(void) {
     lvp_drop();
     tda_free_credits(&lvsi.credits);
     free(lvsi.cover), lvsi.cover = (unsigned *)0;
+    free(lvsi.lyr), lvsi.lyr = (char *)0;
     lvsi.win = (void *)0;
 }
 

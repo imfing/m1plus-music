@@ -138,13 +138,6 @@ const char *st_person(const char *name) { return st_name(ST_PERSON, name); }
 const char *st_album(const char *name) { return st_name(ST_ALBUM, name); }
 
 /* The scan: names in the order met, the first sort name of a name wins. slot is an open-addressed index of ent (entry + 1). */
-/* libtag_c's property calls at the addresses the pinned library has them (tools/pod.py check_libtag_c): found once a scan (st_props). */
-typedef struct {
-    char **(*keys)(const void *);
-    char **(*get)(const void *, const char *);
-    void (*free)(char **);
-} st_prop_t;
-
 static struct {
     volatile unsigned frame; /* st_scan_info's frame while it runs, else 0 */
     const char *info; /* the record toolsGetMusicInfo fills */
@@ -249,6 +242,7 @@ static void sc_name(unsigned kind, const char *name, const char *sort) {
     sc_add(h[0], h[1], cc_nocase(name, sort) ? sort : "");
 }
 
+/* libtag_c's property calls at the addresses the pinned library has them (tools/pod.py check_libtag_c). */
 static int st_find_props(st_prop_t *p) {
     static const unsigned off[4] = {TAGC_NEW_OFF, TAGC_KEYS_OFF, TAGC_GET_OFF, TAGC_FREE_OFF};
     static const unsigned words[4][TAGC_WORDS] = {TAGC_NEW_WORDS, TAGC_KEYS_WORDS, TAGC_GET_WORDS, TAGC_FREE_WORDS};
@@ -319,9 +313,28 @@ int st_scan_info(int props, void *info, const char *path) {
     return r;
 }
 
-/* toolsGetMusicInfo's taglib_file_free (0x5f0dcc), for every caller: one comparison, then stock's call, unless this is the scan's. */
+static struct {
+    volatile unsigned frame; /* st_look's frame while it runs, else 0; any thread's st_tag_close reads it */
+    void (*seen)(void *file, const st_prop_t *p, void *arg);
+    void *arg;
+} st_ui __attribute__((section(".scratch")));
+
+void st_look(const char *path, void *info, void (*seen)(void *file, const st_prop_t *p, void *arg), void *arg) {
+    st_ui.seen = seen, st_ui.arg = arg;
+    st_ui.frame = (unsigned)__builtin_frame_address(0);
+    toolsGetMusicInfo(1, info, path);
+    st_ui.frame = 0;
+}
+
+/* toolsGetMusicInfo's taglib_file_free (0x5f0dcc), for every caller: two comparisons, then stock's call, unless this is the
+ * scan's or st_look's. */
 void st_tag_close(void *file) {
-    if (st_new.frame - (unsigned)__builtin_frame_address(0) - 1u < ST_FRAME) st_tags(file);
+    unsigned at = (unsigned)__builtin_frame_address(0);
+    if (st_new.frame - at - 1u < ST_FRAME) st_tags(file);
+    if (st_ui.frame - at - 1u < ST_FRAME) {
+        st_prop_t p;
+        st_ui.seen(file, st_find_props(&p) ? &p : (const st_prop_t *)0, st_ui.arg);
+    }
     taglib_file_free(file);
 }
 

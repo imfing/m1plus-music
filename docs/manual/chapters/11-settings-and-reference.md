@@ -59,7 +59,7 @@ Tap a row to open its folder, or **Browse Files** for the whole card:
 
 - **Open:** Tap a song to play its folder from there in the order shown. Text files and pictures open in a preview (very large pictures cannot be shown). For any other file, **View as Text** tries to show what is in it.
 - **Sort:** Tap **…** for **Name**, **Date Modified** or **Size**; tap the same one again to reverse it. **Show Hidden Files** is there too, and shows M1+ Music's own `.m1plus` folder.
-- **Get Info:** Touch and hold a file or folder for its size, date and location.
+- **Get Info:** Touch and hold a file or folder for its size, date and location. A song shows its tags, lyrics and audio details, also when it is not in your library.
 - **Move:** Touch and hold an item, or tap **… → Select** to mark several, then choose a folder and tap **Move Here**. Nothing is replaced: if a name is already there, nothing moves. Songs stay in your library, playlists, Favorites and Home pins.
 - **Rename:** Touch and hold an item. A file keeps its extension.
 - **New Folder:** Tap **…**, or **New Folder** while you choose where to move something.

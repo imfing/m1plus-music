@@ -59,6 +59,8 @@ SAME_AS_ENGLISH |= {'Tags'}    # the Library page's header over the two splits: 
 SAME_AS_ENGLISH |= {'Codec', 'Bitrate', 'Source'}    # Station Info: Codec in French, German and Italian, Bitrate in German and Italian, Source in French
 SAME_AS_ENGLISH |= {'Top', 'Region', 'Info', 'Singles & EPs', 'Downloads'}    # LVGL TIDAL: Top (FR/DE/ES/IT/PL), Region (DE/PL), Info (DE/ES/IT/PL), Singles & EPs (DE), Downloads (DE)
 
+SAME_AS_ENGLISH |= {'Details', 'File', 'Remixer', 'BPM', 'Compilation', 'Label', 'Mono', 'Copyright'}    # Get Info: Details (DE), File (IT), Remixer (DE/IT), BPM (all), Compilation and Label (FR/DE), Mono and Copyright in Latin-script tables
+
 SAME_AS_ENGLISH |= {'LDAC HQ', 'LDAC Standard'}    # the Audio Codec picker's LDAC choices: LDAC HQ in nine tables, LDAC Standard in French, German, Italian and Polish
 SAME_AS_ENGLISH |= {'ListenBrainz', 'Last.fm', 'Account'}    # the services' names; Account in Italian
 SAME_AS_ENGLISH |= {'%d dB', 'Pop', 'Rock', 'Dance', 'Blues', 'Jazz', 'Preset'}    # the Equalizer: the unit; the genre names that most languages write as English; Preset in German, Italian and Polish

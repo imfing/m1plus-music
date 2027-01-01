@@ -8,7 +8,7 @@ import os
 import struct
 from PIL import Image
 from harness import *   # noqa: F401,F403
-import pod
+import pod, pod_i18n
 
 L = sibling('lvgl')
 D = pod.DATA
@@ -501,6 +501,111 @@ def songinfo_tests(ctx):
     expect(not any(kind == 11 for kind, *_ in rows), f'un-downloaded remote track omits Location ({rows})')
     m.destroy()
     expect(not m.bitmaps, 'remote songinfo destroy frees bitmaps')
+
+
+def songinfo_tabs_tests(ctx):
+    """Get Info's tabs: the ones each source has, what they hold, lyrics read only when asked for, every label in the player's language."""
+    expect = ctx.expect
+    SI, SA, SD, LY = sibling('songinfo'), sibling('sbapi'), sibling('sbdl'), sibling('lyrics')
+    path = '/mnt/mmc/Music/Band/06 Song.flac'
+    tags = {O['TAGINFO_' + k]: v for k, v in dict(ALBUM='Album', ARTIST='Band', ALBUM_ARTIST='Others', GENRE='Rock', TITLE='Song', COMPOSER='Ann', YEAR=1993, TRACK=6, DISC=1).items()}
+    props = {'COMPOSERSORT': ['Lee, Ann'], 'LABEL': ['A Record Company With Quite A Long Name'], 'COMMENT': ['A note'], 'COPYRIGHT': ['1993'], **{k: ['x'] for k in ('LYRICIST', 'CONDUCTOR', 'PRODUCER', 'REMIXER', 'BPM', 'GROUPING', 'TITLESORT', 'ARTISTSORT', 'ALBUMSORT')}, 'COMPILATION': ['1']}
+    SEG, NOTE, TEXT = 9, 2, 11
+
+    def page(at=path, tags=tags, props=props, lrc=b'[00:01.00]Too early', loc=None, cue=0, title='Song', lyrics=None, down=None, cached=None, server=None, row=()):
+        m = LVEX()
+        if loc: m.set_language(loc)
+        if at.startswith('/'):
+            m.fs[at], m.files[at], m.mtimes = SI.flac(), 30_000_000, {at: (1788224460, 30_000_000, 0)}
+            m.tag_file(at, tags, props, (185, 980, 44100, 2, 16))
+            if lrc: m.fs[at.rsplit('.', 1)[0] + '.lrc'] = lrc
+        rec = m.record(path=at, title=title, artist='Band', album='Album', name=os.path.basename(at))
+        if cue: m.setword(rec + O['REC_CUE_START'], 60); m.setword(rec + O['REC_CUE_END'], 180)
+        if at.startswith('td'): m.setword(rec + 0x28, m.cstr('t\t185\tab-cd\t5\t6\t0'))
+        if at.startswith('nd'):
+            m.setword(rec + 0x28, m.cstr('t\t185\tflac\t0\tcv9\tal1'))
+            m.fs[f'{SA.ND}/al/al1.idx'] = SA.cache_file('track', [SA.row('track', **(dict(id='t9', title='Nine', artist='Band', album='Album', album_id='al1', cover='cv9', suffix='flac', seconds=185, track=9, disc=1, year=2019) | dict(row)))])
+            if server: m.fs[f'{SA.ND}/lyrics/t9.lrc'] = server
+        if down:   # (the song's file on the card, its .lrc)
+            t = SD.track('t9', 'Nine', 'mp3'); local = f'{SD.MUSIC}/{SD.name_of(t)}'; m.fs[local], m.files[local] = down[0], 5_000_000; m.tag_file(local, {O['TAGINFO_GENRE']: 'Jazz'}, {}, None)
+            if down[1]: m.fs[local[:-3] + 'lrc'] = down[1]
+            m.fs[SD.IDX] = ('M1PLUS-DL 1\n' + '\t'.join(f'{k}={v}' for k, v in (('i', 't9'), ('t', 'Nine'), ('p', SD.name_of(t)), ('w', 5_000_000), ('x', 'mp3'), ('l', 185))) + '\n').encode()
+        if lyrics or cached:
+            text, at_ = lyrics or cached, PSYMS['tda_lyrics' if lyrics else 'lt_track']; real = m._hook; m.handlers[at_] = 'songinfo_trap'
+            def hook(u, a, size, x):   # (the text, *n its length; lt_track's *raw: GBK)
+                if a != at_: return real(u, a, size, x)
+                q = m.malloc(len(text) + 1); u.mem_write(q, text + b'\0'); m.setword(u.reg_read(L.UC_MIPS_REG_A1), len(text))
+                if cached: m.setword(u.reg_read(L.UC_MIPS_REG_A2), 1)
+                u.reg_write(L.UC_MIPS_REG_V0, q); u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA))
+            m._hook = hook
+        assert m.call(PSYMS['lvsonginfo_open'], a0=rec, count=BIG) == 0
+        m.settle(); return m
+
+    def look(m):
+        rows = _lvc_rows(m, PSYMS['lvsi'] + 4)
+        return [t for r in rows if r[0] == SEG for t in r[3:] if t], rows, {t: v or sub for _, _, _, t, sub, v in rows if t}
+
+    def choose(m, name):
+        tabs = look(m)[0]
+        m.tap_at(16 + (2 * tabs.index(name) + 1) * 144 // len(tabs), 180); m.settle()   # (the pills under a head of 96 px)
+        return look(m)
+
+    m = page(); tabs, rows, vals = look(m)
+    expect(tabs == ['Details', 'Lyrics', 'File'] and rows[1][0] == SEG, f'a tagged song: three tabs under the head ({tabs})')
+    expect(vals.get('Album Artist') == 'Others' and vals.get('Genre') == 'Rock' and vals.get('Comments') is not None and 'Format' not in vals and 'Date Modified' not in vals, f'Details has the tags, not the file\'s figures ({vals})')
+    label = next(r for r in rows if r[3] == 'Label')
+    expect(label[4] == props['LABEL'][0] and not label[5], f'a long value stands under its label, whole ({label})')
+    m.fs[path[:-4] + 'lrc'] = b'[00:01.00]One\n[00:02.00]Two\n\n[00:03.00]\n[00:04.00]Three'   # (the file changes before the tab is chosen)
+    tabs, rows, vals = choose(m, 'Lyrics')
+    expect([r[4] for r in rows if r[0] == TEXT] == ['One\nTwo', 'Three'], f'the verses without times, read when their tab is chosen ({rows})')
+    m.fs.pop(path[:-4] + 'lrc'); choose(m, 'Details'); tabs, rows, _ = choose(m, 'Lyrics')
+    expect([r[4] for r in rows if r[0] == TEXT] == ['One\nTwo', 'Three'], 'read once a page')
+    _, rows, vals = choose(m, 'File')
+    expect(vals.get('Format') == 'FLAC' and vals.get('Channels') == 'Stereo' and vals.get('Date Modified') and 'Genre' not in vals and 'SD:' in str(rows), f'File has the figures, the date and the place ({vals})')
+    m.destroy(); expect(not m.bitmaps, 'closed with nothing left')
+
+    m = page(tags={}, props={}, lrc=None, title=''); tabs, rows, vals = look(m)
+    expect(tabs == ['File', 'Lyrics'] and vals.get('Format') == 'FLAC', f'a song without tags opens on its File tab ({tabs}, {vals})')
+    _, rows, _ = choose(m, 'Lyrics')
+    expect([r[3] for r in rows if r[0] == NOTE] == ['player_nolyric'] and not [r for r in rows if r[0] == TEXT], f'no lyrics: a note ({rows})')
+    m.destroy()
+    for name, kw in (('a CUE track', dict(cue=1)), ('a podcast', dict(at='/mnt/mmc/Podcasts/Show/1.flac')), ('a streamed Navidrome track', dict(at='nd://t9')), ('a TIDAL track', dict(at='td://77'))):
+        m = page(**kw); tabs, _, vals = look(m)
+        expect(not tabs and vals.get('Format') == 'FLAC' and 'Genre' not in vals, f'{name}: one page, no tabs ({tabs}, {vals})')
+        server = name.split()[-2] if '://' in kw.get('at', '') else None
+        expect(vals.get('Source') == server and ('Date Modified' in vals) == (server is None), f'{name}: where it comes from ({vals})')
+        m.destroy()
+    m = page(at='td://77', lyrics=b'[00:01.00]Loaded'); tabs, _, _ = look(m)
+    expect(tabs == ['Details', 'Lyrics'], f'a TIDAL track whose lyrics are in memory has their tab ({tabs})')
+    _, rows, _ = choose(m, 'Lyrics')
+    expect([r[4] for r in rows if r[0] == TEXT] == ['Loaded'], f'... and shows them ({rows})')
+    m.destroy()
+
+    # a Navidrome track: the server's lyrics, else its file's; on the card the file is read when the tab is chosen, the .lrc beside it first
+    gbk = LY.id3_tag(3, [LY.id3_frame(3, b'USLT', LY.uslt(0, '[00:01.00]\u4e03\u8272'.encode('gbk')))]) + bytes(500)
+    texts = lambda m: [r[4] for r in choose(m, 'Lyrics')[1] if r[0] == TEXT]
+    m = page(at='nd://t9', server=b'[00:01.00]Server'); expect(look(m)[0] == ['Details', 'Lyrics'] and texts(m) == ['Server'], 'a streamed track from a list shows what its server sent'); m.destroy()
+    m = page(at='nd://t9', cached='[00:01.00]\u4e03\u8272'.encode('gbk')); expect(look(m)[0] == ['Details', 'Lyrics'] and texts(m) == ['\u4e03\u8272'], f'GBK lyrics in a cached song are converted ({texts(m)})'); m.destroy()
+    t9 = f"{SD.MUSIC}/{SD.name_of(SD.track('t9', 'Nine', 'mp3'))}"
+    early = LY.id3_tag(3, [LY.id3_frame(3, b'USLT', LY.uslt(3, 'Too early'))]) + bytes(500)
+    for name, beside, server, want in (('its own', None, None, '\u4e03\u8272'), ('the .lrc beside it first', b'[00:01.00]Beside', None, 'Beside'), ("the server's before both", b'[00:01.00]Beside', b'[00:01.00]Server', 'Server')):
+        m = page(at='nd://t9', down=(early, beside and b'Too early'), server=server); tabs = look(m)[0]
+        m.fs[t9] = gbk   # (the files change before the tab is chosen)
+        if beside: m.fs[t9[:-3] + 'lrc'] = beside
+        got = texts(m); expect(tabs == ['Details', 'Lyrics', 'File'] and got == [want], f'downloaded, {name}: read when the tab is chosen ({tabs}, {got})'); m.destroy()
+    m = page(at='nd://t9', row=dict(suffix='', seconds=0, track=0, disc=0, year=0)); _, rows, vals = look(m)
+    expect(vals.get('Source') == 'Navidrome', f'a track the server says nothing about still has its source ({vals})'); m.destroy()
+    long = '\u6b4c' * 1500
+    m = page(lrc=('[00:01.00]' + long + '\n[00:02.00]End').encode('gb18030')); got = texts(m)
+    expect(''.join(got).replace('\n', '') == long + 'End' and max(len(t.encode()) for t in got) <= 340, f'a very long line is cut into blocks the page shows whole ({[len(t) for t in got]})'); m.destroy()
+
+    for loc in ('zh_CN', 'ja_JP', 'ge_DE'):
+        T = lambda k, t=tr_of(loc): undo(t(k)) if k in pod_i18n.TEXT else k   # (stock's own keys come back as they are here)
+        m = page(loc=loc); tabs, rows, vals = look(m)
+        want = ['Album Artist', 'Composer', 'Lyricist', 'Conductor', 'Producer', 'Remixer', 'Genre', 'Year', 'Track', 'Disc', 'BPM', 'Grouping', 'Compilation', 'Label', 'Sort As', 'Title', 'Artist', 'album', 'Composer', 'Comments', 'Copyright']
+        shown = [r[3] for r in rows if r[3] and r[0] != SEG]
+        expect(tabs == [T(k) for k in ('Details', 'Lyrics', 'File')] and shown == [T(k) for k in want], f'{loc}: tabs and labels are translated ({tabs}, {shown})')
+        m.destroy()
 
 
 def _lvl_rows(m, model_addr, item_fn):
@@ -1326,4 +1431,4 @@ def update_state_tests(ctx):
     expect(not mck.bitmaps, f'update_state_tests frees all bitmaps ({mck.bitmaps})')
 
 
-SECTIONS = [bh_tests, plcover_tests, lockwp_tests, text_tests, radioinfo_tests, songinfo_tests, covlist_tests, update_tests, update_state_tests]
+SECTIONS = [bh_tests, plcover_tests, lockwp_tests, text_tests, radioinfo_tests, songinfo_tests, songinfo_tabs_tests, covlist_tests, update_tests, update_state_tests]

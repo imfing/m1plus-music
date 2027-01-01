@@ -432,6 +432,36 @@ char *lt_read(const char *path, unsigned *n, int *raw) {
     return r;
 }
 
+char *lt_beside(const char *path, unsigned *n, int *raw) {
+    char p[1100], *r = (char *)0;
+    unsigned char *b;
+    unsigned k, dot = 0, len;
+    int enc, more;
+    long size;
+    lt_file f;
+    *raw = 0;
+    for (k = 0; path[k]; ++k)
+        if (path[k] == '.' || path[k] == '/') dot = path[k] == '.' ? k : 0;
+    if (!dot) dot = k;
+    if (!k || dot + 5 > sizeof p) return r;
+    memcpy(p, path, dot), memcpy(p + dot, ".lrc", 5);
+    f.fd = open(p, O_RDONLY, 0);
+    if (f.fd < 0) memcpy(p + dot, ".LRC", 5), f.fd = open(p, O_RDONLY, 0);
+    if (f.fd < 0) return r;
+    size = lseek(f.fd, 0, 2);
+    f.size = size > 0 ? (unsigned)size : 0;
+    more = f.size > LT_IN, len = more ? LT_IN : f.size;
+    b = len ? calloc(len, 1) : (unsigned char *)0;
+    if (b && lt_pread(&f, 0, b, len)) {
+        enc = len > 1 && ((b[0] == 0xff && b[1] == 0xfe) || (b[0] == 0xfe && b[1] == 0xff)) ? 1 : lt_enc0(b, len, more);
+        *raw = enc == 0;
+        r = lt_text(b, len, enc, 0, more, n);
+    }
+    free(b);
+    close(f.fd);
+    return r;
+}
+
 char *lt_track(void *rec, unsigned *n, int *raw) {
     const char *p;
     if (!rec || I(rec, REC_CUE_START) > 0 || I(rec, REC_CUE_END) > 0) return (char *)0;

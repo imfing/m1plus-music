@@ -264,11 +264,12 @@ static int vc_item_h(const lvc_item *it) {
     switch (it->kind) {
     case LVC_ROW:
         if ((it->flags & LVC_F_SWATCH) && it->step) return C_DOT_H;
+        if (it->flags & LVC_F_SMALL) return LVC_SMALL_H + (it->sub && *it->sub ? 14 : 0);
         /* fall through */
     case LVC_FIELD:
         return it->sub && *it->sub ? C_ROW2_H : C_ROW_H;
     case LVC_HDR:
-        return C_HDR_H;
+        return it->flags & LVC_F_SMALL ? C_HDR_H - 4 : C_HDR_H;
     case LVC_GAP:
         return it->max_v > 0 ? it->max_v : C_GAP_H;
     case LVC_NOTE: {
@@ -767,7 +768,8 @@ static void vc_put_item(lv_layer_t *l, int i, int oy, int top) {
         int dot = (it.flags & LVC_F_SWATCH) && it.step;
         int lx = C_CARD_X + (dot ? 32 : has_ic ? 48 : 16);
         int rx = C_CARD_X + C_CARD_W - 14;
-        int tw;
+        int tw, small = (it.flags & LVC_F_SMALL) != 0;
+        unsigned tpx = small ? LVC_SMALL_PX : 21;
         unsigned tcol = (it.flags & LVC_F_RED)      ? lvu_pal.red
                         : (it.flags & LVC_F_ACCENT) ? lvu_accent(lvu_pal.text)
                                                     : lvu_pal.text;
@@ -841,12 +843,13 @@ static void vc_put_item(lv_layer_t *l, int i, int oy, int top) {
             rx = dn_x - 10;
         } else if (it.tail == LVC_TAIL_VALUE || it.tail == LVC_TAIL_INFO) {
             int chev = it.tail == LVC_TAIL_VALUE, vmax = chev ? 140 : 186;
-            unsigned vpx = 18;
+            unsigned vpx = small ? LVC_SMALL_PX - 1 : 18;
             if (chev) put_chevron(l, rx - 4, y + h / 2, opa), rx -= 16;
             if (it.value && *it.value) {
                 int vw = lvu_text_w(it.value, vpx) + 4;
-                if (!chev && (vw > vmax || (it.title && lvu_text_w(it.title, 21) + 8 + vw > rx - lx)))
-                    vpx = 16, vw = lvu_text_w(it.value, vpx) + 4; /* both in full before the size */
+                if (!chev && (vw > vmax || (it.title && lvu_text_w(it.title, tpx) + 8 + vw > rx - lx)))
+                    vpx = small ? LVC_SMALL_PX - 2 : 16,
+                    vw = lvu_text_w(it.value, vpx) + 4; /* both in full before the size */
                 if (chev && vw > vmax) { /* a long value: the room its title leaves, if that is more */
                     int room = rx - lx - (it.title ? lvu_text_w(it.title, 21) : 0) - 16;
                     if (room > vmax) vmax = room;
@@ -861,15 +864,21 @@ static void vc_put_item(lv_layer_t *l, int i, int oy, int top) {
 
         tw = rx - lx;
         if (tw < 20) tw = 20;
-        if (it.sub && *it.sub) {
+        if (small && it.sub && *it.sub) {
+            lvu_fit(fit, sizeof fit, it.title ? it.title : "", tpx, tw);
+            lvu_put_text(l, fit, lx, y + 5, tw, 22, tpx, tcol | ((unsigned)(255 - opa) << 24), LV_TEXT_ALIGN_LEFT, 1);
+            lvu_fit(fit, sizeof fit, it.sub, tpx - 2, tw);
+            lvu_put_text(l, fit, lx, y + h - 25, tw, 20, tpx - 2, lvu_pal.text2 | ((unsigned)(255 - opa) << 24),
+                         LV_TEXT_ALIGN_LEFT, 1);
+        } else if (it.sub && *it.sub) {
             lvu_fit(fit, sizeof fit, it.title ? it.title : "", 20, tw);
             lvu_put_text(l, fit, lx, y + 7, tw, 24, 20, tcol | ((unsigned)(255 - opa) << 24), LV_TEXT_ALIGN_LEFT, 1);
             lvu_fit(fit, sizeof fit, it.sub, 16, tw);
             lvu_put_text(l, fit, lx, y + 33, tw, 20, 16, lvu_pal.text2 | ((unsigned)(255 - opa) << 24),
                          LV_TEXT_ALIGN_LEFT, 1);
         } else {
-            lvu_fit(fit, sizeof fit, it.title ? it.title : "", 21, tw);
-            lvu_put_text(l, fit, lx, y, tw, h, 21, tcol | ((unsigned)(255 - opa) << 24), LV_TEXT_ALIGN_LEFT, 1);
+            lvu_fit(fit, sizeof fit, it.title ? it.title : "", tpx, tw);
+            lvu_put_text(l, fit, lx, y, tw, h, tpx, tcol | ((unsigned)(255 - opa) << 24), LV_TEXT_ALIGN_LEFT, 1);
         }
 
         /* Hairline between adjacent card rows */
@@ -886,10 +895,11 @@ static void vc_put_item(lv_layer_t *l, int i, int oy, int top) {
         char fit[96];
         int hx = it.min_v ? it.min_v : C_CARD_X + 14;
         int hw = C_CARD_X + C_CARD_W - 30 - hx;
-        lvu_fit(fit, sizeof fit, it.title ? it.title : "", 18, hw);
-        lvu_put_text(l, fit, hx, y + h - 24, hw, 22, 18, lvu_pal.text2, LV_TEXT_ALIGN_LEFT, 1);
+        unsigned hpx = it.flags & LVC_F_SMALL ? 16 : 18;
+        lvu_fit(fit, sizeof fit, it.title ? it.title : "", hpx, hw);
+        lvu_put_text(l, fit, hx, y + h - 24, hw, 22, hpx, lvu_pal.text2, LV_TEXT_ALIGN_LEFT, 1);
         if (it.flags & LVC_F_SPIN) {
-            int sx = hx + lvu_text_w(fit, 18) + 12;
+            int sx = hx + lvu_text_w(fit, hpx) + 12;
             if (sx > C_CARD_X + C_CARD_W - 18) sx = C_CARD_X + C_CARD_W - 18;
             lvu_put_spinner(l, sx, y + h - 13, 6, lvu_host.now_ms(), 255);
         }

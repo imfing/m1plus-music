@@ -200,6 +200,7 @@ FUNCTIONS = {
     # Settings > Library > Update Library (patch/libupdate.c, tools/pod_pins.py LIBUPDATE_PINS): the row handlers' calls, the song count, the scan's stop flag (the dialog's refresh of its texts, 0x47bc14, is no export: patch/libupdate.c scan_refresh)
     'toolsCheckMount':         ('int', 'const char *', 0x5e5fb4),
     'toolsGetUserStop':        ('int', 'void', 0x5f1b48),
+    'toolsIconvConvertNew':    ('int', 'char *, const char *, const char *', 0x5e7774),   # (text, to, from): converts in place, the buffer 3 * strlen + 1 bytes; it takes as much stack (patch/songinfo.c gi_gbk)
     'toolsGetMusicInfo':       ('int', 'int, void *, const char *', 0x5f0828),   # (audio properties, the record, path): the scan's tag read, st_scan_info stands in for its call (patch/sorttags.c)
     'toolsDatabaseCommit':     ('void', 'void', 0x5f1b60),   # the scan's last call (COMMIT, sqlite3_close, the handle = 0): lu_commit stands in for its two stock call sites
     'toolsGetDbTableNumber':   ('int', 'const char *, const char *', 0x5f3d90),
@@ -544,6 +545,7 @@ TAGC = {   # macro stem: (symbol, offset, first words)
     'GET': ('taglib_property_get', 0xb4dc, (0x3c1c0002, 0x279c7304, 0x0399e021, 0x27bdff90, 0xafbc0010, 0xafb00048)),
     'FREE': ('taglib_property_free', 0xb700, (0x3c1c0002, 0x279c70e0, 0x0399e021, 0x10800018, 0x00000000, 0x27bdffd8)),
 }
+TAGC_AUDIO = (0xb268, {'length': 0xc, 'bitrate': 0x14, 'samplerate': 0x18, 'channels': 0x1c, 'bitspersample': 0x20})   # taglib_audioproperties_*, 16 bytes each (lw v0, (a0); lw t9, WORD(v0); jr t9): the vtable words patch/songinfo.c gi_seen calls
 
 # The Add to Playlist picker (patch/picker.c, docs/modules/picker.md): batch_add_file(class, 0xf00b, list, selection, playlist id) as the stock picker's row handler 0x53ef00 calls it
 FUNCTIONS['batch_add_file'] = ('int', 'int, int, void *, void *, int', 0x4db048)
@@ -1082,6 +1084,9 @@ def check_libtag_c_bytes(data):
         check(syms.get(name) == at, f'libtag_c: {name} moved')
         check(load['p_vaddr'] == load['p_offset'] == 0 and load['p_filesz'] > at + 4 * len(words), 'libtag_c: the first segment is not the text at its file offsets')
         check(struct.unpack_from(f'<{len(words)}I', data, at) == words, f'libtag_c: {name} words differ from the pin')
+    for i, (name, word) in enumerate(TAGC_AUDIO[1].items()):
+        at = TAGC_AUDIO[0] + 16 * i
+        check(syms.get(f'taglib_audioproperties_{name}') == at and struct.unpack_from('<3I', data, at) == (0x8c820000, 0x8c590000 | word, 0x03200008), f'libtag_c: the audio property {name} differs from the pin')
 
 def check_libtag_c(demo_path):
     """The sort tags' library: demo needs libtag_c.so.2, which is the pinned file."""

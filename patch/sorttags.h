@@ -20,6 +20,17 @@ int st_begin(void);
 const char *st_person(const char *name);
 const char *st_album(const char *name);
 
+/* libtag_c's property calls: one key per tag in every format, NULL-ended lists. */
+typedef struct {
+    char **(*keys)(const void *);
+    char **(*get)(const void *, const char *);
+    void (*free)(char **);
+} st_prop_t;
+
+/* Stock's tag reader on path (info: a zeroed TAGINFO_SIZE record), with seen called while the file is still open. UI thread.
+ * p is NULL when the library is not the pinned one. */
+void st_look(const char *path, void *info, void (*seen)(void *file, const st_prop_t *p, void *arg), void *arg);
+
 /* The scan (its worker thread, payload hook 58) */
 void st_scan_commit(
     int full); /* the scan reached its commit: full, the table becomes what was read; else (Choose Folders) that is merged into it */

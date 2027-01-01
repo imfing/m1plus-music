@@ -788,6 +788,11 @@ static int vce_songhead_text_h(const lvc_songhead_data *d, int lines) {
     return lines * VCE_SH_TITLE_H + (subs ? 2 + subs * VCE_SH_SUB_H : 0);
 }
 
+int lvc_info_fits(const char *title, const char *value) {
+    int w = lvu_text_w(value, LVC_SMALL_PX - 2) + 4;
+    return w <= 186 && lvu_text_w(title, LVC_SMALL_PX) + 8 + w <= 270;
+}
+
 int lvc_songhead_h(const lvc_songhead_data *d) {
     char line[VCE_SH_LINES][200];
     int h = vce_songhead_text_h(d, vce_songhead_lines(d->title, line));

@@ -26,8 +26,8 @@ at `0x5f0dcc`, where the names are in the record and the file is still open.
 
 - `st_scan_info` stands in for the first: it notes its stack frame and record, then calls stock. With the kill
   switch (read once a scan) it only calls stock and the table stays.
-- `st_tag_close` stands in for the second, for every caller (also the boot-time tag reader): one compare, then
-  stock. `toolsGetMusicInfo` also runs on the UI thread during a scan, so only a call within `ST_FRAME` bytes
+- `st_tag_close` stands in for the second, for every caller (also the boot-time tag reader): two compares, then
+  stock. The second serves `st_look`, which hands the open file to [Get Info](songinfo.md#the-tags) on the UI thread. `toolsGetMusicInfo` also runs on the UI thread during a scan, so only a call within `ST_FRAME` bytes
   below the scan's frame counts.
 - TagLib's property map has one key per tag in every format. Demo does not import the calls; `st_props` finds
   them from the bound `taglib_file_new` slot. The build pins the library (SHA-256, offsets, first words) and the

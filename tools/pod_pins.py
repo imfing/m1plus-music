@@ -1430,6 +1430,10 @@ SORTTAGS_SITE = 0x5f1d9c        # `bal toolsGetMusicInfo` becomes jal st_scan_in
 SORTTAGS_CLOSE_SITE = 0x5f0dcc  # `jalr t9` (taglib_file_free) becomes jal st_tag_close
 SORTTAGS_PINS = (
     (0x5f0828, 0x3c1c0041, 'toolsGetMusicInfo 0x5f0828: prologue'), (0x5f084c, 0x00a08825, 'toolsGetMusicInfo: s1 = a1, the record'), (0x5f0940, 0x0320f809, 'toolsGetMusicInfo: jalr taglib_file_new'),
+    (0x5f09f0, 0x26240280, 'toolsGetMusicInfo: the title goes to the record + 0x280'), (0x5f0bb8, 0x26240200, 'toolsGetMusicInfo: the genre goes to the record + 0x200'),
+    (0x5f0c50, 0x26240480, 'toolsGetMusicInfo: the composer goes to the record + 0x480'), (0x5f0d1c, 0xae220680, 'toolsGetMusicInfo: the year goes to the record + 0x680'),
+    (0x5f0d34, 0xae220684, 'toolsGetMusicInfo: the disc goes to the record + 0x684'), (0x5f0d4c, 0xae220688, 'toolsGetMusicInfo: the track goes to the record + 0x688'),
+    (0x5f0da4, 0xae220690, 'toolsGetMusicInfo: the last word it writes, the record + 0x690'),
     (0x5f0a88, 0x26240100, 'toolsGetMusicInfo: the artist goes to the record + 0x100'), (0x5f0b2c, 0x0320f809, 'toolsGetMusicInfo: jalr strcpy (the album)'),
     (0x5f0b30, 0x02202025, 'toolsGetMusicInfo: the album goes to the record + 0'), (0x5f0ce8, 0x26240580, 'toolsGetMusicInfo: the album artist goes to the record + 0x580'),
     (0x5f0dc8, 0x8f99f5f0, 'toolsGetMusicInfo: t9 = taglib_file_free (GOT)'), (SORTTAGS_CLOSE_SITE, 0x0320f809, 'toolsGetMusicInfo: jalr taglib_file_free (the site)'),
@@ -1437,6 +1441,8 @@ SORTTAGS_PINS = (
     (0x5f1d80, 0x1440015e, 'toolsInsertDbTable: a CUE track skips the tags'), (0x5f1d8c, 0x1440015b, 'toolsInsertDbTable: the same'), (0x5f1d94, 0x24040001, 'toolsInsertDbTable: a0 = 1 (audio properties)'),
     (0x5f1d98, 0x8e06000c, 'toolsInsertDbTable: a2 = the path'), (SORTTAGS_SITE, 0x0411faa2, 'toolsInsertDbTable: bal toolsGetMusicInfo (the site)'), (0x5f1da0, 0x02c02825, 'toolsInsertDbTable: a1 = the record (delay slot)'),
     (0x5f1da4, 0x8fa214ec, 'toolsInsertDbTable: the result is not used'), (0x5f1da8, 0x8fbc0058, 'toolsInsertDbTable: gp is loaded again after the call'),
+    (0x5e7774, 0x3c1c0042, 'toolsIconvConvertNew 0x5e7774: prologue'), (0x5e7790, 0x00808025, 'toolsIconvConvertNew: s0 = a0, the text'), (0x5e7798, 0x00a08825, 'toolsIconvConvertNew: s1 = a1, the encoding wanted'),
+    (0x5e77bc, 0x00c09825, 'toolsIconvConvertNew: s3 = a2, the encoding it has'), (0x5e77ec, 0x24460001, 'toolsIconvConvertNew: the buffer is 3 * strlen + 1 bytes'), (0x5e7800, 0x03a2e823, 'toolsIconvConvertNew: as much stack'),
 )
 LIBUPDATE_PINS = (   # (address, stock word, what it proves)
     (0x4afad0, 0x3c1c0056, 'Update Now 0x4afad0: prologue'), (0x4afaf0, 0x2484cc24, 'Update Now: a0 = "dialog/scanmusic_dialog"'), (0x4afaf8, 0xafa00018, 'Update Now: context word 0 = 0'),

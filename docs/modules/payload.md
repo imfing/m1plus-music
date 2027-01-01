@@ -107,7 +107,7 @@ stock's own behaviour.
 | 55 | `sendBtHeadsetPlayInfo` | `btavrcp_play_info` | [btavrcp](btavrcp.md) | stock function (boot) |
 | 56 | `sendBtHeadsetPlayStatus` | `btavrcp_play_status` | [btavrcp](btavrcp.md) | stock function (boot), run first |
 | 57 | `dialog_confirminfo_dialog_init` | `lvconfirm_init` | [overlays](overlays.md) | stock confirm dialog (not boot) |
-| 58 | the scan's tag read and the `taglib_file_free` in it | `st_scan_info`, `st_tag_close` | [sorttags](sorttags.md) | stock's calls (the second also at boot: one comparison) |
+| 58 | the scan's tag read and the `taglib_file_free` in it | `st_scan_info`, `st_tag_close` | [sorttags](sorttags.md) | stock's calls (the second also at boot: two comparisons) |
 | 59 | `parseplaycover_thd` local cover calls (`toolsGetAlbumCover`, `toolsGetExternCover`) | `cc_play_embedded`, `cc_play_folder` | [covercache](covercache.md) | stock calls (boot: `platform_init` spawns the thread); passes through before `home_ready()` or on kill switch |
 
 Sites without a number:

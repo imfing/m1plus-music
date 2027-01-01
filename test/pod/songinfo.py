@@ -1,12 +1,16 @@
 """Get Info (patch/songinfo.c, docs/modules/songinfo.md): songinfo_probe for local tracks (FLAC, WAV, Ogg Vorbis, MPEG with and without an ID3v2 tag, an unreadable container, missing file, no
-extension, empty title, CUE tracks) and Navidrome remote / downloaded tracks, plus songinfo_open delegation to lvsonginfo_open. The compiled payload runs under Unicorn; the card is a dict of paths."""
+extension, empty title, CUE tracks) and Navidrome remote / downloaded tracks, the file's own tags and lyrics, plus songinfo_open delegation to lvsonginfo_open. The compiled payload runs under Unicorn; the card is a dict of paths."""
 import importlib.util, os, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
 u8 = undo
-META_FMT = '<200s200s200s1100s16s32s16s24s16s24s208s'
-META_FIELDS = ('title', 'artist', 'album', 'path', 'fmt', 'rate', 'bits', 'br', 'dur', 'size', 'cover')
-META_SIZE = struct.calcsize(META_FMT)
+META_FMT = '<200s200s200s1100s16s32s16s24s16s24s1100s208s'
+META_FIELDS = ('title', 'artist', 'album', 'path', 'fmt', 'rate', 'bits', 'br', 'dur', 'size', 'file', 'cover')
+TEXTS = ('album_artist', 'composer', 'lyricist', 'conductor', 'producer', 'remixer', 'genre', 'year', 'track', 'disc', 'bpm', 'grouping', 'compilation', 'label', 'source', 'channels', 'sort_title', 'sort_artist', 'sort_album',
+         'sort_album_artist', 'sort_composer', 'added', 'modified', 'comments', 'copyright')   # songinfo.h's GI_*
+TEXTS_AT = struct.calcsize(META_FMT)
+POOL_AT = TEXTS_AT + 2 * len(TEXTS) + 2
+META_SIZE = POOL_AT + 5120
 
 
 def flac(rate=44100, bits=16, channels=2, total=44100 * 185):
@@ -48,8 +52,10 @@ def probe(m, rec=None):
     m.calls.clear()
     ret = m.call(PSYMS['songinfo_probe'], a0=m.rec if rec is None else rec, a1=out, count=900000000)
     raw = bytes(m.u.mem_read(out, META_SIZE))
-    vals = [s.split(b'\0', 1)[0].decode('utf-8') for s in struct.unpack(META_FMT, raw)]
-    return ret, dict(zip(META_FIELDS, vals))
+    vals = [s.split(b'\0', 1)[0].decode('utf-8') for s in struct.unpack_from(META_FMT, raw)]
+    at = struct.unpack_from(f'<{len(TEXTS)}H', raw, TEXTS_AT)
+    vals += [raw[POOL_AT + a:].split(b'\0', 1)[0].decode('utf-8') for a in at]
+    return ret, dict(zip(META_FIELDS + TEXTS, vals))
 
 
 def probe_tests(ctx):
@@ -225,4 +231,101 @@ def entry_tests(ctx):
                f'songinfo_open delegates to lvsonginfo_open (rc={rc}, got={got:#x}, seen={seen})')
 
 
-SECTIONS = [probe_tests, tidal_tests, entry_tests]
+def tag_tests(ctx):
+    """3. The file's own tags: what a folder's record lacks, every text of songinfo.h's GI_*, and who has no tags of their own."""
+    expect = ctx.expect
+    path = '/mnt/mmc/Music/Somewhere/06 Song.flac'
+    tags = {O['TAGINFO_' + k]: v for k, v in dict(ALBUM='The Album', ARTIST='The Band', ALBUM_ARTIST='Various Artists', GENRE='J-Pop', TITLE='The Song', COMPOSER='Ann Lee', YEAR=1993, TRACK=6, DISC=1).items()}
+    props = {'TRACKNUMBER': ['6/10'], 'DISCNUMBER': ['1'], 'DISCTOTAL': ['2'], 'LYRICIST': ['Joe Park', 'Ann Lee'], 'COMPILATION': ['1'], 'ORGANIZATION': ['A Label'], 'TITLESORT': ['Song, The'], 'ARTISTSORT': ['The Band'],
+             'COMPOSERSORT': ['Lee, Ann'], 'COMMENT': ['  First line\nsecond\tline  '], 'COPYRIGHT': ['\u2117 1993 A Label'], 'MOOD': ['Calm']}
+
+    def tagged(at=path, tags=tags, props=props, audio=(225, 980, 44100, 2, 16), data=None, rec=None):
+        m = machine(at, data or flac(), size=30_000_000, **(rec or dict(title='', artist='', album='', name=os.path.basename(at))))
+        m.tag_file(at, tags, props, audio); m.mtimes = {at: (1788224460, 30_000_000, 0)}
+        return m
+    m = tagged(); _, d = probe(m)
+    expect((d['title'], d['artist'], d['album']) == ('The Song', 'The Band', 'The Album'), f'a record with only a file name takes title, artist and album from the tags ({d})')
+    want = dict(album_artist='Various Artists', composer='Ann Lee', lyricist='Joe Park, Ann Lee', genre='J-Pop', year='1993', track='6 / 10', disc='1 / 2', compilation='Yes', label='A Label', channels='Stereo',
+                sort_title='Song, The', sort_artist='', sort_composer='Lee, Ann', comments='First line\nsecond line', copyright='(P) 1993 A Label', source='', conductor='', bpm='', file=path)
+    expect({k: d[k] for k in want} == want, f'every other tag; a sort name equal to the name is left out ({ {k: (d[k], want[k]) for k in want if d[k] != want[k]} })')
+    expect(d['modified'].endswith('2026') and d['added'] == '', f'the file\'s date, and no Date Added for a file the library does not know ({d["modified"]!r}, {d["added"]!r})')
+    expect(d['br'] == '980 kbps' and not m.tag_lists, f'TagLib\'s bitrate, every list freed ({d["br"]}, {m.tag_lists})')
+    expect([c[0] for c in m.calls].count('toolsGetMusicInfo') == 1 and not [c for c in m.calls if c[0] == 'taglib_file_new'], 'one open for all of it')
+
+    m = tagged(rec=dict(title='Library Title', artist='Library Artist', album='Library Album')); m.setword(m.rec + O['REC_TIME_CREATE'], 1788221040); _, d = probe(m)
+    expect((d['title'], d['artist'], d['album']) == ('Library Title', 'Library Artist', 'Library Album') and d['added'].endswith('2026'), f'a library record keeps its names, and has Date Added ({d})')
+    m = tagged(tags=tags | {O['TAGINFO_ALBUM_ARTIST']: 'The Band'}, props={'ALBUMARTISTSORT': ['Band, The'], 'ARTISTSORT': ['Band, The'], 'COMPILATION': ['0']}); _, d = probe(m)
+    expect(d['album_artist'] == '' and d['sort_artist'] == 'Band, The' and d['sort_album_artist'] == '' and d['compilation'] == '' and d['track'] == '6', f'an album artist like the artist is left out, its sort name too ({d})')
+    long = tagged(props={'COMMENT': ['\u6b4c' * 400]}); _, d = probe(long)
+    expect(0 < len(d['comments']) <= 213 and set(d['comments']) == {'\u6b4c'}, f'a long comment is cut on a character ({len(d["comments"])})')
+    m = tagged(tags=tags | {O['TAGINFO_ALBUM_ARTIST']: 'a' * 127, O['TAGINFO_COMPOSER']: 'c' * 255, O['TAGINFO_GENRE']: 'g' * 127}, props={f: ['x' * 255] for f in ('LYRICIST', 'CONDUCTOR', 'PRODUCER', 'REMIXER', 'GROUPING', 'LABEL', 'TITLESORT', 'ARTISTSORT', 'ALBUMSORT', 'ALBUMARTISTSORT', 'COMPOSERSORT', 'COPYRIGHT', 'BPM')} | {'COMMENT': ['y' * 639]})
+    ret, d = probe(m)
+    expect(ret == 0 and [len(d[k]) for k in ('album_artist', 'composer', 'genre', 'lyricist', 'copyright', 'comments')] == [127, 255, 127, 255, 255, 639] and d['year'] == '1993' and d['modified'] and d['channels'] == 'Stereo', f'every tag at its longest has room ({ {k: len(v) for k, v in d.items()} })')
+
+    m4a = '/mnt/mmc/Music/a.m4a'
+    for bits, want in ((16, ''), (24, '24-bit')):
+        m = tagged(m4a, audio=(225, 256, 44100, 2, bits), data=bytes(64)); _, d = probe(m)
+        expect((d['rate'], d['bits'], d['br'], d['dur']) == ('44.1 kHz', want, '256 kbps', '3:45'), f'M4A, {bits} bits: TagLib\'s figures; 16 may be AAC and is not shown ({d})')
+    m = tagged('/mnt/mmc/Music/a.ape', audio=(225, 800, 44100, 1, 16), data=bytes(64)); _, d = probe(m)
+    expect((d['bits'], d['channels']) == ('16-bit', 'Mono'), f'a lossless container has its depth ({d})')
+
+    m = tagged(m4a, data=bytes(64)); lib = m.tag_code - 0x10000; m.u.mem_write(lib + pod.TAGC['KEYS'][1], bytes(4)); _, d = probe(m)
+    expect(not [c for c in m.calls if c[0] in ('taglib_file_audioproperties', 'tag_keys')] and d['rate'] == '' and d['genre'] == 'J-Pop', f'a library that is not the pinned one: nothing of its objects is called ({d})')
+
+    m = tagged(rec=dict(title='Two', artist='A', album='B')); m.setword(m.rec + O['REC_CUE_START'], 60); m.setword(m.rec + O['REC_CUE_END'], 180); _, d = probe(m)
+    expect(d['file'] == d['genre'] == d['track'] == d['comments'] == '' and d['channels'] == 'Stereo', f'a CUE track: the file\'s tags are the disc\'s ({d})')
+    m = tagged('/mnt/mmc/Podcasts/Show/1.mp3', data=mp3(), rec=dict(title='One', artist='Show', album='')); _, d = probe(m)
+    expect(d['file'] == d['genre'] == '', f'a podcast episode: no tags ({d})')
+
+    spec = importlib.util.spec_from_file_location('podtest_sbdl', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sbdl.py'))
+    SD = importlib.util.module_from_spec(spec); spec.loader.exec_module(SD)
+    def navidrome(down, suffix='flac', data=None, audio=(185, 900, 44100, 2, 16), **row):
+        t = SD.track('t9', 'Nine', suffix); local = f'{SD.MUSIC}/{SD.name_of(t)}'
+        m = machine('nd://t9', None, title='Nine', artist='The Artist', album='The Album'); m.setword(m.rec + 0x28, m.cstr(f't\t185\t{suffix}\t0\tcv9\tal1'))
+        m.fs[f'{SA.ND}/al/al1.idx'] = SA.cache_file('track', [SA.row('track', **(dict(id='t9', title='Nine', artist='The Artist', album='The Album', album_id='al1', cover='cv9', suffix=suffix, seconds=185, track=9, disc=1, year=2019,
+                                                                  size=30_000_000, bitrate=900, sample_rate=44100, bit_depth=16, created=1788221040) | row))])
+        if down:
+            m.fs[local] = data or flac(); m.files[local] = 30_000_000; m.tag_file(local, {O['TAGINFO_GENRE']: 'Jazz', O['TAGINFO_TRACK']: 9}, {'TRACKTOTAL': ['12']}, audio)
+            m.fs[SD.IDX] = ('M1PLUS-DL 1\n' + '\t'.join(f'{k}={v}' for k, v in (('i', 't9'), ('t', 'Nine'), ('p', SD.name_of(t)), ('w', 30_000_000), ('x', suffix), ('l', 185))) + '\n').encode()
+        return probe(m)[1], local
+    SA = sibling('sbapi')
+    d, _ = navidrome(False)
+    expect((d['source'], d['year'], d['track'], d['disc'], d['genre'], d['file']) == ('Navidrome', '2019', '9', '1', '', '') and d['added'].endswith('2026'), f'a streamed Navidrome track: the server\'s figures ({d})')
+    d, local = navidrome(True)
+    expect((d['source'], d['year'], d['track'], d['genre'], d['file']) == ('Navidrome', '2019', '9 / 12', 'Jazz', local), f'a downloaded one: its tags first, the server\'s for the rest ({d})')
+
+    d, _ = navidrome(True, 'm4a', bytes(64), (185, 900, 96000, 2, 24), sample_rate=0, bit_depth=0, bitrate=0)
+    expect((d['rate'], d['bits'], d['br'], d['channels']) == ('96 kHz', '24-bit', '900 kbps', 'Stereo'), f'a downloaded M4A the server says nothing about: TagLib\'s figures ({d})')
+    d, _ = navidrome(True, 'm4a', bytes(64), (-1, -1, -1, -1, -1), sample_rate=0, bit_depth=0)
+    expect((d['rate'], d['bits'], d['channels']) == ('', '', ''), f'figures TagLib does not know are left out ({d})')
+
+
+def lyrics_tests(ctx):
+    """4. songinfo_lyrics: the words of the .lrc beside a song, else of its tags, in every encoding the player reads."""
+    expect = ctx.expect
+    path = '/mnt/mmc/Music/Somewhere.v2/a.flac'
+    def words(files, at=path):
+        m = machine(at, flac(), size=1000); m.fs.update(files)
+        r = m.call(PSYMS['songinfo_lyrics'], a0=m.cstr(at), count=900000000)
+        return undo(m.read_cstr(r)) if r else None
+    lrc = path[:-4] + 'lrc'
+    text = '[ti:x]\r\n[00:02.00]\u4e8c\r\n[00:01.00]\u4e00\r\n\r\n[00:03.00]\r\n[00:04.00]<00:04.00>\u56db <00:04.50>four'
+    want = '\u4e00\n\u4e8c\n\n\u56db four'
+    for name, data in (('UTF-8', text.encode()), ('UTF-8 with a BOM', b'\xef\xbb\xbf' + text.encode()), ('UTF-16', b'\xff\xfe' + text.encode('utf-16-le')), ('UTF-16 BE', b'\xfe\xff' + text.encode('utf-16-be')), ('GBK', text.encode('gb18030'))):
+        got = words({lrc: data})
+        expect(got == want, f'{name}: the lines by time without times or word marks, one blank line between verses ({got})')
+    expect(words({path[:-4] + 'LRC': b'[00:01.00]upper'}) == 'upper', 'the .LRC spelling')
+    expect(words({lrc: b'One\n\n\nTwo [x2]'}) == 'One\n\nTwo [x2]', 'a text without times as it is')
+    expect(words({}) is None and words({lrc: b''}) is None and words({lrc: b'[ti:x]\n[00:01.00]\n'}) is None, 'no file, an empty one and one with no words: none')
+    big = '\n'.join(f'[00:{i % 60:02d}.00]' + '\u6b4c' * 30 for i in range(200))
+    got = words({lrc: big.encode('gb18030')})
+    expect(got and got.split('\n') == ['\u6b4c' * 30] * 200, f'a long GBK file is converted whole, piece by piece ({got and len(got)})')
+    for text in ('x' + '\u6b4c' * 2000, '\u6b4c' * 300 + '\u3406\U00020000' * 400 + 'a'):   # (two and four byte characters across every cut)
+        got = words({lrc: f'[00:01.00]{text}\n[00:02.00]end'.encode('gb18030')})
+        expect(got == text + '\nend', f'a GBK line longer than one piece is whole and the lines after it stay ({got and len(got)} of {len(text) + 4})')
+    tag = b'LYRICS=' + '[00:01.00]\u6b4c'.encode(); body = struct.pack('<I', 0) + struct.pack('<I', 1) + struct.pack('<I', len(tag)) + tag
+    data = bytearray(flac()[:42]) + bytes([0x84]) + len(body).to_bytes(3, 'big') + body + bytes(64)
+    expect(words({path: bytes(data)}) == '\u6b4c' and words({path: bytes(data), lrc: b'[00:01.00]beside'}) == 'beside', 'the song\'s own lyrics, after the file beside it')
+
+
+SECTIONS = [probe_tests, tidal_tests, entry_tests, tag_tests, lyrics_tests]

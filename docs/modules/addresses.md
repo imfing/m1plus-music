@@ -78,7 +78,7 @@ Other hook sites (call-site words and two-word stubs):
 | 54 playlist id limit | `0x4ef430` (two words, asm stub `pod_plid_site`) | `createPlayListItem`'s two tests against 100 ([playlists](playlists.md#create)) |
 | Backlight calls | `0x4e7658` (on), `0x4e7688` (off) | in `screen_action` ([battery](battery.md)) |
 | `mclGetPlayMode` displays | `MODE_SITES` in `tools/pod.py` | 19 call-site words ([shuffle](shuffle.md)) |
-| 58 scan's tag read | `0x5f1d9c`, `0x5f0dcc` | `bal toolsGetMusicInfo` `0x5f0828` in `toolsInsertDbTable`; `jalr taglib_file_free` at its end (record: album `0`, artist `0x100`, album artist `0x580`) |
+| 58 scan's tag read | `0x5f1d9c`, `0x5f0dcc` | `bal toolsGetMusicInfo` `0x5f0828` in `toolsInsertDbTable`; `jalr taglib_file_free` at its end (record: `TAGINFO_*` in `patch/offsets.inc`) |
 | 59 playing cover calls | `0x4dfa58`, `0x4dfa94` | `jalr toolsGetAlbumCover` `0x5eed2c` and `jalr toolsGetExternCover` `0x5ef2d0` in `parseplaycover_thd` `0x4df5f0` (`PLAYCOVER_PINS`; stock holds `parse_cover_mutex` `0xa08ca8`) |
 | 34 scan dialog folder line | `0x47bda8` | the refresh's `jalr widget_set_text_utf8` on `label_scanfolder` (s4, set in the delay slot) ([libupdate](libupdate.md)) |
 | Display page Lock Screen row | `0x4a6708` (row handler `0x4a6670`) | resumes `0x4a66e8` or `0x4a66f4` |

@@ -10,3 +10,5 @@
 char *lt_read(const char *path, unsigned *n, int *raw);
 /* lt_read for the stSongInfo rec: NULL for none, a CUE track (its file's tags are the whole image's) or a path that is not a file on the device. */
 char *lt_track(void *rec, unsigned *n, int *raw);
+/* The .lrc (or .LRC) beside the audio file at path, as lt_read hands a text back; UTF-16 with a BOM becomes UTF-8. */
+char *lt_beside(const char *path, unsigned *n, int *raw);

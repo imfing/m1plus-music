@@ -2241,7 +2241,7 @@ def stream_info_tests(ctx):
             return {'code': 200, 'body': entry[q]}
         return {'code': 200, 'body': entry}
     m.curl_site = spec_site
-    meta_buf = m.alloc(2100)
+    meta_buf = m.alloc(sibling('songinfo').META_SIZE)
     def probe(rec):
         m.call(PSYMS['songinfo_probe'], a0=rec, a1=meta_buf, count=BIG)
         # songinfo_meta_t: title[200], artist[200], album[200], path[1100], fmt[16], rate[32], bits[16], br[24]
@@ -4542,7 +4542,7 @@ def download_info_tests(ctx):
     """Get Info of a downloaded track tells what the file is, whatever Streaming Quality says."""
     m = LVTD(signed_in=True)
     m.thread, m.wifi = None, 0
-    buf = m.alloc(2100)
+    buf = m.alloc(sibling('songinfo').META_SIZE)
     def probe(tid, name, body, dlq, q):
         m.call(PSYMS['tda_quality_set'], a0=q, count=BIG)
         m.call(PSYMS['tda_dl_quality_set'], a0=dlq, count=BIG)
