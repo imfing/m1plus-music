@@ -1948,7 +1948,7 @@ static int lsg_dur_work(void) {
 static void lsg_again(void) {
     int sort = lsg_lib() ? *(int *)SORT_FLAG : lsg.sort;
     if (lsg.s.src) {
-        lsg.s.look = time_now_ms(); /* (the next tick looks at gen) */
+        lsrc_front(&lsg.s, lsg.m.side ? &lsg.art : (lvs_t *)0);
         lvl_redraw();
     } else if (lsg.dirty || lsg.renamed || lsg_list_moved() || sort != lsg.sort ||
                (lsg.rv ? !lsg.m.count || lsg_moved() /* (none: it may have been the memory) */

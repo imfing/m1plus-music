@@ -47,6 +47,13 @@ static void lvs_retry_state(lvs_t *t, int state) {
         if (item < 0 || item >= t->count || t->art[i] != state) continue;
         file = t->make ? (const char *)0 : t->file(item, url);
         made = t->make ? t->make(item, px) : file && cc_decode(t->win, file, 1, (unsigned)t->side, 1, px);
+        if (made == LVS_PENDING) {
+            if (state != LVL_ART_PENDING) {
+                t->art[i] = LVL_ART_PENDING;
+                lvl_cover_ready(item);
+            }
+            continue;
+        }
         if (made < 0 || (!made && state == LVL_ART_NONE)) continue;
         if (made) lvs_round(t, px);
         t->art[i] = made ? LVL_ART_YES : LVL_ART_NONE;
@@ -63,6 +70,12 @@ void lvs_drop(lvs_t *t, int item) {
     int i;
     for (i = 0; i < t->n; ++i)
         if (t->slot[i] == item + 1) t->slot[i] = 0, t->art[i] = LVL_ART_SOON;
+}
+
+void lvs_drop_missing(lvs_t *t) {
+    int i;
+    for (i = 0; i < t->n; ++i)
+        if (t->slot[i] && t->art[i] != LVL_ART_YES) t->slot[i] = 0, t->art[i] = LVL_ART_SOON;
 }
 
 int lvs_alloc(lvs_t *t, int n, int side, int radius, int fade) {

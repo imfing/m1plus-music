@@ -78,6 +78,7 @@ void lvtd_shelf_set_mixed(lvtd_shelf *s, const char *head, const td_album_t *fre
  * pictures are few (SHELF_POOL), and a shelf that is not worked on loses its own to those that are. */
 int lvtd_shelf_work_burst(lvtd_shelf *s, unsigned t0, int *left);
 int lvtd_shelf_work(lvtd_shelf *s);
+void lvtd_shelf_retry(lvtd_shelf *s); /* re-check missing or pending covers on return */
 int lvtd_shelf_h(const lvtd_shelf *s); /* LVC_CUST_SHELF's max_v */
 void lvtd_tracks_line(td_album_t *a); /* a playlist's count of tracks as its second line */
 void lvtd_shelf_open(const lvtd_shelf *s, int cell);
@@ -91,6 +92,7 @@ void lvtd_songs_begin(lvtd_songs *s, void *win);
 void lvtd_songs_set(lvtd_songs *s, const char *head, void *fresh);
 int lvtd_songs_work_burst(lvtd_songs *s, unsigned t0, int *left);
 int lvtd_songs_work(lvtd_songs *s); /* as lvtd_shelf_work; also notices another playing song */
+void lvtd_songs_retry(lvtd_songs *s); /* re-check missing or pending covers on return */
 /* LVC_CUSTOM_TAP on a song: `start` (NULL: the list's own) plays from it, its "..." opens the track sheet (1: that is up). */
 int lvtd_songs_tap(lvtd_songs *s, int sub, lvp_start_t start);
 void *lvtd_songs_row(const lvtd_songs *s, int row); /* its record, or NULL */

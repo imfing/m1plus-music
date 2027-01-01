@@ -202,6 +202,8 @@ void lvtd_shelf_set_recent(lvtd_shelf *s, const char *head, const td_recent_t *f
         td_str_copy(a[k].title, sizeof a[k].title, fresh[k].title);
         td_str_copy(a[k].artist, sizeof a[k].artist, fresh[k].sub);
         td_str_copy(a[k].cover, sizeof a[k].cover, fresh[k].cover);
+        if (fresh[k].kind == TD_REC_ARTIST && !a[k].cover[0])
+            tda_artist_picture(a[k].id, a[k].cover, sizeof a[k].cover);
         a[k].tracks = fresh[k].tracks;
         a[k].year = fresh[k].year;
         kn[k] = fresh[k].kind;
@@ -294,6 +296,15 @@ int lvtd_shelf_work_burst(lvtd_shelf *s, unsigned t0, int *left) {
 int lvtd_shelf_work(lvtd_shelf *s) {
     int left = LVTD_BURST_MAX;
     return lvtd_shelf_work_burst(s, time_now_ms(), &left);
+}
+
+void lvtd_shelf_retry(lvtd_shelf *s) {
+    int k;
+    if (!s->win) return;
+    ls_cover_reset(&s->covers);
+    if (s->over_art == ART_NONE || s->over_art == ART_WAIT) s->over_art = ART_ASK;
+    for (k = 0; k < s->data.n; ++k)
+        if (s->art[k] == ART_NONE || s->art[k] == ART_WAIT) s->art[k] = ART_ASK;
 }
 
 void lvtd_open_rec(const td_album_t *a, int kind) {
@@ -459,6 +470,14 @@ int lvtd_songs_work_burst(lvtd_songs *s, unsigned t0, int *left) {
 int lvtd_songs_work(lvtd_songs *s) {
     int left = LVTD_BURST_MAX;
     return lvtd_songs_work_burst(s, time_now_ms(), &left);
+}
+
+void lvtd_songs_retry(lvtd_songs *s) {
+    int k;
+    if (!s->win) return;
+    ls_cover_reset(&s->s.covers);
+    for (k = 0; k < s->data.n; ++k)
+        if (s->art[k] == ART_NONE || s->art[k] == ART_WAIT) s->art[k] = ART_ASK;
 }
 
 void lvtd_songs_end(lvtd_songs *s) {

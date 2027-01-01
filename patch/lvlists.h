@@ -39,6 +39,7 @@ void lvs_retry(lvs_t *t); /* the items without a picture are looked at again, in
 void lvs_retry_pending(lvs_t *t); /* only the server pictures on their way */
 void lvs_empty(lvs_t *t); /* every tile again: another order, or other pictures */
 void lvs_drop(lvs_t *t, int item); /* that item's again */
+void lvs_drop_missing(lvs_t *t); /* every tile without a picture yet: re-checked on return */
 int lvs_built(const lvs_t *t); /* every missing file has been tried */
 void lvs_build_stop(lvs_t *t); /* the shared worker is free for another page; it goes on 50 ms after */
 void lvs_free(lvs_t *t);

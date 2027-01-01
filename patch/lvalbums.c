@@ -810,7 +810,8 @@ static void lvb_front(void) {
         return;
     }
     if (lvb.s.src) {
-        lvb.s.look = time_now_ms(); /* (the next tick looks at gen) */
+        lsrc_front(&lvb.s, &lvb.art);
+        if (lvb.artist && !lvb.circ) lvb_photo_again();
         return;
     }
     if (lvb.artist) {

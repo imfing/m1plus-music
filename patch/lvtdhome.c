@@ -553,10 +553,15 @@ static int lvth_work(void) {
 }
 
 static void lvth_front(void) {
+    int k;
     if (lvp_front()) return;
     lvth_sync(0);
     lvth.gen = tda_gen();
     lvth.next = time_now_ms() + LVTH_TICK_MS;
+    lvtd_feed_retry(&lvth.feed);
+    lvtd_feed_retry(&lvth.staff);
+    for (k = 0; k < LVTH_S_N; ++k) lvtd_shelf_retry(&lvth.shelf[k]);
+    lvtd_songs_retry(&lvth.top);
     lvth_refresh();
 }
 

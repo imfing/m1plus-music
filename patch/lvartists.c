@@ -277,6 +277,7 @@ static void lva_src_work(void) {
         if (n && n == lva.count && ls_same_list(lva.rows, n, fresh, n)) { /* (the pictures stay) */
             deque_destroy(lva.rows);
             lva.rows = fresh;
+            lvs_retry(&lva.art);
         } else if (n || lva.count || spin != lva.m.spin || empty != lva.m.empty) {
             lva_read(fresh);
             lvl_changed(1);
@@ -317,7 +318,7 @@ static void lva_front(void) {
         return;
     }
     if (lva.s.src) {
-        lva.s.look = time_now_ms(); /* (the next tick looks at gen) */
+        lsrc_front(&lva.s, &lva.art);
         return;
     }
     {

@@ -472,10 +472,12 @@ static int lvr_work(void) {
 }
 
 static void lvr_front(void) {
+    int k;
     if (lvp_front()) return;
     lvr_ask();
     lvr.gen = lvr_gen();
     lvr.next = time_now_ms() + LVR_TICK_MS;
+    for (k = 0; k < LVR_SHELVES; ++k) lvtd_shelf_retry(&lvr.shelf[k]);
     lvr_refresh();
 }
 

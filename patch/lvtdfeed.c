@@ -259,6 +259,17 @@ int lvtd_feed_work(lvtd_feed *f, int first) {
     return lvtd_feed_work_burst(f, first, time_now_ms(), &left);
 }
 
+void lvtd_feed_retry(lvtd_feed *f) {
+    int k;
+    if (!f->win) return;
+    ls_cover_reset(&f->covers);
+    for (k = 0; k < f->tiles.n; ++k)
+        if (f->art[k] == ART_WAIT || (f->art[k] == ART_DONE && f->pic && f->tile[k].px != f->pic + k * PIC_PX))
+            f->art[k] = ART_ASK;
+    for (k = 0; k < f->nshelf; ++k) lvtd_shelf_retry(&f->shelf[k]);
+    for (k = 0; k < f->nsongs; ++k) lvtd_songs_retry(&f->songs[k]);
+}
+
 void lvtd_feed_end(lvtd_feed *f) {
     int k;
     for (k = 0; f->shelf && k < f->max; ++k) lvtd_shelf_end(&f->shelf[k]);

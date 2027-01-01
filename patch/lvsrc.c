@@ -35,6 +35,13 @@ int lsrc_poll(lsrc_t *s) {
     return lvu_busy() || lvm_up() ? LSRC_SAME : LSRC_READ;
 }
 
+void lsrc_front(lsrc_t *s, lvs_t *art) {
+    s->look = time_now_ms(); /* (the next tick looks at gen) */
+    if (!art || !art->tex) return;
+    ls_cover_reset(&s->covers);
+    lvs_drop_missing(art);
+}
+
 int lsrc_cover(lsrc_t *s, void *rec, unsigned key, char url[80]) {
     int r;
     memcpy(url, "file://", 8);

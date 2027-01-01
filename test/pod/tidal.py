@@ -2459,14 +2459,23 @@ def artist_page_tests(ctx):
     ids = [m.read_cstr(m.word(rec + O['REC_PATH'])) for rec in m.deques[d]]
     expect(ids == [f'td://{100 + i}' for i in range(17)], f'with the albums and none of the singles ({ids})')
     m.destroy()
-    # Another artist over this one, and back
+    # Another artist over this one, and back: its photo learned on the artist page refreshes the list row on Back
     m = up()
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.tick(20)
     m.windows['m1plus_lvgl'] = 0x24320000; wins.append(0x24320000)
     L.pick(m, 'Similar Artists'); m.top_main = wins[-1]; arrive(m)
-    asked.clear(); calls = tap(m, 100, 100)
+    box = m.alloc(12)
+    expect(m.call(PSYMS['lvl_item_box'], a0=0, a1=box, a2=box + 4, a3=box + 8, count=BIG) == 1, 'similar row box')
+    rx, ry, rside = (m.word(box + 4 * k) for k in range(3))
+    cx, cy = rx + rside // 2, ry + rside // 2
+    before_row = pixel(m, cx, cy)
+    asked.clear(); calls = tap(m, 100, cy)
     expect('window_open' in calls and any('/artists/8/toptracks' in u for u in asked), f'an artist opens over another ({calls}, {asked})')
-    tap(m, 30, 25); tap(m, 30, 25)
+    tap(m, 30, 25); m.tick(20)
+    after_row = pixel(m, cx, cy)
+    expect(after_row != before_row and after_row[0] in range(165, 175) and after_row[1] in range(85, 96),
+           f'Back to artist list refreshes newly cached avatar ({before_row} -> {after_row})')
+    tap(m, 30, 25)
     expect(ink(m) == was and art(m, SONGS + HEAD + 32, 0) and sum(pixel(m, 4, 300)) > 20, 'Back: the first one as it was')
     m.destroy()
     # Without a photo the page stays plain; no singles: no shelf of them

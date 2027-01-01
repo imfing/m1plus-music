@@ -324,6 +324,9 @@ static int lvtd_work(void) {
 static void lvtd_front(void) {
     if (lvp_front()) return;
     lvtd.next = time_now_ms() + LVTD_TICK_MS;
+    lvtd_shelf_retry(&lvtd.shelf);
+    lvtd_shelf_retry(&lvtd.lists);
+    lvtd_songs_retry(&lvtd.songs);
     lvtd_refresh();
 }
 

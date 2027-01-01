@@ -133,6 +133,7 @@ static int lvtp_work(void) {
 static void lvtp_front(void) {
     if (lvp_front()) return;
     lvtp.next = time_now_ms() + LVTP_TICK_MS;
+    lvtd_feed_retry(&lvtp.feed);
     lvtp_refresh();
 }
 

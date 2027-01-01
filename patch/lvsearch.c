@@ -427,8 +427,16 @@ static void lvse_front(void) {
             lvse.framed = 0;
             lvse_sync_model(1);
         }
-    } else
+    } else {
+        if (lvse.src) {
+            int k;
+            for (k = 0; k < LVSE_TILES; ++k)
+                if (lvse.slot[k] && lvse.st[k] != LVL_ART_YES) lvse.slot[k] = 0, lvse.st[k] = LVL_ART_SOON;
+            ls_cover_reset(&lvse.covers);
+            lvse.cgen = lvse_cgen();
+        }
         lvsr_redraw();
+    }
 }
 
 static lvh_park_mode lvse_park(void) {

@@ -423,8 +423,12 @@ static int lvar_work(void) {
 }
 
 static void lvar_front(void) {
+    int k;
     if (lvp_front()) return;
     lvar.next = time_now_ms() + LVAR_TICK_MS;
+    ls_cover_reset(&lvar.s.covers);
+    lvtd_songs_retry(&lvar.songs);
+    for (k = 0; k < LVAR_SHELVES; ++k) lvtd_shelf_retry(&lvar.shelf[k]);
     lvar_refresh();
 }
 
