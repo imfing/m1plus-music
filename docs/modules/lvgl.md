@@ -116,6 +116,7 @@ Lists, touch, scrolling, select mode, menus and the server lists: [LVGL lists](l
   after it, for an open that failed or was no LVGL page. A page without a head picture slides as ever. The frame of the page
   below is a still, so the caller says what is left under the picture and which bar lies over it (`lvu_morph`;
   `lvc_cell_box` for a card page's pictures). On Back the last frame must show that still until the window goes.
+  With the head scrolled away Back runs the same close without the flight: the picture below is there from the start.
 - `lvu_ask` queues actions in order until one leaves the page. Close with `lvh_back` to avoid flashing the page below.
 
 ## Frames

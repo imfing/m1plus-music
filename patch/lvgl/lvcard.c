@@ -117,6 +117,7 @@ static struct {
     int kb_on, kb_h;
     struct { /* an artist that comes out of a picture of the page below (lvu_host.morph) */
         int on, want, rolling, done;
+        int still; /* closing with the photo scrolled away: the tile keeps its picture */
         float p, v, behind;
     } morph;
     lv_image_dsc_t photo;
@@ -1145,9 +1146,9 @@ static void vc_morph_begin(void) {
 
 int lvc_morph_close(void) {
     if (!vc.morph.on || vc.morph.done) return 0;
-    if (vc.morph.want && vc.s.off >= vc.lay[0].y + AL_PHOTO_D) return 0;
     if (vc.morph.want) {
         vc.morph.want = 0, vc.morph.rolling = 1, vc.morph.behind = 0;
+        vc.morph.still = vc.s.off >= vc.lay[0].y + AL_PHOTO_D;
         vc.s.coast = vc.s.down = vc.s.drag = 0;
         vc.pressed = -1, vc.lit = 0;
         vc_morph_sync();
@@ -1183,7 +1184,8 @@ static void vc_on_draw(lv_event_t *e) {
     /* Canvas */
     if (lvc_morphing()) {
         float p = vc.morph.p;
-        lvu_put_under(l, lvu_host.morph.under, lvu_host.morph.x, lvu_host.morph.y, lvu_host.morph.side);
+        lvu_put_under(l, lvu_host.morph.under, lvu_host.morph.x, lvu_host.morph.y,
+                      vc.morph.still ? 0 : lvu_host.morph.side);
         ground = (int)(clamp01(p / MORPH_SOLID) * 255), rise = (int)((1.0f - clamp01(p)) * MORPH_RISE);
         lvu_alpha = lvu_morph_words(p);
     }
@@ -1230,7 +1232,7 @@ static void vc_on_draw(lv_event_t *e) {
 
     if (m->tabs) lvc_tabs_draw(l, m->tabs, vc.s.off);
     lvu_alpha = 255;
-    if (lvc_morphing()) vc_put_photo(l), lvu_put_morph_bar(l, vc.morph.p);
+    if (lvc_morphing() && !vc.morph.still) vc_put_photo(l), lvu_put_morph_bar(l, vc.morph.p);
 
     /* Embedded LVGL keyboard at bottom */
     if (vc.kb_on) lvkb_draw(l);

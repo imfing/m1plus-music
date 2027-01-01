@@ -180,18 +180,21 @@ def level_tests(ctx):
     expect(m.level() == 0 and m.titles()[0] == 'Alpha', 'Back: the Library')
     calls = m.back()
     expect('navigator_back' in names(calls), 'and Back there leaves')
-    # Scrolling a morphed book past its header cover skips reverse morph and slides back cleanly
+    # Scrolled past its cover, a book closes as ever, over a Library that has the book's cover from the start
     def long_book(mm):
         for p in range(1, 13): mm.put(f'{BR}/LongBook/{p:02d}_part.mp3', b'x')
     ml = opened(cardf=long_book)
     i = ml.titles().index('LongBook')
-    ml.tap_at(ml.x_of(i), ml.reach(i)); ml.settle()
+    y = ml.reach(i); ml.settle(); lib = ml.frame(); ml.tap_at(ml.x_of(i), y); ml.settle()
     ml.reach(10)
     off = ml.off()
-    ml.point('down', 30, 25); ml.tick(3); ml.point('up', 30, 25); ml.tick(2)
-    expect(off >= O['PH_COVER_Y'] + O['PH_COVER'] and ml.level() == 0 and ml.call(PSYMS['lvu_moving'], count=10000) == 0 and ml.call(PSYMS['lvh_busy'], count=10000) == 1,
-           f'scrolled morphed book skips reverse morph and slides back ({off}, level={ml.level()})')
+    ml.point('down', 30, 25); ml.tick(3); ml.point('up', 30, 25); way = []
+    while ml.level() == 1 and len(way) < 60: ml.tick(us=16667); way.append(ml.frame())
     ml.settle()
+    o = (y * W + 40) * 4
+    near = [sum(abs(a - b) for a, b in zip(f[o:o + 3], lib[o:o + 3])) for f in way]
+    expect(off >= O['PH_COVER_Y'] + O['PH_COVER'] and len(way) > 6 and ml.level() == 0, f'a scrolled book closes as one at its top ({off}, {len(way)}, level={ml.level()})')
+    expect(near[0] > 200 and near[len(near) // 2] < 100 and near[-1] == 0 and ml.frame() == lib, f'its cover is in the Library halfway, not a hole ({near})')
 
 
 def play_tests(ctx):

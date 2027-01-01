@@ -175,6 +175,7 @@ static struct {
     int kb_h, form_hit, modal_down; /* keyboard overlay height; inactive form row pressed (+1); modal Cancel pressed */
     struct {
         int on, want, rolling, local, done, back_ask;
+        int still; /* closing with the head scrolled away: its picture stays where the page below has it */
         int x, y, side, w, h;
         const unsigned *under;
         float p, v, behind;
@@ -275,7 +276,7 @@ static void on_bg_draw(lv_event_t *e) {
     lv_layer_t *l = lv_event_get_layer(e);
     if (morph_active()) {
         int bg_opa = (int)(clamp01(lst.morph.p / MORPH_SOLID) * 255);
-        int fw = lst.morph.w ? lst.morph.w : lst.morph.side;
+        int fw = lst.morph.still ? 0 : lst.morph.w ? lst.morph.w : lst.morph.side;
         int fh = lst.morph.h ? lst.morph.h : lst.morph.side;
         lvu_put_under_rect(l, lst.morph.under, lst.morph.x, lst.morph.y, fw, fh);
         if (bg_opa > 0) {
@@ -298,7 +299,7 @@ static void on_bg_draw(lv_event_t *e) {
 static void on_hero_draw(lv_event_t *e) {
     lv_layer_t *l = lv_event_get_layer(e);
     int tside, tx, ty, side, x, y, opa = 255;
-    if (!morph_active()) return;
+    if (!morph_active() || lst.morph.still) return;
     if (lst.m->head == LVL_ART && lst.m->art && lst.m->art->pic) {
         int sw = lst.morph.w ? lst.morph.w : DM_W;
         int sh = lst.morph.h ? lst.morph.h : DM_H;
@@ -2161,12 +2162,8 @@ static int morph_cover_visible(void) {
 
 int lvl_morph_close(void) {
     if (!lst.morph.on || lst.morph.done) return 0;
-    if (lst.morph.want && !morph_cover_visible()) {
-        if (lst.morph.local) lst.edge_pop = 1, lst.morph.on = 0;
-        return 0;
-    }
     if (lst.morph.want) {
-        lst.morph.want = 0, lst.morph.rolling = 1;
+        lst.morph.want = 0, lst.morph.rolling = 1, lst.morph.still = !morph_cover_visible();
         lst.s.coast = lst.s.down = lst.s.drag = 0;
         light(0);
         morph_sync();
@@ -2926,6 +2923,7 @@ void lvl_morph_again(const lvl_model *m, int off, int x, int y, int side, const 
     lvl_again(m, off);
     if (under && side > 0 && (m->head == LVL_CIRCLE || m->head == LVL_COVER) && m->pic) {
         lst.morph.on = 1, lst.morph.want = 1, lst.morph.local = 1, lst.morph.done = 0;
+        lst.morph.still = 0;
         lst.morph.back_ask = m->nav && m->nnav > 0 ? m->nav[0].ask : LVU_BACK;
         lst.morph.x = x, lst.morph.y = y, lst.morph.side = side, lst.morph.w = side, lst.morph.h = side;
         lst.morph.under = under;

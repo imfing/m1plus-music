@@ -38,7 +38,8 @@ static struct {
     lvu_scroll s;
     int drawn, up; /* the offset root was last drawn for; it is on the screen */
     float p, v, behind; /* how far it is open, its speed a ms */
-    int want, rolling, leaving;
+    int want, rolling;
+    int still; /* closing with the cover scrolled away: no cover flies back, the rest closes as ever */
     int (*from)(int *x, int *y, int *side);
     void (*closed)(void);
     unsigned then, press_at;
@@ -258,7 +259,7 @@ static void put_header(lv_layer_t *l, int y, float a) {
 
 static void put_cover(lv_layer_t *l) {
     int x, y, side, fx, fy, fside, opa = 255, r;
-    if (lvn_lent()) return; /* (Now Playing draws it) */
+    if (lvn_lent() || det.still) return; /* (Now Playing draws it, or it stays out of sight) */
     cover_place(&x, &y, &side);
     r = cover_radius(side);
     if (det.s.off > 0) opa = 255 - LV_MIN(det.s.off, AH_ART + 10) * 255 / (AH_ART + 10);
@@ -296,7 +297,7 @@ static void on_draw(lv_layer_t *l) {
         return;
     }
     if (det.standalone_morph && det.p < 1.0f)
-        lvu_put_under(l, lvu_host.morph.under, lvu_host.morph.x, lvu_host.morph.y, lvu_host.morph.side);
+        lvu_put_under(l, lvu_host.morph.under, lvu_host.morph.x, lvu_host.morph.y, det.still ? 0 : lvu_host.morph.side);
     put_ground(l, LVU_H, det.from ? (int)(part(det.p / SOLID) * 255) : 255);
     if (a > 0) {
         for (i = track_at(-oy); i < det.m->count && (y = oy + row_y(i)) - AB_DISC_H < LVU_H; ++i) {
@@ -313,7 +314,7 @@ static void on_draw(lv_layer_t *l) {
         if (!det.m->count) put_wait(l, oy + AH_HDR_H - 40 + det.two, a);
     }
     put_cover(l);
-    if (det.standalone_morph && det.p < 1.0f) lvu_put_morph_bar(l, det.p);
+    if (det.standalone_morph && det.p < 1.0f && !det.still) lvu_put_morph_bar(l, det.p);
     /* Soft top fade under navbar when scrolling, and navbar title once the header's title is under it */
     {
         int top_opa = LV_CLAMP(0, det.s.off * 255 / 12, 255) * (int)(a * 255) / 255;
@@ -371,7 +372,7 @@ static void on_root(lv_event_t *e) {
     int hit;
     if (c == LV_EVENT_DRAW_MAIN) on_draw(lv_event_get_layer(e));
     if (c == LV_EVENT_COVER_CHECK && (!det.from || det.p >= SOLID)) lvu_cover(e);
-    if (!det.want || det.leaving) return; /* (on its way out) */
+    if (!det.want) return; /* (on its way out) */
     if (c == LV_EVENT_PRESSED) {
         lv_indev_get_point(lvu_indev, &p);
         lv_anim_delete(&det.sw_x, NULL);
@@ -443,24 +444,17 @@ static void on_root(lv_event_t *e) {
     }
 }
 
-static int cover_at(int *x, int *y, int *side);
-static void gone(void);
-
 static void on_nav_tap(int ask) {
-    if (!det.want || det.leaving) return;
-    if (ask == LVU_BACK && det.closed) {
-        int x, y, side;
-        if (!cover_at(&x, &y, &side)) {
-            det.leaving = 1, det.hit = HIT_NONE, det.s.coast = det.s.down = det.s.drag = 0;
-            light(0);
-            lvu_ask(det.standalone_morph ? LVU_BACK : LVD_BACK, 0);
-        } else
-            lvd_close();
-    } else
+    if (!det.want) return;
+    if (ask == LVU_BACK && det.closed)
+        lvd_close();
+    else
         lvu_ask(ask, 0);
 }
 
 /* Opening and closing. */
+static int cover_at(int *x, int *y, int *side);
+
 static void nav_to(int no_more) {
     static const lvu_nav nav[3] = {{7, 44, LVU_BACK, "ah_nav_back", "ah_nav_back_down"},
                                    {NAV_VIEW_X, NAV_VIEW_W, LVD_MORE, "pod_nav_more", "pod_nav_more_down"},
@@ -503,14 +497,10 @@ void lvd_show(const lvd_model *m, int (*from)(int *x, int *y, int *side), void (
 void lvd_close(void) {
     int x, y, side;
     if (!det.up || !det.want) return;
-    if (!det.standalone_morph && det.closed && (det.leaving || !cover_at(&x, &y, &side))) {
-        if (lvu_host.slide) lvu_host.slide(-3);
-        det.want = 0, det.leaving = 0, det.s.coast = det.s.down = det.s.drag = 0;
-        light(0);
-        gone();
-        return;
-    }
-    det.want = 0, det.leaving = 0, det.s.coast = det.s.down = det.s.drag = 0;
+    det.still = !cover_at(&x, &y, &side);
+    if (det.still && det.closed && !det.standalone_morph)
+        det.closed(); /* (the page below shows its picture again from the start) */
+    det.want = 0, det.s.coast = det.s.down = det.s.drag = 0;
     light(0);
 }
 
@@ -518,8 +508,8 @@ void lvd_close(void) {
 static void beat(unsigned now) {
     lv_area_t a;
     det.beat_box.x2 = det.beat_box.x1;
-    if (!det.m->on || !det.want || det.leaving || det.p != 1 || det.rolling || det.s.down || det.s.coast ||
-        det.s.off != det.drawn || lvn_shown() || !beat_box(&a))
+    if (!det.m->on || !det.want || det.p != 1 || det.rolling || det.s.down || det.s.coast || det.s.off != det.drawn ||
+        lvn_shown() || !beat_box(&a))
         return;
     det.beat_box = a;
     if (now - det.beat_at < BEAT_MS) return;
@@ -530,7 +520,7 @@ static void beat(unsigned now) {
 
 static void gone(void) {
     lv_anim_delete(&det.sw_x, NULL);
-    det.up = 0, det.leaving = 0, det.p = det.v = 0, det.sw_on = det.sw_item = det.sw_x = 0;
+    det.up = 0, det.p = det.v = 0, det.sw_on = det.sw_item = det.sw_x = 0;
     if (!det.standalone_morph)
         lv_obj_set_hidden(det.root, 1); /* (else it draws the page below until its window goes) */
     if (det.closed) det.closed();
@@ -541,7 +531,7 @@ void lvd_step(void) {
     unsigned now = lvu_host.now_ms(), dt = LV_MIN(now - det.then, 64), go;
     int bar;
     lvn_step();
-    if (!det.up || det.leaving) return;
+    if (!det.up) return;
     det.then = now;
     if (det.p != (float)det.want || det.v != 0) {
         if (!det.rolling) det.behind = 1000.0f / 60 - (float)dt;
@@ -582,7 +572,7 @@ int lvd_moving(void) {
            (det.up && (det.rolling || det.s.drag || det.s.coast || det.sw_on || lv_anim_get(&det.sw_x, NULL) != NULL));
 }
 
-int lvd_off(void) { return det.up && det.want && !det.leaving ? LV_MAX(det.s.off, 0) : -1; }
+int lvd_off(void) { return det.up && det.want ? LV_MAX(det.s.off, 0) : -1; }
 
 void lvd_stand(int off) {
     if (!det.up) return;
@@ -595,7 +585,7 @@ int lvd_shown(void) { return det.up ? (int)(part(det.p) * LVU_SHOWN) : 0; }
 
 /* Where Now Playing's cover comes from and goes back to: the header's, unless it is scrolled away. */
 static int cover_at(int *x, int *y, int *side) {
-    if (!det.up || !det.want || det.leaving) return 0;
+    if (!det.up || !det.want) return 0;
     cover_place(x, y, side);
     return *y + *side > LVU_NAV_H;
 }

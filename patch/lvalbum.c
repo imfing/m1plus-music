@@ -784,8 +784,6 @@ void lvt_act(int what, int arg) {
         lvt_more();
     else if (what == LVD_PLAYER) {
         if (!lvp_now(lvt.win, -1)) m1_open_now_playing();
-    } else if (what == LVD_BACK) {
-        lvd_close();
     } else if (what == LVD_MENU && arg >= 0 && arg < lvt.m.count && lvt_fresh()) {
         lvt.rm.no_album = 1;
         rowmenu_open_src(&lvt.rm, arg, lvt_rec(arg), lvt_add_one, lvt.s.src);

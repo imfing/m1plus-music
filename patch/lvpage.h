@@ -398,7 +398,6 @@ enum {
     LVD_MENU, /* arg: the track */
     LVD_MORE, /* the navbar's "..." */
     LVD_PLAYER,
-    LVD_BACK, /* close without reverse cover morph (in-window horizontal slide-out) */
     LVD_CLOSED, /* it is gone from over the list */
     LVD_SWIPE_R, /* arg: track swiped right (Play Next) */
     LVD_SWIPE_L /* arg: track swiped left (Favorite toggle) */

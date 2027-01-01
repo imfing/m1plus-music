@@ -1043,7 +1043,7 @@ def cover_way_tests(ctx):
             expect(home == was, f'{what}: and it is as it was left ({light})')
             m.destroy()
 
-    # Scrolling far down hides the header cover: Back skips the reverse morph and slides back cleanly
+    # Scrolled past its head, a page closes as ever, but no cover flies: the tile has its picture from the first frame on
     def long_site(url, opts):
         if '/playlists/' in url and '/items' in url:
             return {'code': 200, 'body': json.dumps({'items': [
@@ -1058,6 +1058,7 @@ def cover_way_tests(ctx):
                  'album': {'id': 5, 'title': 'B', 'cover': COVER_ID % 1}}
                 for i in range(18)]}).encode()}
         return site(url, opts)
+    def spot(frame, x, y): i = (y * L.W + x) * 4; return frame[i:i + 3]
     for x, y, what in ((220, T + 24, 'a scrolled playlist'), (220, T + 78, 'a scrolled album'), (60, T + 24, 'a scrolled artist')):
         m = LVTD(signed_in=True); m.wifi = 4; m.curl_site = long_site; m.thread = None; wins[:] = [L.WIN]
         for i in range(8): m.fetched(i, 8, bytes((20 * i + 30, 90, 200 - 20 * i, 255)) * 64)
@@ -1065,8 +1066,12 @@ def cover_way_tests(ctx):
         grew = go(m, x, y); rest(m)
         for _ in range(3): drag(m, 160, 420, 160, 80, hold=200_000); m.settle()
         way = back(m); closing = m.call(PSYMS['lvu_morph_closing'], count=10000); home = rest(m)
-        expect(grew == 1 and len(way) == 1 and closing == 0 and home == was,
-               f'{what} off-screen cover skips reverse morph ({grew}, {len(way)}, {closing})')
+        tile = (30 if x == 60 else 186, y)
+        near = [sum(abs(a - b) for a, b in zip(spot(f, *tile), spot(was, *tile))) for f in way]
+        expect(grew == 1 and len(way) > 6 and closing == 1 and home == was,
+               f'{what} closes as one at its top ({grew}, {len(way)}, {closing})')
+        expect(near[-1] == 0 and all(a + 2 >= b for a, b in zip(near, near[1:])) and off(way[-1], was) == 0,
+               f'{what}: no cover in flight ({near}, {off(way[-1], was)})')
         m.destroy()
 
     # What is no picture slides in; an artist under an album still knows where it came from
