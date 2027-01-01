@@ -101,6 +101,8 @@ Sent listens archive to `.scrobbler.log.sent` and permanently rejected entries t
 
 Open **Tidal** from the menu over Wi-Fi. You need a Tidal subscription. Tracks can be streamed, cached automatically as you listen, or downloaded to the card for offline playback.
 
+<!-- shots: tidal-for-you:For You, tidal-discover:Discover, tidal-collection:Collection | From left: the three views of Tidal's home: For You, Discover and Collection. -->
+
 1. Tap **Sign In** and scan the QR code with your phone, or open the address shown in a browser.
 2. Confirm there. The player signs in by itself and loads your collection. If the code has expired, tap **Try Again** for a new one.
 

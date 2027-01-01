@@ -69,6 +69,57 @@ def subsonic_signin(h):
     text('https://music.example.com'); m.tap_at(*N.KB_GO_XY); m.settle(); text('demo'); m.tap_at(*N.KB_GO_XY); m.settle(); text('hunter'); return F.rest(m)
 
 
+# ---- Tidal
+TIDAL = ['After Hours', 'Currents', 'Future Nostalgia', 'IGOR', 'Rumours', 'Lover', 'In Rainbows', 'Hotel California', 'Loud', 'Golden Hour', 'Evolve', 'SOS',
+         'Random Access Memories', 'Hounds of Love', 'Happier Than Ever', 'Homogenic', 'Abbey Road', 'Hot Pink', 'channel ORANGE', 'Off the Wall']   # (an entry's cover is its place here)
+TIDAL_ARTISTS = ['Dua Lipa', 'Tame Impala']
+
+
+def tidal(h, tab):
+    """Tidal's home on one of its views: 0 For You, 1 Discover, 2 Collection."""
+    T = h.sibling('tidal'); albums = [(n, F.album_of(n)[1]) for n in TIDAL]
+
+    def some(kind, places, names=None):
+        """Entries of one kind with the covers of these places; names: (title, line under it) in place of the album's own."""
+        out = []
+        for i, p in enumerate(places):
+            x = T.v2_items(kind, [names[i] if names else albums[p]], p)[0]; d = x['data']; cover = T.COVER_ID % p
+            if kind == 'TRACK': d['album']['cover'] = cover
+            else: d[{'ALBUM': 'cover', 'PLAYLIST': 'squareImage', 'ARTIST': 'picture'}[kind]] = cover
+            out.append(x)
+        return out
+    first = len(albums)   # (the artists' photos come after the covers)
+    for_you = [T.v2_group('SHORTCUT_LIST', '', some('ARTIST', [first], [(TIDAL_ARTISTS[0], '')]) + some('ALBUM', [1]) + some('PLAYLIST', [3], [('Late Night Drive', '')]) + some('ALBUM', [4])
+                          + some('ARTIST', [first + 1], [(TIDAL_ARTISTS[1], '')]) + some('ALBUM', [6]), more=False),
+               T.v2_group('COMPACT_GRID_CARD', 'Recently played', some('ALBUM', [0, 9, 2, 12, 5])), T.v2_group('HORIZONTAL_LIST', 'Albums you may like', some('ALBUM', [13, 15, 7, 10]))]
+    tracks = [(album[5][0][0], album[1]) for album in map(F.album_of, TIDAL)]
+
+    def site(url, opts):
+        answer = lambda items: json.dumps({'totalNumberOfItems': len(items), 'items': items}).encode(); data = lambda *a: [x['data'] for x in some(*a)]
+        if '/home/feed/static' in url: body = json.dumps({'uuid': 'u', 'page': {'cursor': None}, 'items': for_you}).encode()
+        elif '/home/feed/editorial' in url: body = json.dumps({'uuid': 'u', 'page': {'cursor': None}, 'items': []}).encode()
+        elif '/featured/' in url and '/albums' in url: body = answer(data('ALBUM', [14, 11, 17, 8, 10] if '/new/' in url else [0, 2, 5]))
+        elif '/featured/' in url and '/tracks' in url: body = answer(data('TRACK', [2, 12, 7, 18, 19], [tracks[p] for p in (2, 12, 7, 18, 19)]))
+        elif '/favorites/albums' in url: body = answer([{'item': x} for x in data('ALBUM', [16, 1, 3, 13, 6])])
+        else: body = T.EMPTY_BODY
+        return {'code': 200, 'body': body}
+
+    m = F.machine(T.LVTD, signed_in=True); m.curl_site = site; m.thread = None
+    for i, im in enumerate([F.cover(n) for n in TIDAL] + [M.artist_photo(n) or F.cover('Parachutes') for n in TIDAL_ARTISTS]): m.fetched(i, *F.raw(im, 320)[1:])
+    m.call(h.PSYMS['lvtd_root_open'], count=T.BIG); T.arrive(m)
+    if tab: m.tap_at(T.TAB_X[tab], T.TAB_Y)
+    for _ in range(4): T.arrive(m)
+    return F.rest(m)
+
+
+@live
+def tidal_for_you(h): return tidal(h, 0)
+@live
+def tidal_discover(h): return tidal(h, 1)
+@live
+def tidal_collection(h): return tidal(h, 2)
+
+
 @live
 def scrobble_settings(h):
     U = h.sibling('scrobup'); accounts = U.ini(name='demo') + '\n[LASTFM]\nUSER=demo\nPASSWORD=secret\nAPI_KEY=key\nAPI_SECRET=secret\n'
@@ -223,6 +274,7 @@ def sections_settings(h): return editor(h, 'lvedit_sections_open')[0]
 
 
 SHOTS = {'stats-week': stats_week, 'stats-top': stats_top, 'stats-home': stats_home, 'sections-settings': sections_settings, 'mainmenu-drag': mainmenu_drag, 'radio': radio, 'radio-np': radio_np,
-         'subsonic-root': subsonic_root, 'subsonic-folders': subsonic_folders, 'subsonic-signin': subsonic_signin, 'scrobble-settings': scrobble_settings, 'wifi-transfer': wifi_transfer,
+         'subsonic-root': subsonic_root, 'subsonic-folders': subsonic_folders, 'subsonic-signin': subsonic_signin, 'tidal-for-you': tidal_for_you, 'tidal-discover': tidal_discover, 'tidal-collection': tidal_collection,
+         'scrobble-settings': scrobble_settings, 'wifi-transfer': wifi_transfer,
          'wifi-settings': wifi_settings, 'bluetooth-settings': bluetooth_settings, 'appearance': appearance, 'accent-picker': accent_picker, 'led-settings': led_settings,
          'battery-history': battery_history, 'battery-activity': battery_activity, 'settings': settings, 'settings-library': settings_library, 'storage': storage, 'files': files}
