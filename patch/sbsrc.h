@@ -28,7 +28,7 @@ int sbs_playing(const char *id);
 void sbs_dl_resume(
     void); /* the Subsonic root page (its open, and Wi-Fi coming back while it is up): downloads that wait with no worker running start again (sba_dl_resume), with the keep-awake timer */
 void sbs_dl_cancel_all(
-    void); /* every waiting download goes, and the tracks a Download Album / Playlist has yet to queue (Clear, Sign Out, another server or user) */
+    void); /* every waiting download goes, and the tracks an album's or a playlist's Download has yet to queue (Clear, Sign Out, another server or user) */
 void *sbs_playlist_scan(
     const lib_src_t *s,
     void *

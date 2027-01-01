@@ -55,7 +55,7 @@ way. After a restart the memory-playback record resumes in stock order.
 A genre, Hi-Res and Recently Added (`lsg_view_file`) show their songs or their albums. The rows under the view in
 the card belong to that view alone. Recently Added's own rules: [recent-albums](recent-albums.md). TIDAL's Downloads
 have both views too: their albums are the source's, not the library's, and their songs have two orders more, Release
-Date and Recently Added (their default).
+Date and Recently Added (their default). Their orders are behind the card's **Sort**: the card has no room for them.
 
 - **Songs view** (default): `songs_sort` orders a genre and Hi-Res in place in the stock list, so Select, Delete
   and Add to Playlist use the order shown.
@@ -223,7 +223,7 @@ Stock's multi-select **Add to Playlist** and **Delete** run on a selection made 
 `songs_open_src` / `songs_open_src_in` (`patch/libsrc.h`) open this page on a server's songs, favorites,
 downloads, or a playlist's or artist's tracks ([server lists](lvgl-lists.md#a-servers-lists)). The class is
 `0xf001` with the source set, so the sort card, `*pdeq_showlist`, delete and add do not apply, and there is no
-Select. A source playlist's "..." card has **Download Playlist** once loaded. Sections and the rail show only
+Select. A source playlist's "..." card has **Download** once loaded. Sections and the rail show only
 when `src->complete` is NULL or 1; a growing paged list has no song count either. Downloaded's rows still to
 download form a "Downloading" section with a Clear button ([subsonic](subsonic.md) "Downloads"). A source artist's
 All Songs has the album as the grey line.

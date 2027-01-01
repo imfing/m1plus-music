@@ -214,7 +214,7 @@ static struct {
                          * cuts it off does not cost another playbackinfo request (TIDAL limits those) */
     char dl_dash_id[TD_ID];
     unsigned dl_dash_when;
-    volatile unsigned dl_gen;
+    volatile unsigned dl_gen, dl_done_gen;
     unsigned cov_bad[TD_COV_BAD], cov_bad_at; /* covers that did not come */
     struct {
         unsigned key;
@@ -313,6 +313,13 @@ static void td_dl_bump(void) {
     __sync_synchronize();
     ++td.dl_gen;
     td_mark();
+}
+
+/* The finished downloads changed, not only what the queue shows. */
+static void td_dl_bump_done(void) {
+    __sync_synchronize();
+    ++td.dl_done_gen;
+    td_dl_bump();
 }
 
 static void td_ensure_loaded(void) {
@@ -1355,7 +1362,7 @@ static void td_dl_read_locked(void) {
         td.acache_n = td.acache_ready = 0;
         td.dl_loaded = 0;
         td_unlock();
-        td_dl_bump();
+        td_dl_bump_done();
     }
     td.dl_sig_ok = td_dl_sig(td.dl_sig);
     fd = open(TD_DL_IDX, O_RDONLY, 0);
@@ -1482,7 +1489,7 @@ static int td_dl_record_done_locked(const td_track_t *t, const char *fname, unsi
         td_unlock();
         return TD_NET;
     }
-    td_dl_bump();
+    td_dl_bump_done();
     return 0;
 }
 
@@ -1495,6 +1502,7 @@ static int td_dl_record_done(const td_track_t *t, const char *fname, unsigned fs
 }
 
 unsigned tda_dl_gen(void) { return td.dl_gen; }
+unsigned tda_dl_done_gen(void) { return td.dl_done_gen; }
 
 static int td_dl_q_ensure_locked(void) {
     if (!td.dl_q) td.dl_q = (td_dl_q_t *)calloc(TD_DL_QMAX, sizeof *td.dl_q);
@@ -1584,7 +1592,7 @@ int tda_dl_clear(void) {
     if (td_dl_save_disk() != 0) failed = 1;
     td_dl_io_unlock();
     td_dlq_changed();
-    td_dl_bump();
+    td_dl_bump_done();
     return failed ? -1 : 0;
 }
 
@@ -1641,12 +1649,13 @@ int tda_download_row(const char *id, int *pct, int *offline) {
     return st;
 }
 
-int tda_dl_path(const char *id, char *out, unsigned cap) {
+/* TD_AF_OK, or what is wrong with the file, left in out; out is empty when it is no finished download. */
+static int td_dl_look(const char *id, char *out, unsigned cap) {
     char fname[64];
     unsigned expect_sz = 0;
     int idx;
     if (out && cap) out[0] = 0;
-    if (!id || !id[0] || !out || cap < 64 || !m1_card_mounted()) return 0;
+    if (!id || !id[0] || !out || cap < 64 || !m1_card_mounted()) return TD_AF_IOERR;
     td_ensure_loaded();
     td_dl_ensure_loaded();
     fname[0] = 0;
@@ -1657,18 +1666,22 @@ int tda_dl_path(const char *id, char *out, unsigned cap) {
         expect_sz = td.dl_done[idx].size;
     }
     td_unlock();
-    if (!fname[0]) return 0;
+    if (!fname[0]) return TD_AF_IOERR;
     snprintf(out, cap, "%s/%s", TD_DL_DIR, fname);
-    {
-        int vres = td_audio_file_valid(out, expect_sz, (long *)0);
-        if (vres == TD_AF_OK) return 1;
-        if (vres == TD_AF_CORRUPT) {
-            /* File confirmed missing or corrupted on SD card: prune stale manifest entry cleanly. */
-            unlink(out);
-            (void)tda_dl_remove(id);
-        }
+    return td_audio_file_valid(out, expect_sz, (long *)0);
+}
+
+int tda_dl_file(const char *id, char *out, unsigned cap) { return td_dl_look(id, out, cap) == TD_AF_OK; }
+
+int tda_dl_path(const char *id, char *out, unsigned cap) {
+    int r = td_dl_look(id, out, cap);
+    if (r == TD_AF_OK) return 1;
+    if (r == TD_AF_CORRUPT) {
+        /* File confirmed missing or corrupted on SD card: prune stale manifest entry cleanly. */
+        unlink(out);
+        (void)tda_dl_remove(id);
     }
-    out[0] = 0;
+    if (out && cap) out[0] = 0;
     return 0;
 }
 
@@ -1792,7 +1805,7 @@ int tda_dl_remove(const char *id) {
     (void)td_dl_save_disk();
     td_dl_io_unlock();
     td_dlq_changed(); /* or the removed track, still in the file, would be fetched again after a restart */
-    td_dl_bump();
+    td_dl_bump_done();
     return 0;
 }
 
@@ -1835,7 +1848,7 @@ int tda_dl_remove_album(const char *album_id) {
     }
     if (removed > 0) (void)td_dl_save_disk();
     td_dl_io_unlock();
-    if (removed > 0) td_dlq_changed(), td_dl_bump();
+    if (removed > 0) td_dlq_changed(), td_dl_bump_done();
     return removed > 0 ? removed : -1;
 }
 

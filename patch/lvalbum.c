@@ -743,10 +743,10 @@ static void lvt_more(void) {
         int td_dl_alb = lvt.s.src == &lib_td && lvt.row && tds_is_dl_album(deque_at(lvt.row, 0));
         if (lvt_has_artist()) rows[n++] = (rowmenu_row_t){"Go to Artist", "pod_ic_vsartist", RMA_ARTIST};
         if (td_dl_alb && lvt.m.count) {
-            rows[n++] = (rowmenu_row_t){"Export", "pod_ic_export", RMA_EXPORT};
+            rows[n++] = (rowmenu_row_t){"Export", "pod_ic_vsexport", RMA_EXPORT};
             rows[n++] = (rowmenu_row_t){"Remove Download", "pod_ic_sh_trash", RMA_DELETE_DL};
         } else if ((lvt.s.src->caps & LS_CAP_DOWNLOAD) && lvt.m.count)
-            rows[n++] = (rowmenu_row_t){"Download Album", "pod_ic_vsdownload", RMA_SELECT};
+            rows[n++] = (rowmenu_row_t){"Download", "pod_ic_vsdownload", RMA_SELECT};
         if (lvt.s.src == &lib_td) rows[n++] = (rowmenu_row_t){"Album Info", "rm_ic_info", RMA_INFO};
         if (lvt.s.src->caps & LS_CAP_FAV_ITEM) {
             ls_row_t x;

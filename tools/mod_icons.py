@@ -979,7 +979,7 @@ SONGS_IMAGES = {'sg_play': ('play:filled', WHITE, 14, 16), 'sg_shuffle': ('shuff
                 'pod_ic_vsfolder': ('folder-plus', WHITE, None, 20),   # the Files page's New Folder (patch/lvfiles.c)
                 'pod_ic_vscancel': ('x', WHITE, None, 20),   # the Podcasts card while a refresh runs (patch/lvpods.c)
                 'pod_ic_vsrefresh': ('refresh-cw', WHITE, None, 20), 'pod_ic_vsserver': ('server', WHITE, None, 20),   # the Subsonic root's "..." card (patch/ndroot.c): Sync Now, Server Settings
-                'pod_ic_vsdownload': ('download', WHITE, None, 20),   # the Subsonic album page's "..." card (patch/lvalbum.c): Download Album
+                'pod_ic_vsdownload': ('circle-arrow-down', WHITE, None, 20), 'pod_ic_vsexport': ('file-output', WHITE, None, 20),   # a server's album and playlist "..." cards (patch/lvalbum.c, patch/lvsongs.c): Download, Export
                 'pod_ic_vsadd': ('list-plus', WHITE, None, 20), 'pod_ic_vsnext': ('list-start', WHITE, None, 20), 'pod_ic_vsafter': ('list-end', WHITE, None, 20),   # the library album page's "..." popup (patch/lvalbum.c): Add to Playlist, Play Next, Play After
                 'pod_ic_vspin': ('pin', WHITE, None, 20), 'pod_ic_vsunpin': ('pin-off', WHITE, None, 20),   # a playlist's "..." card (patch/songs.c): Pin Playlist / Unpin Playlist
                 'pod_ic_vsclean': ('broom', WHITE, None, 20),   # a playlist's "..." card (patch/songs.c): Clean Up

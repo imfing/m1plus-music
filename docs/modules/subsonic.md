@@ -40,7 +40,7 @@ file's. DSD never streams: it plays only after a download.
 - **Row sheet:** Play Next, Play After, Download / Cancel / Remove Download, Favorite (the server's star), Get Info
   ([songinfo](songinfo.md), from the cache).
 - **DSD confirm:** tapping an undownloaded DSD track asks "Download to Play?".
-- **Download Album / Playlist** (the page's "..."): queues each track neither on the card nor waiting (failed ones
+- **Download** of an album or a playlist (the page's "..."): queues each track neither on the card nor waiting (failed ones
   are retried). A large list is queued across UI ticks, ends in one toast, and Clear, Sign Out or a changed login
   stops it.
 

@@ -39,7 +39,7 @@
 #define NL_DL_MS 20u /* pause between batch ticks */
 #define NL_DL_SET (2 * SBA_DLMAX) /* slots of the set of a batch's ids: never more than half full */
 
-/* The tracks of a Download Album / Playlist not queued yet (list NULL: no batch). */
+/* The tracks of an album's or a playlist's Download not queued yet (list NULL: no batch). */
 typedef struct {
     void *list; /* their records (owned deque) */
     unsigned at, queued, timer; /* cursor in list, tracks queued so far, the tick */
@@ -904,7 +904,7 @@ static int nl_why(int code) {
     return code;
 }
 
-/* The one toast for Download Album / Download Playlist when a batch ends. */
+/* The one toast for an album's or a playlist's Download when a batch ends. */
 static void nl_dl_toast(int code, unsigned queued) {
     char msg[96];
     if (queued) nl_awake_arm(); /* the tick holds the device awake while the files come */
@@ -1056,7 +1056,7 @@ static void nl_batch_add(nl_batch_t *b, void *src, unsigned from) {
     free(set);
 }
 
-/* Download Album / Download Playlist: every track of the page's list that is not on the card and not waiting or
+/* An album's or a playlist's Download: every track of the page's list that is not on the card and not waiting or
  * running is queued, in list order, with the one toast. Already-downloaded and queued tracks are skipped in memory
  * before reading any album index; large lists defer remaining tracks across UI ticks so the UI stays responsive. If a
  * deferred batch is already running, the tracks it does not hold yet are appended to it so neither list is dropped and the final toast

@@ -96,7 +96,7 @@ and Shuffle "Can't play", a song whose file is gone "File not found".
   ([recent-albums](recent-albums.md)): a hold on an album (not All Songs or "Unknown Album") opens the album sheet, run
   by `pins_album_act`. Add to Playlist marks all the album's tracks and opens the [picker](picker.md).
 - **Album page "..."** (`lvt_more`): Select | Pin / Unpin Album, Add to Playlist | Play Next, Play After. No pin row for
-  an untitled album; a source's page has Download Album only.
+  an untitled album; a source's page has Download only.
 - **Recently Played** on Home has the same sheet ([recent](recent.md)).
 
 **Song pins:** key = FNV-1a of the path, case kept. A CUE image's tracks share the file, so a song is path and

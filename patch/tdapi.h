@@ -446,11 +446,14 @@ int tda_cache_size_set(int i);
 int tda_cache_pruning(void);
 /* Offline downloads (pinned on SD card under /mnt/mmc/.m1plus/tidal/downloads/, never LRU-evicted). */
 enum { TD_DL_NONE = 0, TD_DL_WAIT, TD_DL_ACTIVE, TD_DL_DONE };
-unsigned tda_dl_gen(void);
+unsigned tda_dl_gen(void); /* moves with the queue too, at every percent */
+unsigned tda_dl_done_gen(void); /* only when a finished download comes or goes */
 void tda_dl_stats(unsigned *kb_out, int *count_out);
 int tda_dl_clear(void);
 int tda_dl_state(const char *id, int *pct_out);
+/* 1: the finished download's file. One that is not as it was saved is removed, with its entry and lyrics. */
 int tda_dl_path(const char *id, char *out, unsigned cap);
+int tda_dl_file(const char *id, char *out, unsigned cap); /* the same, and removes nothing */
 int tda_dl_add(const td_track_t *track);
 int tda_dl_cancel(const char *id);
 int tda_dl_cancel_all(void);

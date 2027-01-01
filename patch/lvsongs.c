@@ -30,6 +30,7 @@
 #include "upnext.h"
 #include "sbsrc.h"
 #include "tdapi.h"
+#include "tdexport.h"
 #include "tdsrc.h"
 #include "lvtd.h"
 #include "songs.h"
@@ -58,6 +59,7 @@ enum {
     LSG_FIND,
     LSG_FAV,
     LSG_TD_RENAME,
+    LSG_EXPORT,
     LSG_ORDER, /* + SONGS_BY_* */
     LSG_VIEW = LSG_ORDER + LSG_ORDERS, /* + the ids of lva_choices */
     LSG_PL_SORT = LSG_VIEW + LVA_CHOICES,
@@ -1213,28 +1215,50 @@ static void lsg_head_tap(int name) {
     plcpage_open(lsg.l.pl_id, lsg.name, key, nk);
 }
 
-/* The card of a list with two views: which, then what that view alone has. */
-static void lsg_views_card(void) {
+/* The orders of the view shown, the one in use ticked. How many, at most LVA_CHOICES. */
+static int lsg_view_orders(lvl_choice *c) {
     static const char *const word[LSG_ORDERS] = {"Title", "Artist", "Album", "Release Date", "Recently Added"};
-    int i, k, n = 2, dl = lsg_td_dl(), orders = dl ? LSG_ORDERS : SONGS_ORDERS;
-    lvl_choice c[LVA_CHOICES + 2] = {LVS_CHOICE("Albums", "pod_ic_vsalbums", LSG_ALBUMS, 1 + lsg.rv, 0),
-                                     LVS_CHOICE("Songs", "pod_ic_vssongs", LSG_SONGS, 1 + !lsg.rv, 0)};
+    int i, k, n = 0, dl = lsg_td_dl(), orders = dl ? LSG_ORDERS : SONGS_ORDERS;
+    if (!lsg_sorts()) return 0;
+    if (lsg.rv) {
+        lvl_choice all[LVA_CHOICES];
+        for (i = 0, k = lva_choices(&lsg.v, all, LSG_VIEW, LVA_SORTS, 1); i < k; ++i)
+            if (all[i].id < LSG_VIEW + CC_SORT_MODES) c[n++] = all[i];
+        return n;
+    }
+    for (i = 0; i < orders; ++i) {
+        k = dl ? (i + LSG_BY_ADDED) % LSG_ORDERS : i; /* (its own order comes first) */
+        c[n] = (lvl_choice)LVS_CHOICE(word[k], (const char *)0, (short)(LSG_ORDER + k),
+                                      (unsigned char)(1 + (k == lsg.by)), !i);
+        if (k == lsg.by)
+            c[n].sub = k >= SONGS_BY_YEAR ? (lsg.byrev ? TR("Oldest First") : TR("Newest First"))
+                       : lsg.byrev        ? TR("Z–A")
+                                          : TR("A–Z");
+        ++n;
+    }
+    return n;
+}
+
+/* The card of a list with two views: which, then what that view alone has. Downloads have more than the screen has
+ * room for, so their orders are a card of their own. */
+static void lsg_views_card(void) {
+    int i, k, n = 2, dl = lsg_td_dl();
+    lvl_choice by[LVA_CHOICES],
+        c[LVA_CHOICES + 3] = {LVS_CHOICE("Albums", "pod_ic_vsalbums", LSG_ALBUMS, 1 + lsg.rv, 0),
+                              LVS_CHOICE("Songs", "pod_ic_vssongs", LSG_SONGS, 1 + !lsg.rv, 0)};
     if (dl) c[1].label = TR("Tracks");
-    if (lsg.rv)
-        n += lva_choices(&lsg.v, c + n, LSG_VIEW, lsg_sorts() ? LVA_SORTS : 0, 1);
-    else {
-        for (i = 0; lsg_sorts() && i < orders; ++i) {
-            k = dl ? (i + LSG_BY_ADDED) % LSG_ORDERS : i; /* (its own order comes first) */
-            c[n] = (lvl_choice)LVS_CHOICE(word[k], (const char *)0, (short)(LSG_ORDER + k),
-                                          (unsigned char)(1 + (k == lsg.by)), !i);
-            if (k == lsg.by)
-                c[n].sub = k >= SONGS_BY_YEAR ? (lsg.byrev ? TR("Oldest First") : TR("Newest First"))
-                           : lsg.byrev        ? TR("Z–A")
-                                              : TR("A–Z");
-            ++n;
-        }
-        if (!lsg.s.src) c[n++] = (lvl_choice)LVS_CHOICE("Select", "pod_ic_vsselect", LSG_SELECT, 0, 1);
-        if (dl && lsg.count) c[n++] = (lvl_choice)LVS_CHOICE("Search", "pod_ic_vssearch", LSG_FIND, 0, 1);
+    if (lsg.rv) n += lva_choices(&lsg.v, c + n, LSG_VIEW, 0, 1);
+    k = lsg_view_orders(by);
+    if (!dl) {
+        for (i = 0; i < k; ++i) c[n++] = by[i];
+        if (!lsg.rv && !lsg.s.src) c[n++] = (lvl_choice)LVS_CHOICE("Select", "pod_ic_vsselect", LSG_SELECT, 0, 1);
+    } else if (lsg.m.count) {
+        c[n] = (lvl_choice)LVS_CHOICE("Sort", "pod_ic_vssort", LSG_PL_SORT, 0, 1);
+        for (i = 0; i < k; ++i)
+            if (by[i].tick == 2) c[n].sub = by[i].label;
+        ++n;
+        if (!lsg.rv) c[n++] = (lvl_choice)LVS_CHOICE("Search", "pod_ic_vssearch", LSG_FIND, 0, 1);
+        c[n++] = (lvl_choice)LVS_CHOICE("Export", "pod_ic_vsexport", LSG_EXPORT, 0, (unsigned char)lsg.rv);
     }
     lvm_card(c, n, LVL_PICK);
 }
@@ -1333,7 +1357,7 @@ static void lsg_card(void) {
             c[n++].sub = TR(lsg_pl_sort_word[lsg.pl_sort]);
             if (lsg_td_adds()) c[n++] = (lvl_choice)LVS_CHOICE("Add to Playlist", "pod_ic_vsadd", LSG_ADD, 0, 1);
             if (lsg.s.src->caps & LS_CAP_DOWNLOAD)
-                c[n++] = (lvl_choice)LVS_CHOICE("Download Playlist", "pod_ic_vsdownload", LSG_DOWNLOAD, 0, 1);
+                c[n++] = (lvl_choice)LVS_CHOICE("Download", "pod_ic_vsdownload", LSG_DOWNLOAD, 0, 1);
         }
         if (lsg_can_fav_playlist()) {
             ls_row_t x;
@@ -1473,6 +1497,8 @@ static void lsg_pick(int id) {
         rowmenu_upnext_toast(upnext_add(lsg.list, id == LSG_AFTER), id == LSG_AFTER);
     } else if (id == LSG_DOWNLOAD) {
         if (lsg.s.src && lsg.s.src->act && lsg.count) lsg.s.src->act(lsg.s.src, lsg.list, LS_ACT_DOWNLOAD_ALL);
+    } else if (id == LSG_EXPORT) {
+        (void)lvtdx_open((const char *)0);
     } else if (id == LSG_FAV) {
         if (lsg_can_fav_playlist()) {
             ls_row_t x;
@@ -1491,7 +1517,11 @@ static void lsg_pick(int id) {
     } else if (id == LSG_ALBUMS || id == LSG_SONGS)
         lsg_view(id == LSG_ALBUMS);
     else if (id == LSG_PL_SORT) {
-        if (lsg_playlist() && lsg.count && !lsg.selecting) lsg_pl_sort_card();
+        if (lsg_td_dl()) {
+            lvl_choice c[LVA_CHOICES];
+            lvm_card(c, lsg_view_orders(c), LVL_PICK);
+        } else if (lsg_playlist() && lsg.count && !lsg.selecting)
+            lsg_pl_sort_card();
     } else if (id >= LSG_PL_BY && id < LSG_PL_BY + PL_SORT_COUNT) {
         int k = id - LSG_PL_BY;
         lsg.pl_rev = k == lsg.pl_sort ? !lsg.pl_rev : 0;

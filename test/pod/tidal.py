@@ -2542,8 +2542,8 @@ def navigation_tests(ctx):
            f'TIDAL album track sheet omits Go to Album and includes Download, Add to Playlist, Go to Track Radio + Go to Artist ({L.menu(m)})')
     m.tap_at(160, 60); m.tick(20)
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.tick(20)
-    expect(L.menu(m) == ['Go to Artist', 'Download Album', 'Album Info', 'Favorite'],
-           f'TIDAL album "..." offers Go to Artist, Download Album, Album Info and Favorite ({L.menu(m)})')
+    expect(L.menu(m) == ['Go to Artist', 'Download', 'Album Info', 'Favorite'],
+           f'TIDAL album "..." offers Go to Artist, Download, Album Info and Favorite ({L.menu(m)})')
     go_urls.clear(); m.thread = None
     L.pick(m, 'Go to Artist')
     _drain(m); m.settle(); m.tick(20)
@@ -2763,7 +2763,7 @@ def recovery_tests(ctx):
             return
         return orig_h2(u, address, size, ud)
     m._hook = busy_hook
-    m.call(PSYMS['lvta_act'], a0=210, a1=12, count=BIG)  # LVC_TAP=210, row 12=LVTA_IT_SIGNOUT
+    m.call(PSYMS['lvta_act'], a0=210, a1=_settings_row(m, 'Sign Out'), count=BIG)  # LVC_TAP=210
     m.clock += 500
     m.tick(4)
     expect(len(toasts) >= 1 and m.call(PSYMS['lvh_is_top'], count=BIG) == 1,
@@ -3322,7 +3322,7 @@ def playlist_add_all_tests(ctx):
         m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
     for what in ('track', 'artist', 'mix'):
         words = page(what)
-        expect('Add to Playlist' in words and 'Download Playlist' in words, f'{what}: the menu has Add to Playlist ({words})')
+        expect('Add to Playlist' in words and 'Download' in words, f'{what}: the menu has Add to Playlist ({words})')
         if what == 'track':  # in the order shown
             L.pick(m, 'Sort'); m.settle(); L.pick(m, 'Title'); arrive(m)
             m.tap_at(237, 25); m.settle(); m.tick(20)
@@ -4860,7 +4860,8 @@ def downloading_page_tests(ctx):
     # The "..." menu has the views and the tracks' orders
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
     menu = L.menu(m)
-    expect(menu == ['Albums', 'Tracks', 'Recently Added', 'Title', 'Artist', 'Album', 'Release Date', 'Search'], f'Downloads ... menu has its views and orders ({menu})')
+    L.pick(m, 'Sort'); m.settle(); orders = L.menu(m)
+    expect(menu == ['Albums', 'Tracks', 'Sort', 'Search', 'Export'] and orders[-5:] == ['Recently Added', 'Title', 'Artist', 'Album', 'Release Date'], f'Downloads ... menu has its views and orders ({menu}, {orders})')
     m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
     # The queue: a list as Downloads, with its count and Clear; a row, or its "...", cancels
     show = lambda: (m.call(PSYMS['songs_open_src'], a0=PSYMS['lib_td'], a1=LS_DOWNLOADING, a2=m.cstr('Downloading'), count=BIG), m.settle())
@@ -4976,7 +4977,10 @@ def downloads_order_tests(ctx):
         m.call(PSYMS['tda_dl_add'], a0=p, count=BIG)
     show = lambda: (m.call(PSYMS['songs_open_src'], a0=PSYMS['lib_td'], a1=LS_DOWNLOADED, a2=m.cstr('Downloads'), count=BIG), m.settle())
     def names(fn, at): return ' '.join(m.read_cstr(m.word(r + O[at])) for r in (m.call(PSYMS[fn], a0=i, count=BIG) for i in range(3)) if r)
-    def pick(word): m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle(); L.pick(m, word); m.settle(); m.tick(20); m.settle()
+    def pick(word):
+        m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle(); m.tick(20)
+        if word not in L.menu(m): L.pick(m, 'Sort'); m.settle()
+        L.pick(m, word); m.settle(); m.tick(20); m.settle()
     show(); got = [names('lsg_rec', 'REC_TITLE')]
     for word in ('Recently Added', 'Title', 'Title', 'Artist', 'Album', 'Release Date', 'Release Date'): pick(word); got.append(names('lsg_rec', 'REC_TITLE'))
     expect(got == ['Banana Apple Cherry', 'Cherry Apple Banana', 'Apple Banana Cherry', 'Cherry Banana Apple', 'Banana Cherry Apple', 'Cherry Banana Apple', 'Apple Cherry Banana', 'Banana Cherry Apple'],
@@ -5503,25 +5507,307 @@ def export_tests(ctx):
         state = m.call(PSYMS['m1_task_query'], a0=PSYMS['tdx'], a1=m.word(PSYMS['tdx'] + 16), a2=0, count=BIG)
         expect(m.out() == [] and (not m.scans or what == 'write') and '/mnt/mmc/.m1plus/tidal/downloads/11_q2.flac' in m.fs, f'{what}: nothing half done ({m.out()}, {state})')
 
-    # The rows: Settings, and a downloaded album's sheet through the source
+    # The rows: Downloads' "..." card in both views, and a downloaded album's sheet through the source. All open the Export page
+    for view in ('Tracks', 'Albums'):
+        m = ExportM()
+        card = lambda: (m.tap_at(O['NAV_VIEW_X'] + 23, 25), m.settle(), m.tick(20))
+        m.download('11', 'One', 'Ann', 'Alb', 'A', 1)
+        m.download('21', 'Two', 'Bob', 'Other', 'B', 1)
+        m.call(PSYMS['songs_open_src'], a0=PSYMS['lib_td'], a1=LS_DOWNLOADED, a2=m.cstr('Downloads'), count=BIG); m.settle()
+        card(); L.pick(m, view); m.settle(); card()
+        words = L.menu(m)
+        bottom = L.card_y(m, len(words) - 1) + 22
+        m.thread = None
+        L.pick(m, 'Export'); m.settle(); _export_looked(m)
+        u = _export_ui(m)
+        expect(words[-1] == 'Export' and bottom <= L.H - 8 and u['title'] == 'Export 2 tracks' and m.thread is None and not m.out(), f'{view}: Export is the last row, on the screen, and opens the page for every download ({words}, {bottom}, {u["title"]!r})')
+        m.tap_at(160, 303); m.settle(); _drain(m); m.tick(3, us=260_000)
+        expect(len(m.out()) == 2 and _export_ui(m)['title'] == 'Exported 2 tracks', f'{view}: its pill exports ({m.out()})')
+        m.destroy()
+    m = ExportM()
+    m.fs['/mnt/data/m1plus/tidal-downloads-view'] = b'1g220\n'   # Albums: its "..." stays when there is nothing
+    m.call(PSYMS['songs_open_src'], a0=PSYMS['lib_td'], a1=LS_DOWNLOADED, a2=m.cstr('Downloads'), count=BIG); m.settle()
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle(); m.tick(20)
+    expect('Albums' in L.menu(m) and 'Export' not in L.menu(m), f'no downloads, no Export ({L.menu(m)})')
+    m.destroy()
     m = ExportM()
     m.download('11', 'One', 'Ann', 'Alb', 'A', 1)
-    m.call(PSYMS['lvtd_account_open'], count=BIG); m.settle()
-    m.thread = None
-    m.call(PSYMS['lvta_act'], a0=210, a1=_settings_row(m, 'Export Downloads'), count=BIG)
-    expect(_settings_row(m, 'Stop Export') >= 0, 'the row stops a running export')
-    _drain(m); m.settle(); m.us += 1_000_000; m.tick(40); m.settle()
-    expect(m.out() == ['Ann/Alb/01 One.flac'] and _settings_row(m, 'Export Downloads') >= 0, f'Settings > Export Downloads ({m.out()})')
-    m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
     m.download('21', 'Two', 'Bob', 'Other', 'B', 1)
     m.call(PSYMS['songs_open_src'], a0=PSYMS['lib_td'], a1=LS_DOWNLOADED, a2=m.cstr('Downloads'), count=BIG); m.settle()
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle(); L.pick(m, 'Albums'); m.settle()
     names = [m.read_cstr(m.word(m.call(PSYMS['lsg_album'], a0=i, count=BIG) + O['REC_ALBUM'])) for i in range(2)]
     m.thread = None
-    m.call(PSYMS['lsg_td_dl_alb_act'], a0=names.index('Other'), a1=12, count=BIG)   # RMA_EXPORT
-    _drain(m)
-    expect(m.out() == ['Ann/Alb/01 One.flac', 'Bob/Other/01 Two.flac'], f"an album's sheet exports that album ({names}, {m.out()})")
-    m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
+    m.call(PSYMS['lsg_td_dl_alb_act'], a0=names.index('Other'), a1=12, count=BIG); m.settle(); _export_looked(m)   # RMA_EXPORT
+    u = _export_ui(m)
+    expect(u['title'] == 'Export 1 track' and not m.out(), f"an album's sheet opens the page for that album ({names}, {u['title']!r})")
+    m.tap_at(160, 303); m.settle(); _drain(m)
+    expect(m.out() == ['Bob/Other/01 Two.flac'], f'and that album is exported ({m.out()})')
+    m.destroy()
+
+
+def _export_ui(m):
+    """What the Export page draws (lvc_update_data)."""
+    item = m.alloc(128)
+    m.u.mem_write(item, bytes(128))
+    m.call(PSYMS['lvex_item'], a0=0, a1=item, count=BIG)
+    return sibling('lvextra_pages')._lvup_ui(m, m.word(item + 48))
+
+
+def _export_looked(m):
+    """The Export page has looked up what is there already."""
+    _drain(m); m.tick(3, us=60_000)
+
+
+def export_page_tests(ctx):
+    """The Export page (patch/lvtdexport.c): ready, running, cancel, every end and who tells it."""
+    expect = ctx.expect
+    DONE_TEXT = "Saved in the card's TIDAL folder."
+
+    def machine(n=1):
+        m = ExportM()
+        for i in range(n):
+            m.download(str(11 + i), f'Song {i}', 'Ann', 'Alb', 'A', i + 1)
+        return m
+
+    def open_page(m, album=None, look=True):
+        m.thread = None
+        r = m.call(PSYMS['lvtdx_open'], a0=m.cstr(album) if album else 0, count=BIG)
+        m.settle()
+        if look: _export_looked(m)
+        return r
+
+    def start(m):
+        m.thread = None
+        m.tap_at(160, 303); m.settle()
+        return m.thread
+
+    def finish(m):
+        """The worker runs, the page looks, then the one-second timer: the toasts it said."""
+        _drain(m); m.tick(3, us=260_000)
+        m.call(PSYMS['tdx_tick'], a0=0, count=BIG)
+        said = toasts(m)
+        _export_looked(m)   # (after a cancel)
+        return said
+
+    # Ready: the count of all downloads, or of one album
+    m = machine(12); m.download('99', 'Else', 'Bob', 'Other', 'B', 1)
+    open_page(m)
+    u = _export_ui(m)
+    expect((u['glyph'], u['title'], u['pill'], u['popup']) == ('pod_es_download', 'Export 13 tracks', 'Export', 0)
+           and u['text'] == "Songs are copied to the card's TIDAL folder, by artist and album." and m.thread is None,
+           f'ready says where the songs go, and waits ({u})')
+    m.destroy()
+    open_page(m, 'A')
+    expect(_export_ui(m)['title'] == 'Export 12 tracks', f'one album counts its own ({_export_ui(m)["title"]!r})')
+
+    # Running: the popup and its numbers; the pill under it is gone; done
+    expect(start(m) is not None, 'the pill starts the export')
+    u = _export_ui(m)
+    expect((u['popup'], u['pop_title'], u['pop_count'], u['pct'], u['cancelling'], u['pop_cancel'])
+           == (1, 'Exporting…', '0 / 12', 0, 0, 'Cancel'), f'the popup ({u})')
+    expect(m.word(PSYMS['tdx'] + 44) == 12, 'tdx.total is where the test writes beside it')
+    m.setword(PSYMS['tdx'] + 40, 3); m.tick(3, us=260_000)
+    u = _export_ui(m)
+    expect((u['pop_count'], u['pct']) == ('3 / 12', 25), f'progress ({u["pop_count"]!r}, {u["pct"]})')
+    m.setword(PSYMS['tdx'] + 40, 0)
+    said = finish(m)
+    u = _export_ui(m)
+    expect((u['glyph'], u['title'], u['text'], u['pill'], u['popup']) == ('pod_es_check', 'Exported 12 tracks', DONE_TEXT, 'Done', 0),
+           f'done says where they are ({u})')
+    expect(not said and len(m.out()) == 12, f'no toast while the page is in front ({said})')
+    calls = m.tap_at(160, 303)
+    expect('navigator_back' in [c[0] for c in calls], f'Done goes back ({[c[0] for c in calls][:20]})')
+    m.destroy()
+
+    # What is there already is told before the export. While that is looked up the page only waits
+    open_page(m, 'A', look=False)
+    u = _export_ui(m); th = m.thread
+    m.tap_at(160, 303); m.settle()
+    expect((u['glyph'], u['title'], u['pill'], u['checking'], u['popup']) == (None, 'Checking…', None, 1, 0) and th and m.thread == th, f'the page looks first ({u})')
+    _export_looked(m)
+    u = _export_ui(m)
+    expect((u['title'], u['text'], u['pill'], u['checking']) == ('Already exported', DONE_TEXT, 'Done', 0), f'nothing to copy ({u})')
+    calls = m.tap_at(160, 303)
+    expect('navigator_back' in [c[0] for c in calls] and len(m.out()) == 12, 'and Done goes back')
+    m.destroy()
+    open_page(m)
+    u = _export_ui(m)
+    expect((u['title'], u['text'], u['pill']) == ('Export 1 track', "12 already in the card's TIDAL folder.", 'Export'), f'a part of them is there ({u})')
+    start(m); finish(m)
+    expect(_export_ui(m)['title'] == 'Exported 1 track' and len(m.out()) == 13, f'the rest is exported ({_export_ui(m)["title"]!r})')
+    m.destroy()
+
+    # The page says what the export then does: two songs, exported once, and a change to the first
+    SONG, IDX, TD = '/mnt/mmc/TIDAL/Ann/Alb/01 Song 0.flac', '/mnt/mmc/.m1plus/tidal/exported.idx', '/mnt/mmc/.m1plus/tidal/'
+    cov = COVER_ID % 7
+    def again(m):
+        m.call(PSYMS['tda_dl_remove'], a0=m.cstr('11'), count=BIG); m.call(PSYMS['tda_quality_set'], a0=3, count=BIG)
+        m.download('11', 'Song 0', 'Ann', 'Alb', 'A', 1, data=_fake_flac(9000, 96000, 24), q=3)
+    def set_(m, path, data): m.fs[path] = data
+    for what, change, want in (
+            ('removed', lambda m: m.fs.pop(SONG), ('Export 1 track', 'Exported 1 track')),
+            ('edited', lambda m: set_(m, SONG, b'mine'), ('Already exported', None)),
+            ('another quality', again, ('Export 1 track', 'Exported 1 track')),
+            ('late lyrics', lambda m: set_(m, TD + 'lyrics/11.lrc', b'[00:01.00]Hi\n'), ('Export 1 track', 'Exported 1 track')),
+            ('late cover', lambda m: set_(m, cover_file(cov), b'\xff\xd8JPEG\xff\xd9'), ('Export 1 track', 'Exported 1 track')),
+            ('edited, late cover', lambda m: (set_(m, SONG, b'mine'), set_(m, cover_file(cov), b'\xff\xd8JPEG\xff\xd9')), ('Already exported', None)),
+            ('folder not read yet', lambda m: set_(m, TD + 'export.scan', SONG.rsplit('/', 1)[0].encode()), ('Export 2 tracks', 'Already exported')),
+            ('no index', lambda m: m.fail.add(('open', IDX)), ('Export 2 tracks', 'Export failed'))):
+        m = ExportM()
+        m.download('11', 'Song 0', 'Ann', 'Alb', 'A', 1, cover=cov); m.download('12', 'Song 1', 'Ann', 'Alb', 'A', 2)
+        m.export(); change(m); was = dict(m.fs)
+        open_page(m)
+        u = _export_ui(m)
+        expect(u['title'] == want[0] and m.fs == was, f'{what}: {want[0]!r} ({u["title"]!r})')
+        if want[1]:
+            start(m); finish(m)
+            expect(_export_ui(m)['title'] == want[1], f'{what}: then {want[1]!r} ({_export_ui(m)["title"]!r})')
+        m.destroy()
+
+    # Left, or asked for another album, while it looks: that look-up ends first, and its counts are not shown
+    for left in (True, False):
+        m = machine(2); m.download('99', 'Else', 'Bob', 'Other', 'B', 1)
+        open_page(m, look=False); th = m.thread
+        if left: m.destroy()
+        m.call(PSYMS['lvtdx_open'], a0=m.cstr('B'), count=BIG); m.settle()
+        expect(m.thread == th and _export_ui(m)['checking'] == 1, f'left {left}: one look-up at a time')
+        _drain(m); m.tick(3, us=60_000)
+        expect(m.thread is not None and _export_ui(m)['checking'] == 1, f'left {left}: then the one for the album')
+        _export_looked(m)
+        expect(_export_ui(m)['title'] == 'Export 1 track', f'left {left}: its own count ({_export_ui(m)["title"]!r})')
+        m.destroy()
+
+    # A download that comes while another window is in front is counted
+    m = machine(1); open_page(m)
+    m.top_main = 0x20001000; m.tick(2)
+    m.download('12', 'Song 1', 'Ann', 'Alb', 'A', 2); m.top_main = L.WIN
+    m.call(PSYMS['lvex_front'], count=BIG); _export_looked(m)
+    expect(_export_ui(m)['title'] == 'Export 2 tracks', f'counted anew ({_export_ui(m)["title"]!r})')
+    m.destroy()
+
+    # A download whose file was replaced (Wi-Fi Transfer) is only looked at: nothing is removed before the pill is tapped
+    m = machine(2); dl = [k for k in m.fs if '/downloads/11_' in k][0]
+    m.fs[dl] = _fake_flac(9000); m.fs[TD + 'lyrics/11.lrc'] = b'[00:01.00]Hi\n'; was = dict(m.fs)
+    open_page(m)
+    expect(m.fs == was and _export_ui(m)['title'] == 'Export 2 tracks', f'the look-up removes nothing ({sorted(set(was) ^ set(m.fs))}, {_export_ui(m)["title"]!r})')
+    m.destroy()
+
+    # A download that comes while the page is in front: the page follows without a spinner, and is not tapped past
+    m = machine(1); open_page(m)
+    m.download('12', 'Song 1', 'Ann', 'Alb', 'A', 2); m.thread = None
+    start(m)
+    expect(not m.call(PSYMS['tdx_running'], a0=0, a1=0, count=BIG), 'the pill does not export more than it says')
+    _export_looked(m)
+    expect(_export_ui(m)['title'] == 'Export 2 tracks' and not m.out(), f'it says so first ({_export_ui(m)["title"]!r}, {m.out()})')
+    m.download('13', 'Song 2', 'Ann', 'Alb', 'A', 3); m.thread = None
+    m.tick(3, us=260_000); u = _export_ui(m)
+    expect(m.thread and (u['title'], u['checking']) == ('Export 2 tracks', 0), f'looked up behind the page ({u})')
+    th = m.thread; m.tap_at(160, 303); m.settle()
+    expect(m.thread == th and _export_ui(m)['checking'] == 1, 'a tap meanwhile waits for it')
+    _export_looked(m)
+    expect(_export_ui(m)['title'] == 'Export 3 tracks', f'then the new count ({_export_ui(m)["title"]!r})')
+    start(m); finish(m)
+    expect(len(m.out()) == 3, f'which is what is exported ({m.out()})')
+    m.destroy()
+    open_page(m)
+    expect(_export_ui(m)['title'] == 'Already exported', 'all there')
+    m.download('14', 'Song 3', 'Ann', 'Alb', 'A', 4); m.thread = None
+    m.tick(3, us=260_000); _export_looked(m); u = _export_ui(m)
+    expect((u['title'], u['pill']) == ('Export 1 track', 'Export'), f'until another comes ({u})')
+    m.call(PSYMS['tda_dl_remove'], a0=m.cstr('14'), count=BIG); m.thread = None
+    m.tick(3, us=260_000); _export_looked(m)
+    expect(_export_ui(m)['title'] == 'Already exported', f'or goes again ({_export_ui(m)["title"]!r})')
+    gen = m.call(PSYMS['tda_dl_done_gen'], count=BIG)
+    m.call(PSYMS['td_dl_bump'], count=BIG); m.thread = None; m.tick(3, us=260_000)
+    expect(m.thread is None and m.call(PSYMS['tda_dl_done_gen'], count=BIG) == gen, "a transfer's progress looks nothing up")
+    m.destroy()
+
+    # Over the Downloads page, a pull from the left edge takes the page away, but not while it exports
+    class Panel(ExportM): report, pull = L.LVS.report, L.LVS.pull   # the panel's own events, which the pull needs
+    m = Panel(); m.fs[L.PANEL], m.fs[L.SYNC] = b'', b'1\n'
+    for i in range(2): m.download(str(11 + i), f'Song {i}', 'Ann', 'Alb', 'A', i + 1)
+    m.call(PSYMS['songs_open_src'], a0=PSYMS['lib_td'], a1=LS_DOWNLOADED, a2=m.cstr('Downloads'), count=BIG); m.settle()
+    over = m.windows['m1plus_lvgl'] = L.WIN + 0x1000; m.thread = None   # a window of its own, as on the player
+    m.call(PSYMS['lvtdx_open'], a0=0, count=BIG); m.top_main = over; m.settle(); _export_looked(m); m.thread = None
+    m.pull([160, 160], 60, y=303); m.settle(); th = m.thread   # the pill
+    gone = ('navigator_back',) in m.pull([6, 60, 120, 200], 60); u = _export_ui(m)
+    expect(not gone and (u['popup'], u['cancelling'], u['pop_count']) == (1, 0, '0 / 2'), f'the pull leaves the export alone ({gone}, {u})')
+    m.thread = th; finish(m); m.settle()
+    expect(_export_ui(m)['title'] == 'Exported 2 tracks', f'which goes on ({_export_ui(m)["title"]!r})')
+    expect(('navigator_back',) in m.pull([6, 60, 120, 200], 60), 'once it is over the pull takes the page away')
+
+    # Left at once by Done: the end was shown, and no toast repeats it
+    m = machine(); open_page(m); start(m)
+    _drain(m); m.tick(3, us=260_000)
+    shown = _export_ui(m)['title']; m.tap_at(160, 303); m.settle(); m.destroy()
+    m.call(PSYMS['tdx_tick'], a0=0, count=BIG)
+    expect(shown == 'Exported 1 track' and not toasts(m), f'the end is told once ({shown!r}, {toasts(m)})')
+    m.thread = None; m.fs.pop(SONG); m.export(); m.call(PSYMS['tdx_tick'], a0=0, count=BIG)
+    expect(toasts(m) == ['Exported 1 track'], f'the next one, with no page, is ({toasts(m)})')
+
+    # Cancel and Back during the run: back to Ready, the page stays
+    for what, (x, y) in (('Cancel', (160, 284)), ('Back', (30, 25))):
+        m = machine(2); open_page(m); start(m)
+        calls = m.tap_at(x, y); m.tick(3)
+        u = _export_ui(m)
+        expect((u['popup'], u['cancelling'], u['pop_count']) == (1, 1, 'Cancelling…') and 'navigator_back' not in [c[0] for c in calls],
+               f'{what} cancels and stays ({u})')
+        said = finish(m)
+        u = _export_ui(m)
+        expect((u['popup'], u['title'], u['pill']) == (0, 'Export 2 tracks', 'Export') and not m.out() and not said,
+               f'{what}: ready again ({u["title"]!r}, {m.out()}, {said})')
+        start(m); finish(m)
+        expect(len(m.out()) == 2 and _export_ui(m)['title'] == 'Exported 2 tracks', f'{what}: then it exports ({m.out()})')
+        m.destroy()
+
+    # Card full, and failed: Try Again
+    for what, glyph, title, text in (('full', 'pod_es_card', 'Card is full', 'Free up some space and try again.'),
+                                     ('write', 'pod_es_info', 'Export failed', 'Some songs could not be copied.')):
+        m = machine()
+        if what == 'full': m.free_mb = 20
+        else: m.fail.add(('rename', '/mnt/mmc/TIDAL/Ann/Alb/01 Song 0.flac'))
+        open_page(m); start(m); said = finish(m)
+        u = _export_ui(m)
+        expect((u['glyph'], u['title'], u['text'], u['pill'], u['popup']) == (glyph, title, text, 'Try Again', 0) and not said,
+               f'{what} ({u}, {said})')
+        m.free_mb = 1024; m.fail.clear()
+        expect(start(m) is not None, f'{what}: Try Again starts')
+        finish(m)
+        expect(_export_ui(m)['title'] == 'Exported 1 track' and len(m.out()) == 1, f'{what}: and exports ({m.out()})')
+        m.destroy()
+
+    # Another window in front: the toast tells, and the page shows the end when it is back
+    m = machine(); open_page(m); start(m)
+    m.top_main = 0x20001000; m.tick(2)
+    said = finish(m)
+    expect(said == ['Exported 1 track'], f'a toast when the page is not in front ({said})')
+    m.top_main = L.WIN; m.tick(3, us=260_000)
+    expect(_export_ui(m)['title'] == 'Exported 1 track', f'and the page shows it ({_export_ui(m)["title"]!r})')
+    m.destroy()
+
+    # Opened while an export runs: shown running
+    m = machine(2); m.thread = None
+    m.call(PSYMS['tdx_start'], a0=0, count=BIG); th = m.thread
+    open_page(m, 'A')
+    u = _export_ui(m)
+    expect((u['popup'], u['pop_count']) == (1, '0 / 2'), f'a running export is shown ({u})')
+    m.thread = th; finish(m)
+    expect(_export_ui(m)['title'] == 'Exported 2 tracks', 'and its end')
+    m.destroy()
+
+    # The open page asked for an album while it exports everything: the end is shown, not the album's start
+    m = machine(2); m.download('99', 'Else', 'Bob', 'Other', 'B', 1)
+    open_page(m); th = start(m)
+    m.call(PSYMS['lvtdx_open'], a0=m.cstr('B'), count=BIG); m.settle()
+    m.thread = th; finish(m)
+    expect(_export_ui(m)['title'] == 'Exported 3 tracks', f"the running export's end is shown ({_export_ui(m)['title']!r})")
+    m.destroy()
+
+    # No card: a toast, no page
+    m = machine(); m.card_mounted = False
+    m.thread = None
+    r = m.call(PSYMS['lvtdx_open'], a0=0, count=BIG)
+    expect(r != 0 and toasts(m) == ['Export failed'], f'no card, no page but a toast ({r}, {toasts(m)})')
 
 
 def export_again_tests(ctx):
@@ -5771,14 +6057,6 @@ def export_again_tests(ctx):
         m.on_statfs = on
         told = export(m)
         expect(m.on_statfs is None and (told, m.out()) == (('Exported 1 track', ['Ann/Alb/02 Two.flac']) if what == 'one' else ('Export cancelled', [])), f'{what} removed ({told}, {m.out()})')
-    # An album's sheet says that its export has begun
-    m = machine(); m.download(*one); del said[:]; m.thread = None
-    m.call(PSYMS['songs_open_src'], a0=PSYMS['lib_td'], a1=LS_DOWNLOADED, a2=m.cstr('Downloads'), count=BIG); m.settle()
-    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle(); L.pick(m, 'Albums'); m.settle(); m.thread = None
-    m.call(PSYMS['lsg_td_dl_alb_act'], a0=0, a1=12, count=BIG)   # RMA_EXPORT
-    expect([t.encode('latin-1').decode() for t in said] == ['Exporting…'] and m.thread, f'the start is told ({said})')
-    _drain(m); m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
-
     # Downloads of two albums in turns: each folder is read once
     m = machine()
     for k, (tid, alb) in enumerate((('11', 'A'), ('21', 'B'), ('12', 'A'), ('22', 'B'))):
@@ -5933,5 +6211,6 @@ SECTIONS = [
     cache_size_tests,
     export_tests,
     export_again_tests,
+    export_page_tests,
     export_mp4_tests,
 ]

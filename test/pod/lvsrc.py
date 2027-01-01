@@ -158,7 +158,7 @@ def pages(ctx):
     m.tap_at(150, 372); m.later(10)
     expect(len(m.plays) == 1 and m.plays[0][0] == 8, f'a track plays through the source ({m.plays})')
     bars = {}
-    for caps in (8, 0):   # "..." only holds Download Album
+    for caps in (8, 0):   # "..." only holds Download
         m = Src(); m.setword(m.src + 48, caps)
         m.show('album_open_src', m.src, O['CLASS_ALBUMS'], m.rec(1, 4)); m.later(20)
         x = O['NAV_VIEW_X'] + 23
@@ -191,7 +191,7 @@ def pages(ctx):
     m.tap_at(25, 25); m.settle(); m.tick(10)
     expect(L.model(m, 66) == 0, 'Back leaves source playlist search')
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
-    expect(L.menu(m) == ['Sort', 'Download Playlist'], f'a source playlist "..." card offers Sort and Download Playlist ({L.menu(m)})')
+    expect(L.menu(m) == ['Sort', 'Download'], f'a source playlist "..." card offers Sort and Download ({L.menu(m)})')
     L.pick(m, 'Sort'); m.settle()
     expect(L.menu(m) == ['Playlist Order', 'Title', 'Artist', 'Album', 'Release Date'],
            f'source playlist Sort card lists the 5 sort options ({L.menu(m)})')
@@ -199,8 +199,8 @@ def pages(ctx):
     buf = m.alloc(44); m.call(L.model(m, 18), a0=0, a1=buf, count=L.BIG)
     expect(m.read_cstr(m.word(buf)) == 'Song 7', f'source playlist Playlist Order reversed ({m.read_cstr(m.word(buf))!r})')
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
-    m.acts.clear(); L.pick(m, 'Download Playlist'); m.settle()
-    expect(m.acts == [6], f'Download Playlist calls LS_ACT_DOWNLOAD_ALL ({m.acts})')
+    m.acts.clear(); L.pick(m, 'Download'); m.settle()
+    expect(m.acts == [6], f'Download calls LS_ACT_DOWNLOAD_ALL ({m.acts})')
     m = Src(); m.sec = 0; name = m.cstr('Road')
     r = m.call(PSYMS['songs_open_src_in'], a0=m.src, a1=PLAYLISTS, a2=m.rec(1, 4), a3=name, count=900000000)
     m.settle(); m.tick(60)
@@ -211,7 +211,7 @@ def pages(ctx):
     r = m.call(PSYMS['songs_open_src_in'], a0=m.src, a1=PLAYLISTS, a2=m.rec(1, 4), a3=name, count=900000000)
     m.settle(); m.tick(60)
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
-    expect(r == 0 and not L.menu(m), f'an empty source playlist opens no Download Playlist card ({L.menu(m)})')
+    expect(r == 0 and not L.menu(m), f'an empty source playlist opens no "..." card ({L.menu(m)})')
     for fn, args, which in (('albums_open_src', (0,), ALBUMS), ('artists_open_src', (), ARTISTS), ('playlists_open_src', (), PLAYLISTS)):
         m = Src(); r = m.show(fn, m.src, *args)
         expect(r == 0 and m.opened_windows(m.opening) == ['m1plus_lvgl'] and which in m.reads, f'{fn} is the LVGL page ({r}, {m.opened_windows(m.opening)}, {m.reads})')

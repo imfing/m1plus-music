@@ -62,7 +62,14 @@ static struct {
     m1_tid_t id;
     volatile int done, total, made, failed, gone;
     unsigned timer;
+    int seen; /* the page has shown how it ended */
 } tdx __attribute__((section(".scratch")));
+
+static struct {
+    m1_task_t task;
+    m1_tid_t id;
+    volatile int todo, have;
+} tdx_look __attribute__((section(".scratch")));
 
 /* ---- exported.idx ---- */
 
@@ -503,18 +510,23 @@ static int tdx_publish(tdx_job_t *j, const td_track_t *t, const char *artist, co
     return 1;
 }
 
-/* The lyrics beside the song, as the player and others look for them: 1 added now, 0 there are none or a file has the
- * name, -1 failed. */
+/* The lyrics' file, and its name beside the song, as the player and others look for it: 1 it is to be added, 0 there is
+ * none or a file has the name, -1 the card does not tell. */
+static int tdx_lyrics_due(const char *id, const char *path, char from[160], char to[TDX_PATH + 8]) {
+    tda_lyrics_file(id, from, 160);
+    if (!tdx_size(from)) return 0;
+    snprintf(to, TDX_PATH + 8, "%s", path);
+    memcpy(strrchr(to, '.'), ".lrc", 5); /* (tdx_name gave the path an extension) */
+    return tdx_vacant(to);
+}
+
+/* 1 added now, 0 nothing to add, -1 failed. */
 static int tdx_lyrics(const char *id, const char *path) {
     char from[160], to[TDX_PATH + 8];
     unsigned char *text;
     unsigned n;
-    int r;
-    tda_lyrics_file(id, from, sizeof from);
-    if (!tdx_size(from)) return 0;
-    snprintf(to, sizeof to, "%s", path);
-    memcpy(strrchr(to, '.'), ".lrc", 5); /* (tdx_name gave the path an extension) */
-    if ((r = tdx_vacant(to)) != 1) return r;
+    int r = tdx_lyrics_due(id, path, from, to);
+    if (r != 1) return r;
     if (!(text = tdx_slurp(from, TDX_LRC_MAX, &n))) return -1;
     r = m1_save_as(TDX_NEW, TDX_NEW ".tmp", 0644, (const char *)text, n) ? tdx_vacant(to) : -1;
     free(text);
@@ -646,21 +658,74 @@ static void *tdx_main(void *arg) {
     return (void *)0;
 }
 
+/* ---- what an export would do ---- */
+
+/* What tdx_one would do with the track: 1 something, or the card does not tell; 0 nothing; -1 it is no download any more.
+ * Whether a file is still ours is told by its size alone: comparing the bytes of a library takes minutes. */
+static int tdx_wants(tdx_job_t *j, const td_track_t *t) {
+    char src[160], path[TDX_PATH], a[160], b[TDX_PATH + 8];
+    const char *file;
+    tdx_ent_t was;
+    int i;
+    /* (tda_dl_path would remove a download whose file was changed: only the export may) */
+    if (!tda_dl_file(t->id, src, sizeof src)) return tda_dl_state(t->id, (int *)0) == TD_DL_DONE ? 1 : -1;
+    file = strrchr(src, '/') + 1;
+    if (tdx_find(j, file, &was, path) != 1 || strcmp(was.src, file) || tdx_lyrics_due(t->id, path, a, b)) return 1;
+    if (tdx_size(path) != (long)was.size) return 0; /* the user's now: it stays as it is */
+    if (!was.pic && t->cover[0]) {
+        tda_cover_file(t->cover, a, sizeof a);
+        if (tdx_size(a)) return 1;
+    }
+    for (i = 0; i < j->n; ++i) { /* a file of before that tdx_clean could not remove */
+        const tdx_ent_t *o = &j->ent[i];
+        if (!tdx_same_track(o->src, file) || !strcasecmp(o->path, was.path)) continue;
+        snprintf(b, sizeof b, "%s/%s", TDX_ROOT, o->path);
+        if (tdx_size(b) == (long)o->size) return 1;
+    }
+    return 0;
+}
+
+static void *tdx_check_main(void *arg) {
+    tdx_job_t *j = (tdx_job_t *)arg;
+    int i, r, todo = 0, have = 0, ok;
+    j->buf = (unsigned char *)calloc(1, TDX_BUF);
+    ok = j->buf && tdx_load(j);
+    for (i = 0; ok && i < j->list.n && !m1_ctok_cancelled(&j->run.cancel); ++i) {
+        r = tdx_wants(j, &j->list.v[i]);
+        todo += r > 0, have += !r;
+    }
+    /* A folder the library has yet to read needs an export, though no song does. */
+    if (!m1_card_mounted() || (!todo && tdx_size(TDX_SCAN))) ok = 0;
+    tdx_look.todo = todo, tdx_look.have = have;
+    (void)m1_task_finish(&j->run, ok ? TDX_OK : TDX_CARD);
+    tdx_free(j);
+    return (void *)0;
+}
+
 /* ---- the UI thread ---- */
 
-static void tdx_tell(int state, int code) {
-    char text[96];
+int tdx_ended(int *made) {
+    int code = 0, state = m1_task_query(&tdx.task, tdx.id, &code);
+    if (made) *made = tdx.made;
+    if (state == M1_TASK_IDLE || state == M1_TASK_RUNNING || state == M1_TASK_CANCELLING) return TDX_END_NONE;
     if (state == M1_TASK_CANCELLED || (state == M1_TASK_DONE && !tdx.failed && !tdx.made && tdx.gone))
-        pod_toast(TR("Export cancelled"));
-    else if (state != M1_TASK_DONE)
-        pod_toast(TR(code == TDX_FULL ? "Card is full" : "Export failed"));
-    else if (tdx.failed)
-        pod_toast(TR("Export failed"));
-    else if (!tdx.made)
-        pod_toast(TR("Already exported"));
-    else {
-        m1_fmt(text, sizeof text, TR(tdx.made == 1 ? "Exported %d track" : "Exported %d tracks"), tdx.made);
+        return TDX_END_CANCELLED;
+    if (state != M1_TASK_DONE) return code == TDX_FULL ? TDX_END_FULL : TDX_END_FAILED;
+    if (tdx.failed) return TDX_END_FAILED;
+    return tdx.made ? TDX_END_DONE : TDX_END_ALREADY;
+}
+
+static void tdx_tell(void) {
+    char text[96];
+    int made, end = tdx_ended(&made);
+    if (end == TDX_END_DONE) {
+        m1_fmt(text, sizeof text, TR(made == 1 ? "Exported %d track" : "Exported %d tracks"), made);
         pod_toast(text);
+    } else {
+        pod_toast(TR(end == TDX_END_CANCELLED ? "Export cancelled"
+                     : end == TDX_END_ALREADY ? "Already exported"
+                     : end == TDX_END_FULL    ? "Card is full"
+                                              : "Export failed"));
     }
 }
 
@@ -673,9 +738,11 @@ static int tdx_tick(const void *timer) {
         return RET_REPEAT;
     }
     tdx.timer = 0;
-    tdx_tell(state, code);
+    if (!tdx.seen && !lvtdx_shows()) tdx_tell();
     return RET_OK;
 }
+
+void tdx_seen(void) { tdx.seen = 1; }
 
 int tdx_running(int *done, int *total) {
     if (done) *done = tdx.done;
@@ -685,17 +752,53 @@ int tdx_running(int *done, int *total) {
 
 void tdx_cancel(void) { (void)m1_task_cancel(&tdx.task, tdx.id); }
 
+static int tdx_list(const char *album_id, td_tracks_t *list) {
+    return album_id ? tda_dl_album_tracks(album_id, list) : tda_dl_done_tracks(list);
+}
+
+int tdx_count(const char *album_id) {
+    td_tracks_t list;
+    int n;
+    if (!m1_card_mounted()) return 0;
+    memset(&list, 0, sizeof list);
+    n = tdx_list(album_id, &list);
+    tda_free_tracks(&list);
+    return n > 0 ? n : 0;
+}
+
+/* The job for the downloads, or NULL: there are none, or no card. */
+static tdx_job_t *tdx_job(const char *album_id) {
+    tdx_job_t *j = m1_card_mounted() ? (tdx_job_t *)calloc(1, sizeof *j) : (tdx_job_t *)0;
+    if (!j || tdx_list(album_id, &j->list) > 0) return j;
+    tdx_free(j);
+    return (tdx_job_t *)0;
+}
+
+int tdx_check(const char *album_id) {
+    tdx_job_t *j;
+    if (m1_task_busy(&tdx_look.task) || m1_task_busy(&tdx.task)) return 1;
+    if (!(j = tdx_job(album_id))) return -1;
+    tdx_look.id = m1_task_start(&tdx_look.task, &j->run, tdx_check_main, (int *)0);
+    if (tdx_look.id != M1_TID_NONE) return 0;
+    tdx_free(j);
+    return -1;
+}
+
+int tdx_checked(int *todo, int *have) {
+    int state = m1_task_query(&tdx_look.task, tdx_look.id, (int *)0);
+    if (state == M1_TASK_RUNNING || state == M1_TASK_CANCELLING) return 0;
+    *todo = tdx_look.todo, *have = tdx_look.have;
+    return state == M1_TASK_DONE ? 1 : -1;
+}
+
+void tdx_check_stop(void) { (void)m1_task_cancel(&tdx_look.task, tdx_look.id); }
+
 int tdx_start(const char *album_id) {
     tdx_job_t *j;
-    int n;
-    if (m1_task_busy(&tdx.task)) {
-        pod_toast(TR("Export in progress"));
-        return -1;
-    }
-    j = m1_card_mounted() ? (tdx_job_t *)calloc(1, sizeof *j) : (tdx_job_t *)0;
-    n = !j ? 0 : album_id ? tda_dl_album_tracks(album_id, &j->list) : tda_dl_done_tracks(&j->list);
-    if (n > 0) {
-        tdx.done = tdx.made = tdx.failed = tdx.gone = 0, tdx.total = n;
+    if (m1_task_busy(&tdx.task)) return -1;
+    if ((j = tdx_job(album_id)) != 0) {
+        int n = j->list.n;
+        tdx.done = tdx.made = tdx.failed = tdx.gone = 0, tdx.total = n, tdx.seen = 0;
         tdx.id = m1_task_start(&tdx.task, &j->run, tdx_main, (int *)0);
         if (tdx.id != M1_TID_NONE) {
             if (!tdx.timer) tdx.timer = timer_add(tdx_tick, (void *)0, TDX_TICK_MS);
@@ -703,6 +806,5 @@ int tdx_start(const char *album_id) {
         }
     }
     if (j) tdx_free(j);
-    pod_toast(TR("Export failed"));
     return -1;
 }

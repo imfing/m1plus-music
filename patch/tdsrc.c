@@ -538,9 +538,7 @@ static int td_act(const lib_src_t *s, void *rec, int what) {
             return 0;
         }
         if (what == LS_ACT_EXPORT) {
-            if (m[0] != 'D' || tdx_start(id) != 0) return -1;
-            pod_toast(TR("Exporting…"));
-            return 0;
+            return m[0] == 'D' ? lvtdx_open(id) : -1;
         }
         if (what == LS_ACT_DELETE_DL) {
             int ok = m[0] == 'D' ? tda_dl_remove_album(id) > 0 : tda_dl_remove(id) == 0;

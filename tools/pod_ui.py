@@ -1502,7 +1502,7 @@ def album_navbar(page):
     title = hidden(Widget('label', NAV_TITLE_X, 14, NAV_VIEW_X - NAV_TITLE_X, 22, [('name', 'label_title'), ('style', 'navbar_label_white'), pod_i18n.text_prop(page.title)]))   # shown only in select mode (patch/selmode.c)
     return [title,
             ab_nav_button('btn_return', NAV_BACK_X, NAV_BACK_W, 'ah_nav_back', 'ah_nav_back_down'),
-            ab_nav_button('btn_more', NAV_VIEW_X, NAV_VIEW_W, 'pod_nav_more', 'pod_nav_more_down', hide=True),   # the capsule's left cap on the 214 slot: a source's page: the "..." card below (Download Album); the library's: the popup below (Pin Album, Add to Playlist, Play Next, Play After, Select; patch/lvalbum.c)
+            ab_nav_button('btn_more', NAV_VIEW_X, NAV_VIEW_W, 'pod_nav_more', 'pod_nav_more_down', hide=True),   # the capsule's left cap on the 214 slot: a source's page: the "..." card below (Download); the library's: the popup below (Pin Album, Add to Playlist, Play Next, Play After, Select; patch/lvalbum.c)
             ab_nav_button('btn_backtoplayer', NAV_PLAY_X, NAV_PLAY_W, 'ah_nav_play', 'ah_nav_play_down'),
             selall_button()]
 
@@ -1551,7 +1551,7 @@ def build_album_page(page):
     root.children += style_labels(AB_STYLES)
     root.children.append(select_bar('sg_bar', [('sg_add', 'add'), ('sg_del', 'del')]))   # the select mode's capsule over the rows
     root.children.extend(album_navbar(page))   # the glass controls paint and take touches over the list
-    root.children.extend(view_sort_card(sort_keys=('Name',) * len(VS_SORT_KEYS), act_keys=('Download Album', 'Select'), act_glyphs=('pod_ic_vsdownload', 'pod_ic_vsselect')))   # a source's "..." card (patch/lvalbum.c: Download Album, the first row)
+    root.children.extend(view_sort_card(sort_keys=('Name',) * len(VS_SORT_KEYS), act_keys=('Download', 'Select'), act_glyphs=('pod_ic_vsdownload', 'pod_ic_vsselect')))   # a source's "..." card (patch/lvalbum.c: Download, the first row)
     root.children.extend(popup_menu())   # the library's "...": Pin Album, Add to Playlist, Play Next, Play After, Select (patch/lvalbum.c)
     root.children.extend(row_menu())   # last: the track rows' "..." menu (patch/rowmenu.c) covers the navbar too
     return root
