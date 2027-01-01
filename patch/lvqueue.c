@@ -211,12 +211,28 @@ static int lvk_load(void) {
     return 1;
 }
 
+/* Fallback for the playing local track when the cache has no file yet: demo's parsed /tmp cover for this track. */
+static int lvk_playing_art(void *rec, unsigned *px) {
+    const char *path = cc_str(rec, REC_PATH), *file;
+    char url[NP_COVER_URL];
+    int busy = 0;
+    if (qp_stream() || qp_srv(rec) || pc_is_path(path) || bk_is_path(path)) return LVK_NONE;
+    file = np_cover_file(&busy);
+    if (busy) return LVK_WAIT;
+    if (!file || !np_cover_parsed(path)) return LVK_NONE;
+    snprintf(url, sizeof url, "file://%s", file);
+    if (!cc_decode(lvk.win, url, 1, LYQ_COVER, 1, px)) return LVK_NONE;
+    lvh_round(px, LYQ_COVER, LYQ_COVER_R);
+    return LVK_HAS;
+}
+
 /* The playing track's cover. */
 static void lvk_header_art(void *rec) {
     unsigned key = rec ? lvk_key(rec) : 0;
     if (key == lvk.hkey && lvk.hstate != LVK_WAIT) return;
     lvk.hkey = key;
     lvk.hstate = rec ? lvk_picture(rec, LYQ_COVER, LYQ_COVER_R, lvk_head()) : LVK_NONE;
+    if (rec && lvk.hstate == LVK_NONE) lvk.hstate = lvk_playing_art(rec, lvk_head());
     if (lvk.hstate != LVK_HAS) lvk_placeholder(LYQ_COVER, LYQ_COVER_R, lvk_head());
 }
 

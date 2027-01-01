@@ -4,11 +4,13 @@
 #include "offsets.inc"
 #include "stock.h"
 #include "common.h"
+#include "covercache.h"
 #include "fnv.h"
 #include "home.h"
 #include "i18n.h"
 #include "m1job.h"
 #include "netfile.h"
+#include "pccover.h"
 #include "sbapi.h"
 #include "sbnet.h"
 #include "tdapi.h"
@@ -559,6 +561,26 @@ static int tdx_clean(tdx_job_t *j, const char *src, const char *path, const tdx_
     return ok;
 }
 
+/* Seed the local cover cache from the TIDAL cover JPEG already on the card, so Albums, Folders and Queue show it before
+ * Home's pass runs. Never overwrites an existing cover. */
+static void tdx_cache_cover(const td_track_t *t) {
+    char src[160], dst[80], tmp[88];
+    unsigned key;
+    if (!t->album[0] || !t->cover[0] || !m1_card_mounted()) return;
+    key = cc_key_of(t->artist, t->album);
+    cc_path(dst, sizeof dst, key, "");
+    if (tdx_size(dst) > 0) return;
+    tda_cover_file(t->cover, src, sizeof src);
+    if (tdx_size(src) <= 0) return;
+    mkdir(CARD_DIR, 0755);
+    mkdir(ART_DIR, 0755);
+    cc_path(tmp, sizeof tmp, key, ".tdx");
+    if (pv_cover(src, tmp, ART_SIZE) == 1 && rename(tmp, dst) == 0)
+        unlink(cc_path(tmp, sizeof tmp, key, ".bad"));
+    else
+        unlink(tmp);
+}
+
 static int tdx_one(tdx_job_t *j, const td_track_t *t) {
     char src[160], path[TDX_PATH], old[TDX_PATH], rel[TDX_REL], ar[TD_TEXT];
     const char *file, *artist;
@@ -606,6 +628,7 @@ static int tdx_one(tdx_job_t *j, const td_track_t *t) {
     ok = r;
     if (!ok) goto out;
     ++tdx.made;
+    if (pic_n) tdx_cache_cover(t);
     ok = tdx_clean(j, file, path, &e) && !bad;
     if (tdx_lyrics(t->id, path) < 0) ok = 0;
 out:

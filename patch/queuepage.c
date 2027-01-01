@@ -61,7 +61,8 @@ unsigned qp_key(qp_art_t *a, void *rec, int fold) {
     const char *name = cc_str(rec, REC_ALBUM);
     if (!*name) {
         char url[80];
-        if (cc_url(url, own) || !fold || !fo_album_of(cc_str(rec, REC_PATH), 0, album, sizeof album)) return own;
+        int untagged = fold || (!*cc_str(rec, REC_ARTIST) && !*cc_str(rec, REC_TITLE));
+        if (cc_url(url, own) || !untagged || !fo_album_of(cc_str(rec, REC_PATH), 0, album, sizeof album)) return own;
         name = album;
     }
     return qp_key_of(a, own, name);

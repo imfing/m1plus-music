@@ -5637,19 +5637,46 @@ class ExportM(LVTD):
 
     def __init__(self):
         super().__init__(signed_in=True)
-        self.ino, self.no_stat = {}, set()
+        self.ino, self.no_stat, self.fp, self.je = {}, set(), {}, {}
         self.scans, self.thread, self.wifi = [], None, 0
         self.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
 
     def _hook(self, u, address, size, _):
-        if self.handlers.get(address) == '__xstat':
-            p, st = self.read_cstr(u.reg_read(UC_MIPS_REG_A1)), u.reg_read(UC_MIPS_REG_A2)
+        name = self.handlers.get(address, '')
+        a0, a1, a2 = (u.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2))
+        if name == '__xstat':
+            p = self.read_cstr(a1)
             super()._hook(u, address, size, _)
             if p in self.no_stat: u.reg_write(UC_MIPS_REG_V0, 0xffffffff)
-            elif u.reg_read(UC_MIPS_REG_V0) == 0: self.setword(st + 0x10, self.ino.get(p, 1))
+            elif u.reg_read(UC_MIPS_REG_V0) == 0: self.setword(a2 + 0x10, self.ino.get(p, 1))
             return
-        if self.handlers.get(address) != 'scanSpecFolder': return super()._hook(u, address, size, _)
-        self.scans.append(self.read_cstr(u.reg_read(UC_MIPS_REG_A0)))
+        if name == 'fopen':
+            p = self.read_cstr(a0)
+            super()._hook(u, address, size, _)
+            ret = u.reg_read(UC_MIPS_REG_V0)
+            if ret: self.fp[ret] = [p, 0]
+            return
+        if name == 'fclose':
+            self.fp.pop(a0, None)
+            return super()._hook(u, address, size, _)
+        if name in ('jpeg_CreateCompress', 'jpeg_stdio_dest', 'jpeg_set_defaults', 'jpeg_set_quality',
+                    'jpeg_start_compress', 'jpeg_write_scanlines', 'jpeg_finish_compress', 'jpeg_destroy_compress'):
+            ret = 0
+            if name == 'jpeg_CreateCompress': self.je[a0] = {'rows': []}
+            elif name == 'jpeg_stdio_dest': self.je[a0]['path'] = self.fp[a1][0]
+            elif name == 'jpeg_set_quality': self.je[a0]['q'] = a1
+            elif name == 'jpeg_start_compress': self.je[a0]['size'] = (self.word(a0 + 0x1c), self.word(a0 + 0x20))
+            elif name == 'jpeg_write_scanlines':
+                st = self.je[a0]; st['rows'].append(bytes(self.u.mem_read(self.word(a1), 3 * st['size'][0]))); ret = 1
+            elif name == 'jpeg_finish_compress':
+                st = self.je[a0]; b = io.BytesIO()
+                Image.frombytes('RGB', st['size'], b''.join(st['rows'])).save(b, 'JPEG', quality=st.get('q', 90))
+                self.fs[st['path']] = b.getvalue()
+            elif name == 'jpeg_destroy_compress': self.je.pop(a0, None)
+            u.reg_write(UC_MIPS_REG_V0, ret); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+            return
+        if name != 'scanSpecFolder': return super()._hook(u, address, size, _)
+        self.scans.append(self.read_cstr(a0))
         u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
 
     def download(self, tid, title, artist, album, album_id, track, disc=1, year=2020, data=None, ext='flac', q=2, cover=''):
@@ -5762,6 +5789,28 @@ def export_tests(ctx):
     m.tap_at(160, 303); m.settle(); _drain(m)
     expect(m.out() == ['Bob/Other/01 Two.flac'], f'and that album is exported ({m.out()})')
     m.destroy()
+
+    # Exporting with a real cover JPEG seeds the 168px local cover cache without overwriting an existing cover
+    buf = io.BytesIO()
+    Image.new('RGB', (320, 320), (200, 40, 60)).save(buf, format='JPEG', quality=90)
+    jpg320 = buf.getvalue()
+    m = ExportM()
+    cov = COVER_ID % 9
+    m.fs[cover_file(cov)] = jpg320
+    m.contents = {cover_file(cov): jpg320}
+    m.download('41', 'Seed One', 'SeedArt', 'SeedAlb', 'SA', 1, cover=cov)
+    m.download('42', 'Seed Two', 'KeepArt', 'KeepAlb', 'KB', 1, cover=cov)
+    k_seed = album_key('SeedArt', 'SeedAlb')
+    k_keep = album_key('KeepArt', 'KeepAlb')
+    m.fs[art_file(k_seed) + '.bad'] = b'm1plus cover 1\nend\n'
+    m.fs[art_file(k_keep)] = b'EXISTING_COVER'
+    expect(m.export() == 0, 'cover-seed export starts')
+    seeded = m.fs.get(art_file(k_seed), b'')
+    expect(len(seeded) > 0 and Image.open(io.BytesIO(seeded)).size == (O['ART_SIZE'], O['ART_SIZE']),
+           f'export seeds 168px local cover cache ({len(seeded)} bytes)')
+    expect(art_file(k_seed) + '.bad' not in m.fs and art_file(k_seed) + '.tdx' not in m.fs,
+           'export clears .bad marker and leaves no .tdx temp file')
+    expect(m.fs.get(art_file(k_keep)) == b'EXISTING_COVER', 'existing cached cover is never overwritten')
 
 
 def _export_ui(m):

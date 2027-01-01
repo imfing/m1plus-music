@@ -355,7 +355,7 @@ def collab_tests(ctx):
            f'past the cap ({cap}): inside resolves, beyond keeps own key')
     free_art(m, a)
 
-    # folder playback untagged records: fold=1 resolves via fo_album_of(path), fold=0 does not
+    # folder playback untagged records: fold=1 resolves via fo_album_of(path), fold=0 skips tagged-title tracks
     paths = [f'{FOLDER}/{i + 1:02d}.flac' for i in range(3)]
     m = queue_machine(n=3, pos=0, paths=paths, tracks=[('', ''), ('', ''), ('', '')], library=[('Lib Artist', 'Lib Album', True)])
     m.class_lists[0xf001] = [m.record(album='Lib Album', artist='Lib Artist', path=paths[0], name='01.flac')]
@@ -365,6 +365,13 @@ def collab_tests(ctx):
     k_miss = m.call(PSYMS['qp_key'], a0=a, a1=m.songs[1], a2=1, count=900000000)
     expect(k_nofold == album_key('', '') and k_fold == album_key('Lib Artist', 'Lib Album') and k_miss == album_key('', ''),
            f'fold=1 looks up untagged folder track by path in DB; fold=0 or missing path keeps own key ({k_nofold:#x}, {k_fold:#x}, {k_miss:#x})')
+    # bare toolsLoadDirectory records (Browse Files / folder Play Next): empty title/artist/album resolve even when fold=0
+    bare_hit = m.record(album='', artist='', title='', path=paths[0], name='01.flac', rid=0)
+    bare_miss = m.record(album='', artist='', title='', path=paths[1], name='02.flac', rid=0)
+    k_bare_hit = m.call(PSYMS['qp_key'], a0=a, a1=bare_hit, a2=0, count=900000000)
+    k_bare_miss = m.call(PSYMS['qp_key'], a0=a, a1=bare_miss, a2=0, count=900000000)
+    expect(k_bare_hit == album_key('Lib Artist', 'Lib Album') and k_bare_miss == album_key('', ''),
+           f'bare untagged record with fold=0 looks up by path in DB; missing path keeps own key ({k_bare_hit:#x}, {k_bare_miss:#x})')
     free_art(m, a)
 
     # qp_hkey: own ckey file -> no query; missing file with album -> cover map; empty album -> ckey

@@ -65,8 +65,10 @@ One cover is decoded per tick, for rows in view only, into an `LVK_TILES` LRU; a
   replaces the list under Now Playing.
 - The map hashes album names (NOCASE as SQLite), drops a hash shared by two keys (placeholder, never a wrong
   cover) and keeps at most `CC_CMAP_MAX`. A failure is not retried.
-- In folder playback a record without an album tag asks the library by path (`fo_album_of`), from the loader, never
-  in paint.
+- A record without tags (folder playback, Browse Files, or a queued folder's tracks) asks the library by path
+  (`fo_album_of`), from the loader, never in paint.
+- When the cache has no file for the playing local track, the header falls back to stock's parsed `/tmp` cover for
+  that path (`lvk_playing_art`), waiting while stock parses.
 - Server rows use the source's cover ([subsonic](subsonic.md)), episodes the show's, audiobook parts the book's
   ([audiobooks](audiobooks.md)). The page never starts the cover worker.
 
@@ -147,6 +149,5 @@ Check the returned status, not the queue. `rowmenu_upnext_toast` owns the texts:
 - Earlier tracks have no edit actions; History rows have only the sheet.
 - History holds local songs only; a song played from it moves to the front once it has played 3 s.
 - A huge folder makes a very tall list (untested beyond 3,000 rows).
-- The playing track's `/tmp` cover is not used when the cache has no file.
 
 Stock pins: `SONGS_PINS` and `SHUFFLE_PINS` in `tools/pod.py`.

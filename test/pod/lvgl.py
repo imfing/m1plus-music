@@ -4831,6 +4831,32 @@ def queue_open_tests(ctx):
         m.drag(y, y + 250, 10, x=100); m.settle()
         expect(qup(m) == 0 and m.up() == 1, f'pulling the visible Queue line closes the page at offset {off}')
         m.destroy()
+    # Uncached playing track: Queue header falls back to Now Playing's /tmp cover once parsed, waits while busy, ignores stale parsed path
+    mt = playing()
+    rec0 = mt.songs[0]
+    k0 = mt.call(PSYMS['cc_album_key'], a0=rec0, count=100000)
+    mt.present.discard(art_file(k0)); mt.files.pop(art_file(k0), None)
+    mt.reports(0, (220, 30, 30))
+    mt.tap_at(288, 420); mt.settle(); mt.tick(10)
+    hx, hy = O['LIST_ART_X'] + O['LIST_ART'] // 2, 28 + O['LIST_ART'] // 2
+    p_hit = mt.px(hx, hy)
+    expect((p_hit & 0xff) > 180 and ((p_hit >> 8) & 0xff) < 60, f'uncached playing track uses /tmp cover in Queue header ({p_hit:#x})')
+    mt.tap_at(160, 12); mt.settle()
+    # Stale COVER_PARSED (another track) must not bleed into Queue header
+    mt.parsed(1)
+    mt.tap_at(288, 420); mt.settle(); mt.tick(10)
+    p_stale = mt.px(hx, hy)
+    expect((p_stale & 0xff) < 120, f'stale /tmp cover for another path is not shown in Queue header ({p_stale:#x})')
+    mt.tap_at(160, 12); mt.settle()
+    # Busy while opening: waits and updates header cover once demo finishes parsing
+    mt.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_BUSY'])
+    mt.tap_at(288, 420); mt.settle(); mt.tick(10)
+    p_busy = mt.px(hx, hy)
+    mt.setword(pod.DATA['COVER_SRC'][0], O['COVER_SRC_FOLDER']); mt.parsed(0)
+    mt.us += 600000; mt.call(PSYMS['lvk_work'], count=BIG); mt.tick(5)
+    p_done = mt.px(hx, hy)
+    expect((p_busy & 0xff) < 120 and (p_done & 0xff) > 180, f'busy header cover retries once parsed ({p_busy:#x} -> {p_done:#x})')
+    mt.destroy()
 
 def queue_use_tests(ctx):
     """A row plays, Shuffle, Repeat, Clear, the held row's sheet, the player moving on."""
