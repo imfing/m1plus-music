@@ -4,7 +4,7 @@ the levels (peak, sum of squares) of known float and native integer blocks, afte
 off bit for bit; one-channel and many-channel streams; DSD, special formats and the kill switch give no levels; the audible time (now plus the output's
 delay); short blocks merged, the ring wrapping, the sequence counter.
 
-The page (patch/vupage.c, tools/pod_ui.py build_vu_page, from page_tests on), on the real compiled payload under Unicorn with the level file and CLOCK_MONOTONIC answered by
+The page (patch/vupage.c, from page_tests on), on the real compiled payload under Unicorn with the level file and CLOCK_MONOTONIC answered by
 a machine (VUM): the asset and the open / close, the mark created and unlinked, the stale mark at boot (page_tests); the record read and what parks the needles (level_tests); the
 needle's step response, 99 % at about 300 ms with about 1 % overshoot (step_tests); the PEAK lamp and its hold (lamp_tests); the frame against tools/vu_art.py's reference renderer
 (compose, from the generator's own pictures) within 2 per channel, incremental drawing against drawing from scratch, the dirty rectangles (pixel_tests); the per-tick instruction
@@ -359,7 +359,7 @@ def art_tests(ctx):
     expect(same, 'the built pictures hold the generator\'s pixels')
 
 
-# The page (patch/vupage.c, tools/pod_ui.py build_vu_page, docs/modules/vu.md)
+# The page (patch/vupage.c, docs/modules/vu.md)
 UI = os.path.join('rootfs', 'release/assets/default/raw/ui/m1plus_vu.bin')
 EVT_DOWN, EVT_MOVE, EVT_UP, EVT_ABORT = O['EVT_POINTER_DOWN'], O['EVT_POINTER_MOVE'], O['EVT_POINTER_UP'], O['EVT_POINTER_ABORT']
 EVT_BG, EVT_FG, EVT_DESTROY, EVT_PAINT = O['EVT_WINDOW_TO_BG'], O['EVT_WINDOW_TO_FG'], O['EVT_DESTROY'], O['EVT_AFTER_PAINT']

@@ -129,7 +129,7 @@ unsigned m1_bar_color(unsigned color);
 int m1_bar_tint(void *win, unsigned color);
 void m1_bar_black(void *win);
 int m1_is_top(void *win);
-/* The dim behind sheets and dialogs (tools/pod_ui.py PL_DIM) as a color_t word: AWTK's colour, alpha in the top byte. */
+/* The dim behind sheets and dialogs as a color_t word: AWTK's colour, alpha in the top byte. */
 #define M1_SCRIM_COLOR 0x82000000u
 /* A dialog's scrim (patch/m1plus.c pod_confirm_dialog's view) shown or hidden: the status bar (a window of its own, above the page's) is dimmed with it while win is in front. */
 void m1_bar_scrim(void *win, void *scrim, int on);

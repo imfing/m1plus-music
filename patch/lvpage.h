@@ -566,7 +566,7 @@ int lvn_idle_mode(void);
 unsigned lvn_touched(void); /* increments on touch activity on Now Playing */
 void lvd_player(const lvn_model *m); /* the album page opens it, from its own cover */
 
-/* Home: patch/lvhome.c, patch/lvgl/lvhom.c. Its places are the widgets' (tools/pod_ui.py, PIN_*, SH_*, DM_*, MB_*, HC_*). */
+/* Home: patch/lvhome.c, patch/lvgl/lvhom.c. Its places are the widgets' (PIN_*, SH_*, DM_*, MB_*, HC_*). */
 enum {
     LVE_ROW = LVU_BACK + 1, /* arg: the row */
     LVE_OPEN, /* arg: the cell */

@@ -484,7 +484,7 @@ def setting_tests(ctx):
     expect([(r.label, r.action, r.arg) for r in SP.rows] == [('Large Cover', P.ACT_LOCKSET, 0), ('Mini Player', P.ACT_LOCKSET, 1)] and [x.text for x in SP.layout if hasattr(x, 'text')] == ['Applies the next time the lock screen opens.']
            and SP.title == 'Player Style' and SP.key == 'm1plus_lockstyle' and P.PAGES[P.LOCKSTYLE_PAGE_INDEX] is SP and [P.row_kind(r) for r in SP.rows] == ['check', 'check'],
            'the Player Style picker: Large Cover, Mini Player (checks) and the note')
-    expect((P.ACT_LOCKSTYLE, P.ACT_LOCKTIME) == (85, 86) and P.ACT_LOCKSTYLE in P.VALUE_ACTIONS and P.ACT_LOCKTIME in P.SWITCH_ACTIONS and P.VALUE_INIT[P.ACT_LOCKSTYLE] == 'Large Cover', 'Player Style is action 85 (a value row), Show Time 86 (a switch row)')
+    expect((P.ACT_LOCKSTYLE, P.ACT_LOCKTIME) == (85, 86) and P.ACT_LOCKSTYLE in P.VALUE_ACTIONS and P.ACT_LOCKTIME in P.SWITCH_ACTIONS, 'Player Style is action 85 (a value row), Show Time 86 (a switch row)')
     IP = P.LOCKINFO_PAGE
     expect(len(P.STOCK_PAGES) == 4 and not any('screensaverabout' in n for n, *_ in P.STOCK_PAGES) and not hasattr(P, 'STOCK_LOCKINFO') and P.PAGES[P.LOCKINFO_PAGE_INDEX] is IP
            and IP.key == 'm1plus_lockinfo' and IP.title == 'Custom Wallpaper' and IP.kind == 'relnotes' and P.row_kind(L.rows[4]) == 'link',
@@ -617,28 +617,14 @@ def setting_tests(ctx):
 
 
 # The Wallpaper picker entry (patch/lockscreen.c lkwp_open -> patch/lvextra_pages.c lvlockwp_open)
-GRID = ((12, 0), (115, 0), (218, 0), (12, 143), (115, 143), (218, 143))
-
 
 def wallpaper_tests(ctx):
-    """Settings > Lock Screen > Wallpaper: metadata, asset geometry against stock's pinned numbers, and lkwp_open delegating to lvlockwp_open."""
+    """Settings > Lock Screen > Wallpaper: metadata, and lkwp_open delegating to lvlockwp_open."""
     expect, P = ctx.expect, pod_pages
-    pins = {a: w for a, w, _ in pod.LOCKSCREEN_PINS}
-    imm = lambda a: pins[a] & 0xffff
     L = P.LOCK_PAGE
     expect(P.ACT_LOCKWP == 84 and P.PAGES[P.LOCKWALL_PAGE_INDEX] is P.LOCKWALL_PAGE and P.LOCKWALL_PAGE.kind == 'lockwall'
            and P.LOCKWALL_PAGE.key == 'm1plus_lockwall' and P.LOCKWALL_PAGE.title == 'Wallpaper' and (L.rows[1].label, L.rows[1].action) == ('Wallpaper', P.ACT_LOCKWP) and P.row_kind(L.rows[1]) == 'link'
            and mod_icons.CARD_GLYPHS['Wallpaper'] == 'image', 'the Wallpaper row (a link row with the image glyph, action 84) opens the Wallpaper page, kind lockwall')
-    root = pod_ui.build_page(P.LOCKWALL_PAGE)
-    nav, covers = root.find('navigationbar_view'), root.find('view_covers')
-    expect([c.name for c in root.children] == ['navigationbar_view', 'view_covers'] and root.name == 'm1plus_lockwall_page' and nav.find('label_title').get('tr_text') == 'Wallpaper'
-           and nav.find('btn_return') is not None and nav.find('btn_backtoplayer') is not None and (covers.x, covers.y, covers.w, covers.h) == (0, 50, 320, 400), 'the page: our navbar (title Wallpaper, Back, Now Playing) over view_covers at 0,50,320,400, stock\'s name')
-    cells = [covers.find(f'imgcover{i}') for i in range(6)]
-    expect([c.name for c in covers.children] == [f'imgcover{i}' for i in range(6)] and [(c.x, c.y) for c in cells] == list(GRID) and all((c.w, c.h) == (90, 135) for c in cells)
-           and all(c.get('draw_type') == 'scale_auto' and c.get('clickable') == 'true' and c.get('visible') == 'false' and c.get('sensitive') == 'false' for c in cells),
-           'six cells, three to a row (x 12, 115, 218; y 0, 143), 90 x 135, scale_auto, clickable, hidden and insensitive')
-    expect(imm(0x4ac934) == 90 and imm(0x4ac930) == 135 and imm(0x4ac96c) == 103 and imm(0x4ac998) == 12 == imm(0x4ac970) and imm(0x4ac95c) == 143 and imm(0x4ac634) == 4 and imm(0x4ac6a8) == 26
-           and [c.x for c in cells[:3]] == [12, 12 + imm(0x4ac96c), 12 + 2 * imm(0x4ac96c)] and cells[3].y == imm(0x4ac95c), 'the grid numbers are the ones the pinned stock code uses (90 x 135, + 103, y 143, draw type 4 = scale_auto, 26 px marks)')
 
     # lkwp_open and the Lock Screen page's Wallpaper row both delegate to LVGL lvlockwp_open
     m = Machine()

@@ -17,18 +17,17 @@ def sibling(name):
 
 
 PCP, BKM = sibling('podcasts'), sibling('bkmodel')
-import mod_icons, pod_books, pod_i18n, pod_show, pod_ui   # noqa: E402
+import mod_icons, pod_i18n   # noqa: E402
+from pod_roles import SECTION_PX   # noqa: E402
 
 BR = BKM.ROOT_DIR
-BK = pod_books.BK
+BK = cdefs.defines(os.path.join(ROOT, 'patch', 'books.h'), known=O)
 ROW = O['PC_ROW_H']
 pc_hash = PCP.pc_hash
 MEM = BKM.MEMINFO
 TOOLONG = 'Too long. Split it into parts.'
 ORDER = ['Alpha', 'Beta', 'Gamma', 'Loose Story', 'Zed']
 MB = 1 << 20
-SHEET = [f'bk_sh_{r}' for r, *_ in pod_ui.BK_SHEET_ROWS]
-WIDGETS = ['bk_big', 'books_listview', 'bk_sh_scrim', 'bk_sh_card', 'bk_sh_speed_vl'] + SHEET + [f'{n}_hr' for n in SHEET] + [f'{n}_tx' for n in SHEET] + [n for n, *_ in pod_ui.BK_STYLES]
 
 
 def part_path(book, f): return f'{BR}/{book}/{f}'
@@ -80,7 +79,7 @@ def key_tests(ctx):
 
 
 def helpers_tests(ctx):
-    """Shared bk_* formatting, speed, download status and playing-book helpers, plus the shared pod_books model."""
+    """Shared bk_* formatting, speed, download status and playing-book helpers."""
     expect = ctx.expect
     m = PCP.page_machine(lambda mm: card(mm, ring_alpha()), BKM.BM)
     out = m.alloc(96)
@@ -90,14 +89,12 @@ def helpers_tests(ctx):
     m.call(PSYMS['bk_cat'], a0=out, a1=96, a2=m.cstr('Not started'), count=200000)
     m.call(PSYMS['bk_dot'], a0=out, a1=96, a2=m.cstr('3 parts'), count=200000)
     expect(u8(out) == 'Not started · 3 parts', f'bk_cat + bk_dot ({u8(out)!r})')
-    # bk_kb_text matches pod_books.kb_text
     for kb, want in ((0, '0 MB'), (1, '1 MB'), (1024, '1 MB'), (1500 * 1024, '1.5 GB'), (11 * 1048576, '11 GB')):
         m.call(PSYMS['bk_kb_text'], a0=out, a1=96, a2=kb, count=200000)
-        expect(u8(out) == want == pod_books.kb_text(kb), f'bk_kb_text({kb}) == {want!r} (got {u8(out)!r})')
-    # bk_state_word matches pod_books.play_word
+        expect(u8(out) == want, f'bk_kb_text({kb}) == {want!r} (got {u8(out)!r})')
     for st, want in ((0, 'Play'), (1, 'Resume'), (2, 'Play Again')):
         got = u8(m.call(PSYMS['bk_state_word'], a0=st, count=200000))
-        expect(got == want == pod_books.play_word(st), f'bk_state_word({st}) == {want!r} (got {got!r})')
+        expect(got == want, f'bk_state_word({st}) == {want!r} (got {got!r})')
     # bk_speed_word and bk_speed_cycle
     key = pc_hash('audiobooks/Gamma')
     expect(u8(m.call(PSYMS['bk_speed_word'], a0=key, count=200000)) == '1×', 'default speed is 1×')
@@ -113,10 +110,6 @@ def helpers_tests(ctx):
     expect(m.call(PSYMS['bk_book_playing'], a0=alpha, count=200000) == 0, 'nothing playing: bk_book_playing 0')
     m.track(part_path('Alpha', 'Part 2.mp3'))
     expect(m.call(PSYMS['bk_book_playing'], a0=alpha, count=200000) == 1 and m.call(PSYMS['bk_book_playing'], a0=key, count=200000) == 0, 'playing Alpha part: bk_book_playing matches Alpha only')
-    # pod_books shared model lines
-    expect(all(pod_books.lib_sub(*a) == s for a, s in (((1, 500, 1, 3), 'Part 2 of 3 · 50%'), ((1, 420, 0, 1), '42%'), ((2, 1000, 12, 12), 'Finished'), ((0, 0, 0, 1), 'Not started'), ((0, 0, 0, 12), 'Not started · 12 parts')))
-           and pod_books.book_sub(1, 500, 1, 3) == 'Part 2 of 3 · 50%' and tuple(pod_books.SPEEDS) == ('1×', '1.25×', '1.5×', '2×'),
-           'the shared pod_books model matches the expected wording')
 
 
 def asset_tests(ctx):
@@ -142,24 +135,23 @@ def asset_tests(ctx):
 def width_tests(ctx):
     """The words fit in every language: the capsule's word, the Library row's grey line, the header's, a part's, the item's label."""
     expect = ctx.expect
-    font = pod_show.Font(pod_show.font_path(WORK))
     over = []
     for loc in pod_i18n.LOCALES:
         t = lambda k: pod_i18n.TEXT[k][loc]
         fill = lambda k, *a: t(k).replace('%d', '{}').format(*a)
         sep = ' · '
         for k in ('Play', 'Resume', 'Play Again'):
-            if font.width(t(k), 18) > BK['BK_PLAY_W'] - 16: over.append((loc, k, 'capsule'))
-        for w in (t('Not started') + sep + fill('%d parts', 99), fill('Part %d of %d', 99, 99) + sep + pod_books.pct(1000), t('Finished')):   # (a bigger book is cut with an ellipsis)
-            if font.width(w, 18) > O['LIST_TEXT_W_CHEV']: over.append((loc, w, 'library line'))
+            if font_width(t(k), 18) > BK['BK_PLAY_W'] - 16: over.append((loc, k, 'capsule'))
+        for w in (t('Not started') + sep + fill('%d parts', 99), fill('Part %d of %d', 99, 99) + sep + '100%', t('Finished')):   # (a bigger book is cut with an ellipsis)
+            if font_width(w, 18) > O['LIST_TEXT_W_CHEV']: over.append((loc, w, 'library line'))
         for w in (fill('Part %d of %d', 300, 300) + sep + '100%', t('Not started') + sep + fill('%d parts', 300)):
-            if font.width(w, 15) > BK['BK_NAME_W']: over.append((loc, w, 'header line'))
+            if font_width(w, 15) > BK['BK_NAME_W']: over.append((loc, w, 'header line'))
         for w in (t('Played'), fill('%dm left', 59), fill('%dh %dm left', 9, 59)):
-            if font.width(w, 18) > BK['BK_PART_W']: over.append((loc, w, 'part line'))
-        if font.width(t('Continue Listening'), pod_ui.SECTION_PX) > 320 - 2 * O['PP_HEAD_X']: over.append((loc, 'Continue Listening', 'shelf header'))
-        if font.width(fill('See All (%d)', 100), 20) > 320 - 2 * O['PP_SHOWS_X']: over.append((loc, 'See All', 'row'))
-        if font.width(t('Audiobooks'), O['PP_TITLE_PX']) > O['SG_TITLE_W']: over.append((loc, 'Audiobooks', 'heading'))
-        if font.width(t('Audiobooks'), 21) > 187: over.append((loc, 'Audiobooks', 'Extras row'))
+            if font_width(w, 18) > BK['BK_PART_W']: over.append((loc, w, 'part line'))
+        if font_width(t('Continue Listening'), SECTION_PX) > 320 - 2 * O['PP_HEAD_X']: over.append((loc, 'Continue Listening', 'shelf header'))
+        if font_width(fill('See All (%d)', 100), 20) > 320 - 2 * O['PP_SHOWS_X']: over.append((loc, 'See All', 'row'))
+        if font_width(t('Audiobooks'), O['PP_TITLE_PX']) > O['SG_TITLE_W']: over.append((loc, 'Audiobooks', 'heading'))
+        if font_width(t('Audiobooks'), 21) > 187: over.append((loc, 'Audiobooks', 'Extras row'))
     expect(not over, f'every text fits its place in the 13 languages: {over}')
 
 

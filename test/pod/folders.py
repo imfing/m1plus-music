@@ -2,14 +2,10 @@
 state (folder_enter / folder_back / folder_reload over the TREE): the order of a level, the queue of a row, CUE tracks, Delete, a row's cover, Home pins; and the built asset."""
 import os, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
-import preview_folders as PF   # the FO_* numbers of patch/folders.c
 import pod_pins_home as H   # the pins file's model
 
 SG = sibling('songs')
-F = PF.F
-SCREEN_Y0 = 30 + 50
-ROW, VIEW_H, TOP = pod_ui.ROW_H, O['GRID_VIEW_H'], O['SG_TOP']
-SC_YOFF = O['SC_YOFF']
+VIEW_H = O['GRID_VIEW_H']
 SORT_FILE = '/mnt/data/m1plus/folders-sort'
 LAYER, TITLE, M3U = (pod.DATA[k][0] for k in ('FOLDER_LAYER', 'FOLDER_TITLE', 'FOLDER_M3U'))
 SHOWLIST, SEL_VEC, TMP = (pod.DATA[k][0] for k in ('PDEQ_SHOWLIST', 'SEL_VEC', 'PDEQ_TOOLS_TMP'))
@@ -139,7 +135,6 @@ class FM(SG.SongsMachine):
 
 def folder_machine(window=0x20001000, usb=False):
     m = FM()
-    m.nav_asset = ui_asset('m1plus_folders')
     m.mtimes, m.statx_paths, m.copy_queue = {}, [], True
     m.u.hook_add(UC_HOOK_INTR, m._statx)
     m.window = window
@@ -182,15 +177,6 @@ def asset_tests(ctx):
     xx = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw', 'images', 'xx')
     from PIL import Image
     expect(all(os.path.exists(os.path.join(xx, n + '.png')) and Image.open(os.path.join(xx, n + '.png')).size == (24, 24) for n in ICONS), 'the seven glyphs the rows draw are in the tree, 24 x 24')
-    import mod_icons
-    expect((F['FO_ICON'], F['FO_ICON_X'], F['FO_TEXT_X'], ROW) == (mod_icons.POD_ICON, mod_icons.POD_ICON_X, mod_icons.POD_TEXT_X, pod_ui.ROW_H) == (24, 16, 56, 52)
-           and F['FO_CHEV_X'] == O['LIST_CHEV_X'] == 288 and F['FO_ICON_Y'] == (ROW - 24) // 2 and set(mod_icons.FOLDER_ROWS) <= set(ICONS)
-           and {'pod_ic_folders', 'pod_ic_playlists', 'pod_ic_cdripper', 'pod_ic_nowplaying'} <= {v[0] for v in mod_icons.POD_ROWS.values()} | {'pod_ic_cdripper'},
-           'the menu rows\' numbers: a 24 px glyph at x 16, the text at x 56, the 52 px pitch, the stock chevron\'s place; the glyphs are theirs')
-    expect(F['FO_TOP_PLAIN'] >= O['SG_PILL_Y'] and F['FO_TEXT_END'] <= F['FO_MARK_X'] + 8 and F['FO_MARK_X'] + F['FO_ICON'] - 4 <= F['FO_CHEV_X'] + 4
-           and (F['FO_MARK_X_CHEV'], F['FO_TEXT_END_CHEV']) == (254, 248) and F['FO_TEXT_END_CHEV'] <= F['FO_MARK_X_CHEV'] and F['FO_MARK_X_CHEV'] + F['FO_ICON'] + 8 <= F['FO_CHEV_X'] + 2
-           and (F['FO_COVER'], F['FO_COVER_X'], F['FO_COVER_Y']) == (40, 8, 6) and F['FO_TEXT_Y'] == (ROW - O['LIST_TITLE_H']) // 2,
-           'the geometry: the plain list starts under the large title, the names end before the wave, the wave before the chevron')
     expect(O['SG_TITLE_X'] == 12 and O['SG_PILL_X0'] == 10, 'the large title and the pills are at the Songs page\'s x (12, 10)')
 
 

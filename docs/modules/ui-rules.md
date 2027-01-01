@@ -1,7 +1,7 @@
 # UI rules
 
 **Sources:** `tools/pod_roles.py` (colour and size roles), `tools/awtk_text.py` (text model), `patch/lvgl/lvcore.c`
-(shared LVGL drawing), `tools/pod_ui.py`, `patch/common.c`. **Tests:** `test/pod/` (hit tests in `test/pod/harness.py`,
+(shared LVGL drawing), `patch/common.c`. **Tests:** `test/pod/` (hit tests in `test/pod/harness.py`,
 widths in `test/pod/i18n.py`).
 
 ## Widgets and layout (AWTK assets and stock pages)

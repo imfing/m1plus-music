@@ -6,7 +6,7 @@ over the synchronized lyrics, on the Now Playing cover tint with the lyrics scri
 
 writes idlelyrics-*.png (fullscreen 320 x 480 windows, no status bar, 2x the pixels in the sheets): baseline (88 px header, 56 px cover), CJK with a
 long title, the three lyric sizes 22 / 26 / 30, no lyrics. The cover is the mini bar's (preview_minibar.rounded_cover: corners rounded in the alpha, drawn 4x and
-reduced; the radius scaled with the cover, 5 / 36), the title and artist its sizes and colours (pod_ui MB_*); the lyric lines are preview_lyrics.render
+reduced; the radius scaled with the cover, 5 / 36), the title and artist its sizes and colours; the lyric lines are preview_lyrics.render
 (patch/offsets.inc LY_*, the page's own wrap, opacities and edge fade) in a view of another height. The background is the page's tint (mod_nowplaying tone,
 tint_alpha) with np_scrim_lyrics's alpha over the whole window.
 """
@@ -14,21 +14,23 @@ import argparse, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PIL import Image, ImageDraw
-import paths, pod_ui as U, mod_nowplaying as mn
+import paths, mod_nowplaying as mn, preview_minibar
 import preview_lyrics as L
 from awtk_text import Ttf
 from stb_raster import StbFont
 
-W, H = 320, U.OFFSETS['IL_H']      # fullscreen: 320 x 480, no status bar (patch/offsets.inc IL_*)
-TOP = U.OFFSETS['IL_ART_Y']        # the cover top: 20 (the side margin is 28)
+O = L.O
+
+W, H = 320, O['IL_H']      # fullscreen: 320 x 480, no status bar (patch/offsets.inc IL_*)
+TOP = O['IL_ART_Y']        # the cover top: 20 (the side margin is 28)
 MARGIN = 28                       # the lyric view's left margin (LY_W 264): the cover's left edge is the same
 GAP_TEXT = 12                     # cover to text
 BOTTOM = 12                       # the view ends this far above the window's bottom
-HINT_RGB = (0xAA, 0xAA, 0xAA)     # pod_roles HINT_RGB; empty-state hint 20 px
-ARTIST_RGB = tuple(int(U.MB_ARTIST_RGB[i:i + 2], 16) for i in (1, 3, 5))
+HINT_RGB = (0xAA, 0xAA, 0xAA)     # the empty-state hint, 20 px
+ARTIST_RGB = preview_minibar.ARTIST_RGB
 
 # header: (cover px, title px, artist px); the header is TOP above the cover and 12 px under it (88 px at 56)
-BASE = (U.OFFSETS['IL_ART'], U.OFFSETS['IL_TITLE_PX'], U.OFFSETS['IL_ARTIST_PX'])
+BASE = (O['IL_ART'], O['IL_TITLE_PX'], O['IL_ARTIST_PX'])
 
 def lyric_params(font):
     """The page's look at a Lyrics Text Size: the size branch's pitch and gap (preview_lyrics.sized: 22 / 25 / 9, 26 / 29 / 10, 30 / 34 / 12)."""
@@ -50,7 +52,7 @@ def background(rgb, height=H):
 def cover(rgb, size):
     """preview_icons.sample_cover's stand-in, rounded like the mini bar's (radius 5 at 36 px, scaled)."""
     import preview_icons as PI
-    art = PI.sample_cover(rgb, size); r = max(5, round(U.MB_ART_R * size / U.MB_ART)); k = 4
+    art = PI.sample_cover(rgb, size); r = max(5, round(O['MB_ART_R'] * size / O['MB_ART'])); k = 4
     mask = Image.new('L', (size * k, size * k), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, size * k - 1, size * k - 1), radius=r * k, fill=255)
     art.putalpha(mask.resize((size, size), Image.LANCZOS)); return art

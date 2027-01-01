@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """The Daily Mix hero card of the menu's Home instance (docs/modules/dailymix.md): geometry, the art generator and the text fitting. The device
-code is patch/dailymix.c; tools/pod_ui.py builds the widgets from these DM_* numbers (patch/offsets.inc carries the same ones, test/pod/dailymix.py
-asserts it), tools/preview/preview_dailymix.py draws the card, test/pod/dailymix.py checks it and runs the compiled code against this file. The texts are in
+code is patch/dailymix.c (patch/offsets.inc carries the same DM_* numbers, test/pod/dailymix.py asserts it); test/pod/dailymix.py runs the compiled code against this file. The texts are in
 tools/pod_i18n.py (`TEXT` here is those five keys).
 
 The art is a pure function of (tones, seed): 2 to 4 RGB tones -> a 296 x 220 RGB image, integer arithmetic only (patch/dailymix.c mirrors it line by
@@ -14,7 +13,7 @@ import argparse, functools
 DM_W_VIEW = 310                       # the scroll view's width (SH_W)
 DM_X, DM_W, DM_H, DM_R = 12, 296, 220, 12     # the card: the shelf's two covers span x 12..308 (GRID_MARGIN, 2 x 144 + GRID_GAP 8)
 DM_BUSY_PX, DM_BUSY_GAP = 16, 6                                  # the busy mark pod_dm_busy: the sync glyph's 16 px canvas (about 14 px of ink, near the list chevron's 16 px height), 6 px clear of the header text
-DM_BUSY_X = 293 - DM_BUSY_PX // 2                                  # 285: centred on the list chevron's ink (pod_ui CHEV_X 288, 10 px glyph: x 288..298) above it
+DM_BUSY_X = 293 - DM_BUSY_PX // 2                                  # 285: centred on the list chevron's ink (a 10 px glyph: x 288..298) above it
 DM_HEAD_TOP, DM_HEAD_H, DM_HEAD_PX, DM_HEAD_X = 17, 22, 20, 10     # the shelf's header (SH_HEAD_*), but narrower: it stops before the busy mark
 DM_HEAD_W = DM_BUSY_X - DM_BUSY_GAP - DM_HEAD_X                    # 269 (the shelf's is 300)
 DM_BUSY_Y = DM_HEAD_TOP + (DM_HEAD_H - DM_BUSY_PX) // 2              # 20: the canvas centred on the header's text line
@@ -343,7 +342,7 @@ def title_lines(text):
 # view is 320 wide and starts at the window top; the list is the whole 450 px window).
 DP_W, DP_ART_H, DP_FADE, DP_HOLD = 320, 180, 60, 4                  # the art, the rows of its foot that fade into the tint, and the last rows that are the tint's own word
 DP_VIEW_H = 450
-DP_BACK_BTN, DP_BACK_X, DP_BACK_Y, DP_BACK_DISC = 44, 8, 8, 40       # the back button (touch) and the glass disc drawn centred in it
+DP_BACK_BTN, DP_BACK_DISC = 44, 40       # the back button (touch) and the glass disc drawn centred in it
 DP_TEXT_X, DP_TEXT_W = 16, 288                                       # the centred lines and the description: 16 px margins
 DP_TITLE_PX, DP_SUB_PX, DP_UPD_PX, DP_DESC_PX = 24, 17, 14, 15
 DP_OUTER, DP_GAP = 16, 9                                             # ink gaps (the album page's, docs/modules/album-page.md): outer 16, between text lines 9

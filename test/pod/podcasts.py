@@ -795,10 +795,7 @@ def cover_tests(ctx):
 
 
 # ---- the page
-SHEET_ROWS = [r[0] for r in pod_ui.PS_SHEET_ROWS]
-PG_WIDGETS = (['podcasts_listview', 'view_grid', 'label_status', 'label_title', 'img_nb_fade', 'label_row_title', 'label_row_sub', 'pg_big', 'img_ah_tint',
-               'btn_return', 'btn_backtoplayer', 'btn_more', 'btn_globe', 'btn_search', 'ps_field', 'ps_hint', 'ps_text', 'ps_clear', 'ps_mag', 'btn_selall', 'pg_bar', 'pg_del', 'pg_unsubp', 'pod_pd_scrim', 'pod_pd_card', 'pod_pd_title', 'pod_pd_name', 'pod_pd_track', 'pod_pd_fill', 'pod_pd_count', 'pod_pd_cancel',
-               'pg_sh_scrim', 'pg_sh_card', 'pg_sh_speed_vl', 'pg_sh_refresh_vl', 'pg_sh_order_vl', 'pg_sh_filter_vl'] + [n for n, *_ in pod_ui.PS_STYLES] + [f'pg_sh_{r}{s}' for r in SHEET_ROWS for s in ('', '_tx', '_hr')] + ['pg_sh_pin_ic'])
+PG_WIDGETS = ('podcasts_listview', 'view_grid', 'label_title', 'pg_big')
 T0 = 1700000000   # 2023-11-14 22:13:20 UTC
 DAY = 86400
 
@@ -823,7 +820,6 @@ def atlas_image(name='pc_atlas'):
 
 def page_machine(card=page_card, cls=None):
     m = (cls or PM)()
-    m.nav_asset = ui_asset('m1plus_podcasts')
     m.handlers[PSYMS['lvpods_open']] = 'lvpods_open'   # (the AWTK page: what Light Mode and a failed LVGL open; test/pod/lvpods.py has the LVGL one)
     if card: card(m)
     for n in PG_WIDGETS: m.widget(n)
@@ -1024,18 +1020,15 @@ def when_tests(ctx):
 
 
 def width_tests(ctx):
-    """The date line of a cell in every language, measured in the real font (the label_ps_date 15 px style): the room is the cell's text width less the two badges (a check and the disc), so the longest date fits."""
+    """The date line of a cell in every language, measured in the real font at 15 px: the room is the cell's text width less the two badges (a check and the disc), so the longest date fits."""
     expect = ctx.expect
-    from awtk_text import Ttf, StbText
-    font = Ttf(os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw', 'fonts', 'default.ttf'))
-    st = StbText(font, dict((n, px) for n, px, *_ in pod_ui.PS_STYLES)['label_ps_date'])
     room = O['PS_CELL_W'] - O['PS_BADGE_CHECK_W'] - O['PS_BADGE_DISC_W']
     worst = []
     for loc in pod_i18n.LOCALES:
         t = pod_i18n.table_for(loc)
         tr = lambda key, n=None, t=t: (pod_i18n.TEXT[key][t].replace('%d', str(n)) if n is not None else pod_i18n.TEXT[key][t])
         dates = [when_model(NOW - d, NOW, 0, tr) for d in (10, 600, 7200, 3 * DAY, 20 * DAY, 200 * DAY)] + [when_model(NOW - (d + 45) * DAY, NOW, 0, tr) for d in range(0, 365, 30)]
-        w = max(st.layout(d)[1] for d in dates)
+        w = max(font_width(d, 15) for d in dates)
         worst.append((loc, round(w)))
     print(f'  widest date a language needs (px, room {room}):', worst)
     expect(all(w <= room for _, w in worst), f'the longest date line (a date with a year) fits {room} px in every language, with the two badges ({[x for x in worst if x[1] > room]})')

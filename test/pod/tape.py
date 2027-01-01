@@ -1,4 +1,4 @@
-"""The Tape page (patch/tape.c, tools/tape_art.py, tools/pod_ui.py build_tape_page, docs/modules/tape.md): a landscape, fullscreen cassette Now Playing page on the portrait panel.
+"""The Tape page (patch/tape.c, tools/tape_art.py, docs/modules/tape.md): a landscape, fullscreen cassette Now Playing page on the portrait panel.
 
 What is proved, on the real compiled payload under Unicorn (the stock calls it makes mocked, the glyphs and bitmaps real memory):
   * the numbers of offsets.inc against tools/tape_art.py (the geometry, the text fields), the built asset (a fullscreen window, one 320 x 480 view, a hidden font label,

@@ -4,10 +4,10 @@ Section `server` (patch/ndserver.c): nd_sync_now (configured / Wi-Fi guard / sba
 entry-point forwarding (nd_server_open -> lvndsrv_open, nd_signin_open -> lvndlogin_open).
 
 Section `root` (patch/ndroot.c): nd_synced_line formatting, nd_root_open delegation to lvnd_root_open,
-the built asset, and the strings in 13 languages."""
+its page, and the strings in 13 languages."""
 import os
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
-import pod_pages, pod_i18n, pod_nd
+import pod_pages, pod_i18n
 
 SB = sibling('sbapi')   # noqa: F821  (sibling: the harness helper of the pod tests)
 RAW = os.path.join('rootfs', 'release', 'assets', 'default', 'raw')
@@ -70,7 +70,6 @@ def server(ctx):
     _delegate_check(ctx, 'nd_signin_open', 'lvndlogin_open', 'nd_signin_open')
 
 
-ROOT_NAMES = ('btn_return', 'btn_backtoplayer', 'btn_more', 'btn_search', 'nd_list', 'nd_status', 'nd_st_icon', 'nd_st_spin', 'nd_foot', 'pod_scrollview', 'label_title', 'img_nb_fade', 'vs_scrim', 'vs_card', 'vs_hair', 'nd_es_big', 'nd_es_icon', 'nd_es_title', 'nd_es_text', 'nd_es_pill', 'nd_es_dl') + tuple(f'pod_row{i}' for i in range(7)) + tuple(f'vs_item{i}' for i in range(8)) + tuple(f'vs_label{i}' for i in range(8)) + tuple(f'vs_sub{i}' for i in range(4)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_glyph{i}' for i in range(4, 8))
 ROOT_KEYS = ('Downloading 1 song', 'Downloading %d songs', '1 download waiting', '%d downloads waiting', 'Subsonic', 'Albums', 'Artists', 'Songs', 'Playlists', 'Genres', 'Folders', 'Favorites', 'Downloads', 'Recently Added', 'Recently Played', 'Most Played', '%d Album', '%d Albums', 'No genres', 'Not Connected', 'Syncing…', 'Updating library… %d/%d', 'Loading covers… %d/%d', 'Loading artist images… %d/%d', 'Synced %s', 'Synced just now', 'Not synced yet', '%d song', '%d songs', 'Sync Now', 'Server Settings',
              'Navidrome, Gonic, Airsonic and other Subsonic servers', 'Add Server', 'Just now', '%dm ago', '%dh ago', '%dd ago')
 
@@ -81,8 +80,6 @@ def root_asset(ctx):
     pg = P.NDROOT_PAGE
     expect(P.PAGES[P.NDROOT_PAGE_INDEX] is pg and pg.key == 'm1plus_ndroot' and pg.name == 'm1plus_ndroot_page' and pg.title == 'Subsonic' and pg.kind == 'ndroot' and pg.rows == [],
            'the root page is in the page table, m1plus_ndroot, titled Navidrome, no rows for the Settings binder')
-    col, end = pod_nd.column()
-    expect(bool(col) and end <= 400 + 120, f'the column the layouter stacks: {[(n, y) for n, y, _ in col]}')
 
 
 def root_synced_line(ctx):

@@ -18,7 +18,6 @@ class LVR(L.LVM, R.RM):
 
 def machine(view=None, favs=None, recent=None, files=()):
     m = R.page_machine(view=view, cls=LVR)
-    m.nav_asset = None
     for p in os.listdir(XX):
         if p.startswith(('pod_ic_', 'pod_nav_', 'ah_nav_', 'pod_chev', 'nb_fade', 'sg_', 'rm_')) and p.endswith('.png'):
             with Image.open(os.path.join(XX, p)) as im: m.images[p[:-4]] = (*im.size, im.convert('RGBA').tobytes())

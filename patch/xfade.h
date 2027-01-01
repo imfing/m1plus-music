@@ -16,8 +16,7 @@
  * setting changes), with the effective crossfade duration for the upcoming join (0 = gapless-only / off). */
 #define XFADE_FILE "/tmp/m1plus-xfade"
 #define XFADE_MAGIC "M1XFD01" /* 8 bytes with NUL */
-#define XFADE_MAX_SEC \
-    12 /* the longest duration the Crossfade page offers (tools/pod_ui.py cards_xfade: its slider is 1 .. 12) */
+#define XFADE_MAX_SEC 12 /* the longest duration the Crossfade page offers (its slider is 1 .. 12) */
 #define XFADE_MIN_SEC 1
 #define XFADE_DEF_SEC 5
 

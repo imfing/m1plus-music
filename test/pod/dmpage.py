@@ -119,9 +119,7 @@ def colour_tests(ctx):
     """The colours over many palettes."""
     expect = ctx.expect
     tones = [(70, 110, 190), (190, 90, 120), (60, 140, 150)]
-    import preview_dailymix as P
-    palettes = [t for _, t in P.PALETTES]
-    palettes += [[(255, 255, 255)] * 2, [(0, 0, 0)] * 2, [(255, 255, 0), (0, 255, 255), (255, 0, 255)], [(0, 0, 255)] * 3, [(0, 255, 0)] * 2, [(255, 0, 0)] * 2, [(10, 10, 12)] * 2, [(250, 250, 210)] * 3]
+    palettes = sibling('dailymix').PALETTES + [[(255, 255, 255)] * 2, [(0, 0, 0)] * 2, [(255, 255, 0), (0, 255, 255), (255, 0, 255)], [(0, 0, 255)] * 3, [(0, 255, 0)] * 2, [(255, 0, 0)] * 2, [(10, 10, 12)] * 2, [(250, 250, 210)] * 3]
     rnd = random.Random(99)
     palettes += [[tuple(rnd.randrange(256) for _ in range(3)) for _ in range(rnd.randrange(2, 5))] for _ in range(24)]
     worst = {'white': (99, None), 'grey': (99, None), 'accent': (99, None), 'press': (99, None)}

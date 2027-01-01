@@ -147,7 +147,7 @@ def addresses():
 
 
 # The customisable menu (patch/menu.c): the saved list, the sections order, menu_home and menu_extras_items.
-MENU_FILE, MENU_TMP = '/mnt/data/m1plus/home-menu', '/mnt/data/m1plus/home-menu.tmp'
+MENU_FILE = '/mnt/data/m1plus/home-menu'
 SECTIONS_FILE = '/mnt/data/m1plus/home-sections'
 LVE_MODEL_SZ = 544
 
@@ -360,13 +360,11 @@ def arrange_extras_tests(ctx):
     _, on_row, rows0 = addresses()
     items = [r.label for r in P.ITEMS]
     default = ['Cover Flow', 'Albums', 'Artists', 'Songs', 'Playlists', 'Extras']
-    ROW_H = pod_ui.ROW_H
     CU = P.SETTINGS_ID
     # 12. Extras: every item the menu does not show, in the fixed five-group order (pod_pages.EXTRAS_GROUPS), Settings never listed.
-    hdr_h = P.HDR_H
     full = EXTRAS_PLAY + EXTRAS_LIB + EXTRAS_COLL + EXTRAS_STREAM + EXTRAS_TOOLS
     expect(P.EXTRAS_GROUPS == tuple(zip(EXTRAS_TITLES, map(tuple, (EXTRAS_PLAY, EXTRAS_LIB, EXTRAS_COLL, EXTRAS_STREAM, EXTRAS_TOOLS)))) and P.EXTRAS_TITLES == EXTRAS_TITLES
-           and sorted(full + ['Settings']) == sorted(items) and [items[i] for i in P.EXTRAS_ORDER] == full + ['Settings'] and 0 < hdr_h < ROW_H
+           and sorted(full + ['Settings']) == sorted(items) and [items[i] for i in P.EXTRAS_ORDER] == full + ['Settings']
            and [P.EXTRAS_GROUP_OF[i] for i in P.EXTRAS_ORDER] == [0] * 3 + [1] * 12 + [2] * 5 + [3] * 2 + [4] * 2 + [5] and P.EXTRAS_GROUP_OF[CU] == len(P.EXTRAS_GROUPS),
            f'the Extras order is Play, Library, Collections, Streaming, Tools, each item once, in the written order, then Settings (in no group) ({[items[i] for i in P.EXTRAS_ORDER]})')
     left = lambda shown: [x for x in full if x not in shown]
@@ -506,7 +504,7 @@ def assplit_tests(ctx, on_row, genres=False):
     sw_i = [i for i, r in enumerate(S.rows) if r.action == ACT_SW][0]
     sep_i = [i for i, r in enumerate(S.rows) if r.action in SEPS]
     layout = [type(x).__name__ + (':' + x.label if isinstance(x, P.Row) else '') for x in S.layout]
-    expect((L.rows[l_i].label, L.rows[l_i].arg, P.row_kind(L.rows[l_i])) == (NAME, PGI, 'value') and P.VALUE_INIT[ACT_PG] == 'Off' and P.PAGES[PGI] is S
+    expect((L.rows[l_i].label, L.rows[l_i].arg, P.row_kind(L.rows[l_i])) == (NAME, PGI, 'value') and P.PAGES[PGI] is S
            and layout == [f'Row:{NAME}', 'Hdr', *[f'Row:{x}' for x in LABELS], 'Note'] and [S.rows[i].label for i in sep_i] == LABELS
            and all(P.row_kind(S.rows[i]) == 'switch' for i in [sw_i] + sep_i) and FNAME in P.SETTING_FILES and len(set(SEPS)) == len(BITS),
            f'Library > {NAME} is a value row opening a page of the switch, a Separators header, its separator switches ({" ".join(LABELS)}) in bit order and a note; the file is among the Settings Files')
@@ -541,222 +539,6 @@ def assplit_tests(ctx, on_row, genres=False):
     r_sw = sw_tog(m, ACT_SW)
     expect(r_sep == 0xffffffff and r_sw == 0xffffffff and m.fs.get(FILE) == b'm5\n' and FILE + '.tmp' not in m.fs and m.call(PSYMS[MASK], count=2000000) == 5, 'a failed save changes neither the file nor the switches')
     expect(d == tuple(FIRST + k for k in BITS) and all(pod_i18n.TEXT[k][pod_i18n.table_for(loc)] for k in (NAME, 'Separators', NOTE) for loc in pod_i18n.LOCALES), 'the page texts are translated in every language')
-
-
-def mainmenu_section(ctx):
-    expect, P = ctx.expect, pod_pages
-    _, on_row, _ = addresses()
-    rows_me = PSYMS[f'pod_rows_{P.HOMESET_PAGE_INDEX}']
-    mm_i = next(i for i, r in enumerate(P.HOMESET_PAGE.rows) if r.action == P.ACT_PAGE and r.arg == P.MENUCFG_PAGE_INDEX)
-    # 17. The Main Menu row (on Menu & Extras) opens the customise page (the generic page open: navbar bound, no row table)
-    m = Machine()
-    m.widgets = {n: 0x30000000 + 0x100 * i for i, n in enumerate(['btn_return', 'btn_backtoplayer'])}
-    m.call(on_row, a0=rows_me + 12 * mm_i, count=3000000)
-    expect(('window_open', P.MENUCFG_PAGE.key) in m.calls and P.MENUCFG_PAGE.rows == [], 'the Main Menu row opens the Main Menu page')
-    mainmenu_tests(ctx, on_row, rows_me, mm_i)
-
-
-def extrascfg_section(ctx):
-    _, on_row, _ = addresses()
-    extrascfg_tests(ctx, on_row, PSYMS[f'pod_rows_{pod_pages.HOMESET_PAGE_INDEX}'])
-
-
-def extrascfg_tests(ctx, on_row, rows_s):
-    """Settings > Extras (m1plus_extrascfg): a mark row per item but Settings, only the items the menu does not show, on = listed on Extras."""
-    expect, P = ctx.expect, pod_pages
-    n, CU, ROW_H = len(P.ITEMS), P.SETTINGS_ID, pod_ui.ROW_H
-    items = [r.label for r in P.ITEMS]
-    ids = [i for i in range(n) if i != CU]
-    ex_i = next(i for i, r in enumerate(P.HOMESET_PAGE.rows) if r.action == P.ACT_PAGE and r.arg == P.EXTRASCFG_PAGE_INDEX)
-    hdr_h, full = P.HDR_H, EXTRAS_PLAY + EXTRAS_LIB + EXTRAS_COLL + EXTRAS_STREAM + EXTRAS_TOOLS
-    CFG_DEF = [x for x in DEF_EXTRAS if x != 'Settings']   # the default menu's hidden items, but Settings (no row on this page), in the Extras order
-    expect(P.HOMESET_PAGE.rows[ex_i].label == 'Extras' and P.PAGES[P.EXTRASCFG_PAGE_INDEX] is P.EXTRASCFG_PAGE and P.EXTRASCFG_PAGE.kind == 'extrascfg',
-           'Home Screen has an Extras row that opens the Settings > Extras page')
-
-    def open_page(data=None):
-        m = Machine()
-        names = ['btn_return', 'btn_backtoplayer', 'btn_restore', 'pod_scrollview'] + [f'pod_{k}{i}' for k in ('row', 'mark', 'dim') for i in ids] + HDRS
-        m.widgets = {x: 0x30000000 + 0x100 * i for i, x in enumerate(names)}
-        m.widgets['pod_scrollview'] = m.alloc(0x180)
-        if data is not None: m.fs[MENU_FILE] = data
-        m.call(on_row, a0=rows_s + 12 * ex_i, count=3000000)
-        return m
-
-    def listed(m):
-        """(labels of the shown rows top to bottom, {row: y}) as the payload arranged the page."""
-        out = {}
-        for i in ids:
-            h = m.widgets.get(f'pod_row{i}')
-            if h is not None and (h, 'visible') in m.props and m.props[(h, 'visible')] and m.props.get((h, 'sensitive'), 1): out[i] = m.props.get((h, 'y'), 0)
-        return [items[i] for i, _ in sorted(out.items(), key=lambda kv: kv[1])], out
-
-    def hidden_ok(m):
-        """Every row not listed is hidden and insensitive, parked at y 0."""
-        _, out = listed(m)
-        return all(m.props.get((m.widgets[f'pod_row{i}'], 'visible')) == 0 and m.props.get((m.widgets[f'pod_row{i}'], 'sensitive')) == 0
-                   and m.props.get((m.widgets[f'pod_row{i}'], 'y')) == 0 for i in ids if i not in out)
-
-    def switches(m):
-        return {i: [c[2] for c in m.calls if c[0] == 'image_base_set_image' and c[1] == m.widgets[f'pod_mark{i}']] for i in ids}
-
-    # opens: the menu's hidden items, in the Extras order, every switch on by default
-    m = open_page()
-    labels, ys = listed(m)
-    expect(('window_open', P.EXTRASCFG_PAGE.key) in m.calls and labels == CFG_DEF and hidden_ok(m) and extras_ok(m, None, cfg=True) == ''
-           and sorted(ys.values())[:3] == [hdr_h, hdr_h + ROW_H, hdr_h + 2 * ROW_H], f'default menu: the items it hides, in the Extras order, under their group headers ({labels}, {extras_ok(m, None, cfg=True)})')
-    expect([k for k, key, y in extras_state(m, ids)].count('hdr') == 5 and extras_state(m, ids)[-6][:2] == ('hdr', 3) and extras_state(m, ids)[-3][:2] == ('hdr', 4) and len(extras_state(m, ids)) == len(CFG_DEF) + 5,
-           'five headers shown: the Streaming and Tools headers too, for their four rows without Settings (which has no row here)')
-    expect(all(v == ['selected'] for i, v in switches(m).items() if items[i] in labels) and 'Settings' not in labels,
-           'every mark is on (listed on Extras); Settings has no row')
-    expect(m.names().count('widget_on') == 2 + len(ids) + 1 + 1 and ('widget_set_prop_int', m.widgets['pod_scrollview'], 'virtual_h', len(labels) * ROW_H + 5 * hdr_h) in m.calls,
-           'a click handler per row, the restore button\'s and a destroy handler; the list scrolls over exactly the rows and headers shown')
-    expect(len([c for c in m.calls if c[0] == 'widget_restack']) == len(ids) + len(HDRS), 'the rows and the headers are restacked in display order, the hidden ones last (extras_ok)')
-    m = open_page(b'\n')
-    expect(listed(m)[0] == [x for x in full if x != 'Settings'] and len(listed(m)[0]) == 24 and extras_ok(m, b'\n', cfg=True) == '',
-           'nothing shown in the menu: all twenty-four rows (Settings has none)')
-    m = open_page(b'012345678abcdefghijklmnop\n')
-    expect(listed(m)[0] == [] and hidden_ok(m) and ('widget_set_prop_int', m.widgets['pod_scrollview'], 'virtual_h', 0) in m.calls and extras_state(m, ids) == []
-           and extras_ok(m, b'012345678abcdefghijklmnop\n', cfg=True) == '', 'everything shown in the menu: no row and no header')
-    import random
-    rnd = random.Random(11)
-    for _ in range(300):   # random saved lists (valid and not): the page is the Python model's, headers, y positions, stacking and virtual_h
-        k = rnd.randrange(0, 22)
-        pool = list(P.ID_CHARS); rnd.shuffle(pool)
-        data = (''.join(pool[:k]) + ('-' + ''.join(rnd.sample(P.ID_CHARS.replace('j', ''), rnd.randrange(0, 5))) if rnd.random() < 0.5 else '') + chr(10)).encode()
-        err = extras_ok(open_page(data), data, cfg=True)
-        if err: expect(False, f'Settings > Extras, saved {data!r}: {err}'); break
-    else: expect(True, 'the page is the Python model\'s for 300 random saved lists (headers shown iff their group has a row, y positions, stacking, virtual_h)')
-    m = open_page(b'012345678abcdefghjklmnop\n')   # everything shown in the menu but CD Ripper: its group's header shows with it, and no other
-    expect(extras_ok(m, b'012345678abcdefghjklmnop\n', cfg=True) == '' and listed(m)[0] == ['CD Ripper'] and [t[:2] for t in extras_state(m, ids)] == [('hdr', 4), ('row', 17)],
-           'only CD Ripper left: the Tools header and the row')
-    m = open_page(b'1-0a\n')
-    labels, _ = listed(m)
-    sw = switches(m)
-    expect(labels[:3] == ['Now Playing', 'Shuffle', 'Pod'] and 'Cover Flow' not in labels and sw[0] == ['unselect'] and sw[9] == ['unselect'] and sw[10] == ['selected'],
-           f'a saved list with off items: their marks are off, the others on, the menu\'s items have no row ({labels[:3]})')
-    expect(extras_ok(m, b'1-0a\n', cfg=True) == '', 'and the headers, positions and stacking are the model\'s (the turned-off ones still listed here)')
-    for bad in (b'1-1\n', b'0-j\n', b'1-2-3\n', b'x\n'):
-        m = open_page(bad)
-        expect(listed(m)[0] == CFG_DEF and all(v == ['selected'] for i, v in switches(m).items() if items[i] in listed(m)[0]), f'saved {bad!r}: invalid, the default (nothing off)')
-
-    # a tap on a row turns the item off Extras (saved at once, atomically) and on again; Settings hidden from the menu is not on this page
-    m = open_page()
-    m.click('pod_row9')
-    expect(m.fs.get(MENU_FILE) == b'12345-a\n' and ('rename', MENU_TMP, MENU_FILE) in m.calls and ('fsync', '/mnt/data/m1plus') in m.calls and MENU_TMP not in m.fs
-           and switches(m)[9] == ['unselect'], f'Favorites off: saved atomically with the off part, the mark follows ({m.fs.get(MENU_FILE)!r})')
-    expect(not any(c[0] == 'widget_move' for c in m.calls) and listed(m)[0] == CFG_DEF, 'the row stays where it is (the page does not re-arrange)')
-    expect(m.props[(m.widgets['pod_dim9'], 'visible')] == 1 and m.props[(m.widgets['pod_dim10'], 'visible')] == 0, 'an off row is dimmed (its veil shows), the others are not')
-    m.click('pod_row0')
-    expect(m.fs.get(MENU_FILE) == b'12345-0a\n', f'Now Playing off too: the off part is in the Extras order ({m.fs.get(MENU_FILE)!r})')
-    m.click('pod_row9')
-    expect(m.fs.get(MENU_FILE) == b'12345-0\n' and switches(m)[9] == ['selected'], 'Favorites on again')
-    m.click('pod_row0')
-    expect(m.fs.get(MENU_FILE) == b'12345\n' and switches(m)[0] == ['selected'], 'and the last on: no "-" part')
-    m.click('pod_row1')   # Cover Flow: shown in the menu, the row is hidden (and insensitive): a stray event changes nothing
-    expect(m.fs.get(MENU_FILE) == b'12345\n' and not any(c[0] in ('rename', 'image_base_set_image') for c in m.calls), 'a row of an item the menu shows does nothing')
-    m = open_page(b'2301j\n')
-    m.click('pod_row10'); m.click('pod_row17')
-    expect(m.fs.get(MENU_FILE) == b'2301j-bi\n', f'the shown part and its order are kept ({m.fs.get(MENU_FILE)!r})')
-    # the Extras page and the menu follow the file
-    _, order, _ = extras_open(m.fs[MENU_FILE])
-    expect('Recently Added' not in order and 'CD Ripper' not in order and 'Favorites' in order, f'Extras then omits the two ({order})')
-    expect(shown_order(open_menu(m.fs[MENU_FILE])) == ['Albums', 'Artists', 'Now Playing', 'Cover Flow', 'Settings', 'Extras'], 'and the menu is unchanged')
-    # Settings hidden from the menu: on the Extras page, never off
-    m = open_page(b'123456\n')
-    expect(listed(m)[0] == [x for x in CFG_DEF if x != 'Shuffle'] and 'pod_row%d' % CU not in m.widgets, 'Settings hidden from the menu has no row here')
-    _, order, _ = extras_open(b'123456-0\n')
-    expect('Settings' not in order and 'Now Playing' not in order, f'it is not on the Extras page either ({order})')
-    # the navbar's restore button: the confirm, then every item listed on Extras again (the off part gone), the shown menu list untouched, the page laid out again from the top
-    ASK = 'Show all items in Extras?'
-    import awtk_ui
-    nb = awtk_ui.parse(open(ui_asset('m1plus_extrascfg'), 'rb').read()).find('navigationbar_view')
-    rb = next((c for c in nb.children if c.name == 'btn_restore'), None)
-    expect(rb is not None and (rb.x, rb.w) == (O['NAV_VIEW_X'], O['NAV_VIEW_W']) and rb.get('style:normal:icon') == 'pod_nav_restore' and rb.get('style:pressed:icon') == 'pod_nav_restore_down'
-           and nb.find('btn_settings') is None, 'the page has a restore button on the 214 slot (the capsule\'s left cap), its own name, no Settings button')
-    saved = b'1245-03ab\n'
-    m = open_page(saved); m.props[(m.widgets['pod_scrollview'], 'yoffset')] = 77; m.confirm_yes = False
-    m.calls.clear(); m.click('btn_restore')
-    expect([c for c in m.calls if c[0] == 'confirm'][0][1] == ASK and m.fs.get(MENU_FILE) == saved and not any(c[0] in ('rename', 'image_base_set_image') for c in m.calls)
-           and m.props[(m.widgets['pod_scrollview'], 'yoffset')] == 77, 'No: nothing is written, the page is as it was')
-    m.confirm_yes = True; m.calls.clear(); m.click('btn_restore')
-    expect(m.fs.get(MENU_FILE) == b'1245\n' and MENU_TMP not in m.fs and m.props[(m.widgets['pod_scrollview'], 'yoffset')] == 0
-           and all(v[-1:] == ['selected'] for i, v in switches(m).items() if items[i] in listed(m)[0]) and all(m.props.get((m.widgets[f'pod_dim{i}'], 'visible'), 0) == 0 for i in ids),
-           f'Yes: the off part is gone, the shown list is as it was, every mark on and no veil, the list back at the top ({m.fs.get(MENU_FILE)!r})')
-    m = open_page(saved); m.confirm_yes = True; m.fail.add(('write', MENU_TMP)); m.calls.clear(); m.click('btn_restore')
-    expect(m.fs.get(MENU_FILE) == saved and switches(m)[0][-1:] == ['unselect'] and switches(m)[9][-1:] == ['unselect'] and switches(m)[11][-1:] == ['selected'], 'Yes with a failed save: the file as it was, the marks as they were')
-    m = open_page(saved); m.confirm_yes = True; m.click('btn_restore'); m.click('pod_row9')
-    expect(m.fs.get(MENU_FILE) == b'1245-a\n', f'and the flags follow the restored list ({m.fs.get(MENU_FILE)!r})')
-    # a failed save is undone: the file, the switch and the next tap
-    m = open_page(); m.fail.add(('write', MENU_TMP))
-    m.click('pod_row9')
-    expect(MENU_FILE not in m.fs and MENU_TMP not in m.fs and not any(c[0] == 'image_base_set_image' and c[2] == 'unselect' for c in m.calls), 'a failed write: no file, the mark stays on')
-    m.fail.clear()
-    m.click('pod_row10')
-    expect(m.fs.get(MENU_FILE) == b'12345-b\n', f'and the failed change left no flag behind ({m.fs.get(MENU_FILE)!r})')
-    m = open_page(); m.fail.add(('rename', MENU_FILE))
-    m.click('pod_row9')
-    expect(MENU_FILE not in m.fs and not any(c[0] == 'image_base_set_image' and c[2] == 'unselect' for c in m.calls), 'a failed rename: the same')
-    # a page that is not ours is left as it is
-    for gone in ('pod_scrollview', 'pod_row5', 'pod_mark12'):
-        m = Machine()
-        names = ['btn_return', 'btn_backtoplayer', 'pod_scrollview'] + [f'pod_{k}{i}' for k in ('row', 'mark', 'dim') for i in ids]
-        m.widgets = {x: 0x30000000 + 0x100 * i for i, x in enumerate(names)}
-        m.widgets.pop(gone)
-        m.call(on_row, a0=rows_s + 12 * ex_i, count=3000000)
-        expect(('window_open', P.EXTRASCFG_PAGE.key) in m.calls and not any(c[0] in ('widget_move', 'widget_set_visible', 'widget_restack') for c in m.calls)
-               and m.names().count('widget_on') == 2, f'no {gone}: the page opens as the asset has it, nothing moved or bound')
-
-    # the asset: a stock list of mark rows, one per item but Settings, all on, no handles, no arrows
-    path = os.path.join(WORK, UI, P.EXTRASCFG_PAGE.key + '.bin')
-    tree = awtk_ui.parse(open(path, 'rb').read())
-    rows = [w for w in tree.walk() if w.type == 'list_item']
-    expect([r.name for r in rows] == [f'pod_row{i}' for i in ids] and [pod_i18n.shown_english(next(c for c in r.children if c.type == 'hscroll_label')) for r in rows] == [items[i] for i in ids],
-           'twenty-one rows pod_row0..17, 19, 20, 21 (no Settings) in the item order')
-    SC, MK = O['SG_SEL_COL'], O['SG_MARK']
-    expect(all(r.find(f'pod_mark{i}') is not None and r.find(f'pod_mark{i}').get('image') == 'selected' and r.find(f'pod_mark{i}').get('sensitive') == 'false'
-               and (r.find(f'pod_mark{i}').w, r.find(f'pod_mark{i}').h) == (MK, MK) and r.find(f'pod_dim{i}') is not None and r.find(f'pod_dim{i}').get('visible') == 'false'
-               and r.find('pod_icon') is not None and r.find('pod_icon').x == 16 + SC
-               and not [w for w in r.walk() if w.name.startswith(('pod_up', 'pod_switch', 'pod_handle'))] and next(c for c in r.children if c.type == 'hscroll_label').x == 56 + SC
-               for i, r in zip(ids, rows)), 'each row: the select mark (on), the hidden veil, the glyph and the label SG_SEL_COL right; no switch, no handle (the order is fixed), no up arrow')
-    lv = tree.find('pod_listview')
-    expect(lv.type == 'list_view' and lv.children[0].type == 'scroll_view' and tree.find('scroll_bar_m') is not None and lv.y + lv.h == CLIENT_H
-           and max(r.y + r.h for r in rows) == len(ids) * ROW_H, 'stock list_view > scroll_view + scroll bar, ending at the window bottom')
-    m = Machine()
-    for i, r in enumerate([c for c in node(asset_tree(path), 'pod_scrollview').children if c.name.startswith('pod_row')]):
-        y = 50 + r.y + r.h // 2
-        if y >= CLIENT_H: continue
-        for x in (20, 100, 290):
-            got = stock_target(m, asset_tree(path), x, y)
-            expect(f'pod_row{ids[i]}' in got and not any(g.startswith(('pod_mark', 'pod_dim')) for g in got), f'row {ids[i]}: a touch at x {x} (on the mark too) goes to the row ({got})')
-    header_asset_tests(ctx, tree, 'Settings > Extras', 7)
-    # an asset without the headers (not ours, or an older one): the rows are arranged as before, one after the other, nothing else touched
-    m = Machine()
-    names = ['btn_return', 'btn_backtoplayer', 'pod_scrollview'] + [f'pod_{k}{i}' for k in ('row', 'mark', 'dim') for i in ids]
-    m.widgets = {x: 0x30000000 + 0x100 * i for i, x in enumerate(names)}
-    m.widgets['pod_scrollview'] = m.alloc(0x180)
-    m.call(on_row, a0=rows_s + 12 * ex_i, count=3000000)
-    labels, ys = listed(m)
-    expect(labels == CFG_DEF and sorted(ys.values()) == [k * ROW_H for k in range(len(labels))] and hidden_ok(m)
-           and ('widget_set_prop_int', m.widgets['pod_scrollview'], 'virtual_h', len(labels) * ROW_H) in m.calls, 'no headers in the asset: the rows stack from y 0 as before')
-
-
-def header_asset_tests(ctx, tree, what, hx=14):
-    """The section headers of an Extras-style asset (tools/pod_ui.py extras_headers): pod_hdr0..4, plain views HDR_H high holding the group's title as a small grey label, hidden and
-    insensitive in the asset, none of them a list_item, and a touch on one reaches no row and not the header."""
-    expect, P = ctx.expect, pod_pages
-    sv = tree.find('pod_scrollview')
-    hdrs = [c for c in sv.children if c.name.startswith('pod_hdr')]
-    expect([h.name for h in hdrs] == HDRS and all(h.type == 'view' and h.h == P.HDR_H < pod_ui.ROW_H and h.w == sv.w for h in hdrs), f'{what}: five header views pod_hdr0..4, {P.HDR_H} px high, as wide as the list')
-    expect(all(h.get('visible') == 'false' and h.get('sensitive') == 'false' for h in hdrs), f'{what}: the headers start hidden and insensitive')
-    expect([pod_i18n.shown_english(h.children[0]) for h in hdrs] == EXTRAS_TITLES and [pod_i18n.key_for(t) for t in EXTRAS_TITLES] == EXTRAS_TITLES,
-           f'{what}: they show Play, Library, Collections and Tools (translated by their keys)')
-    expect(all(len(h.children) == 1 and h.children[0].type == 'hscroll_label' and h.children[0].get('sensitive') == 'false' and h.children[0].x == hx == (pod_ui.EDIT_HDR_X if hx != 14 else pod_ui.HDR_X)
-               and h.children[0].get('style:normal:font_size') == str(pod_ui.HDR_PX) == str(ST.HDR_PX) == '18'
-               and h.children[0].get('style:normal:text_color') == pod_ui.HDR_RGB == ST.GREY
-               and 0 < h.children[0].y and h.children[0].y + h.children[0].h <= h.h for h in hdrs),
-           f'{what}: the caption is the Settings pages\' group caption (box x {hx}, ink at x {hx + 3}: the left of the rows\' glyph ink on Extras, the Settings cards\' left edge on a settings page; 18 px) in the secondary grey, inside the strip, insensitive')
-    expect(not [w for h in hdrs for w in h.walk() if w.type in ('list_item', 'image', 'button')], f'{what}: no list_item, chevron, icon or button in a header (no press visual)')
-    expect(sv.children[-5:] == hdrs and len([c for c in sv.children if c.name.startswith('pod_row')]) == len(sv.children) - 5, f'{what}: the headers follow the rows')
 
 
 def keyboards_tests(ctx, on_row, rows_s):
@@ -1063,11 +845,8 @@ def library_tests(ctx, on_row):
     expect([(r.label, r.action, r.arg) for r in P.CFSTART_PAGE.rows] == [('Playing Album', P.ACT_CFSTARTSET, 0), ('Last Position', P.ACT_CFSTARTSET, 1), ('First Album', P.ACT_CFSTARTSET, 2)]
            and P.CFSTART_PAGE.title == 'Start At' and P.PAGES[P.CFSTART_PAGE_INDEX] is P.CFSTART_PAGE and P.CFSTART_VALUES == ('Playing Album', 'Last Position', 'First Album')
            and layout[layout.index('Row:Landscape'):][:2] == ['Row:Landscape', 'Row:Start At'] and (P.ACT_CFSTART, P.ACT_CFSTARTSET) == (221, 222)
-           and P.ACT_CFSTART in P.VALUE_ACTIONS and P.ACT_CFSTARTSET in P.CHECK_ACTIONS and P.VALUE_INIT[P.ACT_CFSTART] == 'Playing Album' and 'coverflow-start' in P.SETTING_FILES,
+           and P.ACT_CFSTART in P.VALUE_ACTIONS and P.ACT_CFSTARTSET in P.CHECK_ACTIONS and 'coverflow-start' in P.SETTING_FILES,
            'Start At: a value row (221) under Landscape opening the Playing Album / Last Position / First Album picker (222), the file a Settings Files row')
-    notes = [x for x in C.layout if isinstance(x, P.Note)]
-    expect(C.wrap_notes() == sum(1 << n for n, x in enumerate(notes) if x.lines > 1) and C.wrap_notes() == 0b1101
-           and P.PEQ_PAGE.wrap_notes() == 0b10 and P.PEQP_PAGE.wrap_notes() == 1 and P.TENPREAMP_PAGE.wrap_notes() == 1, 'every Note with lines > 1 is a wrap bit of its page: Library notes 0, 2 and 3 (the Use Sort Tags, Cover Flow and Listening Stats notes; 1 is the one-line List Navigation note), the Equalizer hint, the skipped-lines note, the Preamp note')
     expect(sw_get(mk(), P.ACT_VOLKEYS) == 0, 'Volume Buttons is off with nothing saved')
     for data, val in ((b'1\n', 1), (b'1', 1), (b'x', 0), (b'', 0), (b'0\n', 0)):
         expect(sw_get(mk(vk=data), P.ACT_VOLKEYS) == val, f'saved {data!r}: the Volume Buttons switch reads {val}')

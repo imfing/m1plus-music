@@ -435,7 +435,7 @@
   },
   {
    "value": 46,
-   "purpose": "the builder's right-hand buttons on the Pod navbar's slots (tools/pod_ui.py NAV_VIEW_W): button_create w 50 -> 46",
+   "purpose": "the builder's right-hand buttons on the Pod navbar's slots: button_create w 50 -> 46",
    "sites": [
     [
      "0x528958",

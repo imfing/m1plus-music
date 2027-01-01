@@ -1,9 +1,5 @@
-"""The glass navbars of OUR pages (docs/modules/navbar.md): the M1+ Music menu and sub-pages, Albums, Artists, Playlists, Cover Flow's bar: an opaque bar, a glass Back
-disc at x 8, the title from x 58, the right-hand actions as one glass capsule on main's slots (46 px buttons at x 168 / 214, Now Playing 60 px at x 260; the glass ends
-at x 311, 21 px right of Now Playing's glyph column 290; a lone Now Playing is a disc), a soft fade under the bar. Stock pages are NOT restyled: every stock asset
-(ui, styles, images, strings) and the code-built navbars of the stock pages (their builders' bytes in demo) are byte-identical to main's build V2.1oC, pinned by the
-digests in test/navbars-stock.sha256. What this work adds or changes is named in EXEMPT (our pages, our images, the plain stock album page's ui file, the About
-page's release tag)."""
+"""The stock pages are not restyled: every stock asset (ui, styles, images, strings, fonts) and the code-built navbars of the stock pages (their builders' bytes in demo)
+are byte-identical to the digests in test/navbars-stock.sha256. What the mod adds or changes is named in NEW_IMAGES, OVERLAY_UI and OUR_FILES."""
 import glob, hashlib, json, os
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import awtk_strings, awtk_ui, mod_icons, mod_overlays, pod_i18n, pod_ui
@@ -61,47 +57,7 @@ def run(ctx):
     # our pages
     stock_ui = os.path.join(raw, 'ui')
     pods = {os.path.basename(f)[:-4]: awtk_ui.parse(open(f, 'rb').read()) for f in glob.glob(os.path.join(stock_ui, 'm1plus_*.bin'))}
-    expect(set(pods) == pod_ui.EMIT_ASSETS and len(pods) == len(pod_ui._emit_pages(pod_pages.PAGES)), f'{len(pods)} emitted M1+ Music pages ({sorted(pods)})')
-    D = mod_icons.GLASS_H
-    slot_w, play_x, play_w = O['NAV_VIEW_W'], pod_ui.NAV_PLAY_X, pod_ui.NAV_PLAY_W
-    expect((O['NAV_CF_X'], O['NAV_VIEW_X'], slot_w, play_x, play_w) == (168, 214, 46, 260, 60) == (pod_ui.NAV_CF_X, pod_ui.NAV_VIEW_X, pod_ui.NAV_VIEW_W, 260, 60),
-           'the slots are main\'s: 168 and 214, 46 wide, Now Playing (260, 60 wide)')
-    for name, root in sorted(pods.items()):
-        nav = next((c for c in root.children if c.name == 'navigationbar_view'), None)
-        if nav is None: continue
-        k = {c.name: c for c in nav.children}
-        back, play, lbl = k['btn_return'], k['btn_backtoplayer'], k['label_title']
-        group = sorted([k[n] for n in ('btn_coverflow', 'btn_more', 'btn_albumview', 'btn_artisttype', 'btn_settings', 'btn_restore', 'btn_search', 'btn_sort', 'btn_select', 'btn_globe', 'btn_plactions', 'btn_bprev', 'btn_bnext') if n in k and not (n == 'btn_coverflow' and name == 'm1plus_songs') and k[n].get('visible') != 'false'], key=lambda c: c.x) + [play]   # (a hidden button shares a slot with one that shows)
-        capsule = len(group) > 1
-        ok = (back.x, back.y, back.w, back.h) == (7, 0, 44, 50) and back.get('style:normal:icon') == 'ah_nav_back' and back.get('style:pressed:icon') == 'ah_nav_back_down'
-        if capsule:
-            pos = [mod_icons.NAV_VIEW_POS[c.get('style:normal:icon')] for c in group[:-1]]
-            ok = ok and all(a.x + a.w == b.x for a, b in zip(group, group[1:])) and (play.x, play.w) == (260, 60) and play.get('style:normal:icon') == 'ah_nav_play' \
-                and all(c.w == 46 and (c.y, c.h) == (0, 50) for c in group[:-1]) and pos == {4: ['left', 'middle', 'middle'], 3: ['left', 'middle'], 2: ['left']}[len(group)] \
-                and group[0].x + (2 if pos[0] == 'left' else 0) == {4: 124, 3: 170, 2: 216}[len(group)]
-        else:
-            ok = ok and (play.x, play.w, play.y, play.h) == (260, 60, 0, 50) and play.get('style:normal:icon') == 'ah_nav_np' and play.x + 9 + D == 311
-        first = min(c.x for c in nav.children if c.name not in ('label_title', 'btn_return') and c.get('visible') != 'false')
-        ok = ok and lbl.x == 58 and lbl.x + lbl.w <= first and back.x + (back.w - D) // 2 == 8 and (50 - D) // 2 == 4
-        expect(ok, f'{name}: Back is the glass disc at x 8, y 4 (a 44 x 50 button at x 7), {"the capsule " + str([(c.name, c.x) for c in group]) + " abuts on main\'s slots and its glass ends at x 311, Now Playing its right cap" if capsule else "Now Playing the disc at x 269 .. 311"}, the title from x 58 ends before the first button')
-        expect('btn_allalbums' not in k, f'{name}: no All albums button')
-        if name == 'm1plus_podcasts':
-            expect('btn_select' not in k and 'btn_more' in k, f'{name}: no Select button of its own any more (Select is a sheet row on the Downloads page)')
-        if 'btn_songs' in k:
-            s = k['btn_songs']
-            expect((s.x, s.w, s.y, s.h) == (O['NAV_VIEW_X'], slot_w, 0, 50) and s.x + s.w == play.x and s.get('visible') == 'false' and s.get('style:normal:icon') == 'pod_nav_listl'
-                   and mod_icons.NAV_VIEW_POS['pod_nav_listl'] == 'left' and play.get('style:normal:icon') == 'ah_nav_np',
-                   f'{name}: the hidden Songs button is the left cap on the 214 slot, abutting Now Playing (the disc in the asset; the code makes it the right cap)')
-        fades = [c for c in root.children if c.name == pod_ui.NB_FADE_NAME]
-        listed = any(c.y == 50 and c.h >= 300 for c in root.children if c.type == 'list_view')
-        expect(len(fades) == (1 if listed else 0) and all((f.x, f.y, f.w, f.h) == (0, 50, 320, mod_icons.NB_FADE[2]) and f.get('sensitive') == 'false' and f.get('clickable') == 'false' and f.get('image') == 'nb_fade' for f in fades),
-               f'{name}: {"one insensitive fade at (0, 50)" if listed else "no fade (no list under the bar)"}')
-
-    # only emitted pages are on disk: btn_settings and btn_restore belong to pages that moved to LVGL
-    with_btn = sorted(name for name, root in pods.items() if any(c.name == 'btn_settings' for c in root.walk()))
-    expect(not with_btn, f'no emitted page carries btn_settings ({with_btn})')
-    with_rb = sorted(name for name, root in pods.items() if any(c.name == 'btn_restore' for c in root.walk()))
-    expect(not with_rb, f'no emitted page carries btn_restore ({with_rb})')
+    expect(set(pods) == {p.key for p in pod_ui.emitted(pod_pages.PAGES)} == {'m1plus_lvgl', 'm1plus_lvgl_fs'}, f'our only ui files are the two windows LVGL draws in ({sorted(pods)})')
     vol = awtk_ui.parse(open(os.path.join(stock_ui, 'dialog', 'volume_dialog.bin'), 'rb').read())
     expect(all(vol.get(f'style:{st}:border_color') == '#00000000' for st in ('normal', 'disable', 'focused')) and (vol.x, vol.y, vol.w, vol.h) == (0, 0, 320, 42),
            'volume_dialog: the 42 px strip\'s border is transparent (it was black at y 41, through the full-page screen\'s Back disc)')
@@ -115,26 +71,3 @@ def run(ctx):
     expect(png.size == (320, mod_icons.NB_FADE[2]) and all(c[:3] == (0, 0, 0) for c in col) and [c[3] for c in col] == [mod_icons.nb_fade_alpha(y) for y in range(png.height)]
            and all(a[3] >= b[3] for a, b in zip(col, col[1:])) and col[0][3] >= 225 and col[-1][3] <= 2 and col[12][3] <= 8,
            f'nb_fade.png: black, alpha {col[0][3]} at the bar down to {col[-1][3]}, eased so a first row at rest stays clear (alpha {col[12][3]} at row 12)')
-
-    # the fade never darkens content at rest (scroll offset 0)
-    # Where each page's first content ink is under the bar (window y minus 50), from the built assets and the content geometry; the fade's alpha there must be
-    # <= FADE_REST_MAX unless the fade starts hidden (then patch/albums.c and patch/playlists.c show it only while yoffset > 0: tests in albums.py / playlists.py).
-    FADE_REST_MAX = 8
-    alpha_at = lambda y: col[y][3] if 0 <= y < len(col) else 0
-    rest = {}
-    for name, root in sorted(pods.items()):
-        fade = next((c for c in root.children if c.name == pod_ui.NB_FADE_NAME), None)
-        if fade is None: continue
-        hidden_fade = fade.get('visible') == 'false' and fade.get('sensitive') == 'false'
-        if any(c.name.endswith('_scrollview') and c.name[:-len('scrollview')] in ('albums_', 'playlists_') for c in root.walk()):
-            ink = min(O['GRID_ROW_GAP'], O['LIST_ART_Y'])               # the grid's first cover, the list mode's first cover
-        else:
-            sv = next((c for c in root.walk() if c.type == 'scroll_view'), None)
-            first = min(sv.children, key=lambda c: c.y) if sv and sv.children else None
-            if first is None: continue
-            tops = [(first.h - 21) // 2]                                # the label (21 px, centred)
-            tops += [w.y for w in first.walk() if w.type == 'image' and w.name.startswith('pod_switch')]   # the on / off switch
-            ink = min(tops)
-        rest[name] = (ink, 0 if hidden_fade else alpha_at(ink))
-    expect(all(a <= FADE_REST_MAX for _, a in rest.values()),
-           f'at scroll offset 0 no emitted page\'s content is under the fade (alpha <= {FADE_REST_MAX}): {rest}')

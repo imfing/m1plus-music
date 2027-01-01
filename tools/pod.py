@@ -1167,26 +1167,16 @@ def gen_stock_h(out, demo_path):
     h.append('extern int coverflow_landscape_toggle(void);')
     h.append('extern int coverflow_volkeys(void);')
     h.append('extern int coverflow_volkeys_toggle(void);')
-    # the customisable menu (patch/menu.c): its item count, the default shown prefix and the row geometry
+    # the customisable menu (patch/menu.c): its item count and the default shown prefix
     h.append(f'#define POD_MENU_ITEMS {len(pod_pages.ITEMS)}')
     h.append(f'#define POD_MENU_DEFAULT {len(pod_pages.DEFAULT_MENU)}')   # the default menu: this many items ...
     h.append('#define POD_MENU_DEFAULT_IDS {' + ', '.join(str(i) for i in pod_pages.DEFAULT_MENU) + '}')   # ... these item ids, in order
     h.append(f'#define POD_MENU_FILE_MAX {pod_pages.MENU_FILE_MAX}')
-    h.append(f'#define POD_MENU_ROWS {len(pod_pages.MENU.rows)}')
     h.append(f'#define POD_SETTINGS_ID {pod_pages.SETTINGS_ID}')
-    h.append(f'#define POD_EXTRAS_ROWS {len(pod_pages.EXTRAS_PAGE.rows)}')
     h.append('#define POD_EXTRAS_ORDER {' + ', '.join(str(i) for i in pod_pages.EXTRAS_ORDER) + '}')   # the Extras page's rows (item ids) top to bottom
     h.append(f'#define POD_EXTRAS_GROUPS {len(pod_pages.EXTRAS_GROUPS)}')   # the Extras page's titled groups (section headers pod_hdr0 ..) ...
     h.append('#define POD_EXTRAS_GROUP {' + ', '.join(str(g) for g in pod_pages.EXTRAS_GROUP_OF) + '}')   # ... the group of each item id ...
     h.append('#define POD_EXTRAS_TITLES {' + ', '.join(f'"{t}"' for t in pod_pages.EXTRAS_TITLES) + '}')
-    h.append(f'#define POD_EXTRAS_HDR_H {pod_pages.HDR_H}')   # ... and a header's height
-    h.append(f'#define POD_ROW_H {pod_ui.ROW_H}')
-    import pod_settings as PST   # the Equalizer page's column (patch/peq_ui.c): its height with n presets (POD_PEQ_BASE + n rows) and with none (the hint under Graphic EQ)
-    h.append(f'#define POD_PEQ_BASE {PST.layout(pod_pages.peq_items(1))[1] - PST.ROW_H}')
-    h.append(f'#define POD_PEQ_NONE {PST.layout(pod_pages.peq_items(0))[1]}')
-    h.append(f'#define POD_LIB_BASE {PST.layout([pod_pages.PEQLIB_DOWNLOAD])[1]}')   # the Presets page's column with no file: the top and end spacers and the download row (patch/peqlib.c)
-    h.append(f'#define POD_LIB_HDR {PST.HDR_H}')
-    h.append(f'#define POD_LIB_ROW {PST.LIB_ROW_H}')
     h.append('extern int shuffle_play(int);')
     (out / 'stock.h').write_text('\n'.join(h) + '\n')
     # The page and row tables, included by patch/m1plus.c alone.
@@ -1207,18 +1197,10 @@ def gen_stock_h(out, demo_path):
     for name, value, window in pod_pages.STOCK_PAGES:
         h.append(f'    {{"{name}", {chr(34) + window + chr(34) if window else 0}, {pod_pages.STOCK_VALUES.index(value) + 1 if value else 0}}},')
     h.append('};')
-    import pod_settings as ST   # the value labels' fit (patch/m1plus.c value_fit): the right edge of a value's box and the room a value may take, the label's left edge and the gap between them
-    h.append(f'#define POD_VALUE_RIGHT {ST.value_box()[0] + ST.VALUE_W}')
-    h.append(f'#define POD_VALUE_MAX {ST.VALUE_MAX}')
-    h.append(f'#define POD_VALUE_GAP {ST.VALUE_LABEL_GAP}')
-    h.append(f'#define POD_LABEL_X {ST.TEXT_X}')
-    h.append(f'#define POD_INFO_RIGHT {ST.RIGHT}')   # the About rows' value: its right edge, the most it takes, and the label's left edge
-    h.append(f'#define POD_INFO_MAX {ST.INFO_MAX}')
-    h.append(f'#define POD_INFO_LABEL_X {ST.CM + ST.PAD}')
     h.append('static const struct pod_page POD_PAGES[] = {')
     for pi, page in enumerate(pages):
         rows = f'pod_rows_{pi}' if page.rows else '0'
-        h.append(f'    {{"{page.key}", {rows}, {len(page.rows)}, {page.wrap_notes()}u}},')
+        h.append(f'    {{"{page.key}", {rows}, {len(page.rows)}}},')
     h.append('};')
     h.append(f'#define POD_PAGE_COUNT {len(pages)}')
     h.append(f'#define POD_ENTRY_ID {pod_pages.HOME_ENTRY}')
@@ -1235,7 +1217,6 @@ def gen_stock_h(out, demo_path):
         if not s: return ('0', 0)
         prop, val = pod_i18n.text_prop(s)
         return (_cstr(val), 0 if prop == 'tr_text' else 8)   # LVPF_LITERAL = 1<<3
-    lv_skip = {'m1plus_listens', 'm1plus_lsrank', 'm1plus_batthist', 'm1plus_plcover', 'm1plus_storage'}
     lv_large = {'m1plus_settings', 'm1plus_library', 'm1plus_playset', 'm1plus_appearance', 'm1plus_display',
                 'm1plus_keyspower', 'm1plus_battery', 'm1plus_general', 'm1plus_homeset', 'm1plus_npset',
                 'm1plus_volume', 'm1plus_netservice', 'm1plus_developer'}
@@ -1244,17 +1225,16 @@ def gen_stock_h(out, demo_path):
     for macro in ('SETTINGS', 'EXTRAS', 'MENUCFG', 'EXTRASCFG', 'SECTIONS', 'DEVELOPER', 'CACHE', 'DISPLAY', 'RGB_THEME', 'KEYSPOWER', 'LIBRARY', 'LB', 'LF', 'SCROBBLING', 'ASPLIT', 'GSPLIT', 'PLAYSET', 'PSXFADE', 'PSMAXVOL', 'PSBOOTVOL', 'PSBAL', 'VOLUME', 'PSVOLUME', 'PSGAIN', 'FILES', 'PULLDOWN', 'PEQ', 'LOCK', 'PEQP', 'PEQLIB', 'TENBAND', 'TENCURVE', 'TENPREAMP', 'PEQBAND', 'DATETIME', 'DTDATE', 'DTTIME', 'DTYEAR', 'BATTERY', 'BATTHIST', 'STORAGE', 'LISTENS', 'LSRANK', 'SLEEPTIMER', 'NETSERVICE', 'WIFITRANSFER', 'LIBUPDATE', 'BTCODEC', 'CARDRUN', 'PLCOVER', 'KEYBOARDS', 'HOMESET'):
         if hasattr(pod_pages, macro + '_PAGE_INDEX'):
             lh.append(f'#ifndef POD_{macro}_PAGE\n#define POD_{macro}_PAGE {getattr(pod_pages, macro + "_PAGE_INDEX")}\n#endif')
-    lh += ['enum { LVP_ROW = 0, LVP_HDR, LVP_NOTE, LVP_GAP, LVP_BRIGHT, LVP_VOLCARD, LVP_VOLUME, LVP_XFADE, LVP_HERO, LVP_BIGCARD, LVP_QRPILL, LVP_HISTSUM, LVP_HISTLVL, LVP_HISTACT, LVP_PLCOVER };',
+    lh += ['enum { LVP_ROW = 0, LVP_HDR, LVP_NOTE, LVP_GAP, LVP_BRIGHT, LVP_VOLCARD, LVP_VOLUME, LVP_XFADE, LVP_HERO, LVP_BIGCARD, LVP_QRPILL };',
            'enum { LVPF_CENTER = 1, LVPF_RED = 2, LVPF_SWATCH = 4, LVPF_LITERAL = 8, LVPF_NOTAP = 16, LVPF_ACTION = 32 };',
            'typedef struct { unsigned char kind, flags; short row_idx; const char *text; const char *sub; const char *glyph; short action, arg; } lvset_desc_item;',
            'typedef struct { const char *title; unsigned char title_lit, large_title, supported; unsigned short count; const lvset_desc_item *items; } lvset_desc_page;']
     lv_page_entries = []
     no_glyph_acts = (pod_pages.ACT_CCLIST, pod_pages.ACT_SFOLD, pod_pages.ACT_REGION, pod_pages.ACT_PCDIR,
                      pod_pages.ACT_RGBROW, pod_pages.ACT_LEDFOLLOW, *pod_pages.ASSEP_ACTIONS,
-                     *pod_pages.GSSEP_ACTIONS, *pod_pages.NOGLYPH_ACTIONS, pod_pages.ACT_PEQ_PRESETS,
-                     pod_pages.ACT_PEQ_TENBAND)
+                     *pod_pages.GSSEP_ACTIONS, *pod_pages.NOGLYPH_ACTIONS)
     for pi, page in enumerate(pages):
-        supported = (page.kind == 'cards' and page.key not in lv_skip) or page.key == 'm1plus_shuffle'
+        supported = page.kind == 'cards' or page.key == 'm1plus_shuffle'
         t_c, t_lit = _tr_or_lit(page.title)
         if not supported:
             lv_page_entries.append(f'    {{{t_c}, {1 if t_lit else 0}, 0, 0, 0, 0}},')
@@ -1271,12 +1251,12 @@ def gen_stock_h(out, demo_path):
             if isinstance(it, pod_pages.Row):
                 rk = pod_pages.row_kind(it)
                 swatch = it.action == pod_pages.ACT_ACCENTSET
-                has_icon = (not swatch) and (rk not in ('check', 'info', 'preset', 'preamp', 'band', 'lib', 'delete', 'plain', 'wvalue')) and (it.action not in no_glyph_acts) and (it.label in mod_icons.CARD_GLYPHS)
+                has_icon = (not swatch) and (rk not in ('check', 'info')) and (it.action not in no_glyph_acts) and (it.label in mod_icons.CARD_GLYPHS)
                 gl = _cstr(mod_icons.card_name(mod_icons.CARD_GLYPHS[it.label])) if has_icon else '0'
                 tx, lit = _tr_or_lit(it.label)
-                fl = lit | (4 if swatch else 0) | (2 if rk == 'delete' or it.action in (pod_pages.ACT_SFDELALL, pod_pages.ACT_RESETALL) else 0)
+                fl = lit | (4 if swatch else 0) | (2 if it.action in (pod_pages.ACT_SFDELALL, pod_pages.ACT_RESETALL) else 0)
                 if rk == 'info' and it.action != pod_pages.ACT_SFDEL: fl |= 16
-                if rk in ('action', 'plain'): fl |= 32
+                if rk == 'action': fl |= 32
                 items_c.append(f'    {{LVP_ROW, {fl}, {ri}, {tx}, 0, {gl}, {it.action}, {it.arg}}},')
                 ri += 1
             elif isinstance(it, pod_pages.Hdr):
@@ -1309,13 +1289,6 @@ def gen_stock_h(out, demo_path):
             elif isinstance(it, pod_pages.QrPill):
                 tx, lit = _tr_or_lit(it.text)
                 items_c.append(f'    {{LVP_QRPILL, {lit}, -1, {tx}, 0, 0, 0, 0}},')
-            elif isinstance(it, pod_pages.HistSummary):
-                items_c.append('    {LVP_HISTSUM, 0, -1, 0, 0, 0, 0, 0},')
-            elif isinstance(it, pod_pages.HistChart):
-                k = 'LVP_HISTLVL' if it.kind == 'level' else 'LVP_HISTACT'
-                items_c.append(f'    {{{k}, 0, -1, 0, 0, 0, 0, 0}},')
-            elif isinstance(it, pod_pages.CoverCard):
-                items_c.append('    {LVP_PLCOVER, 0, -1, 0, 0, 0, 0, 0},')
         lh.append(f'static const lvset_desc_item lvset_items_{pi}[] = {{')
         lh.extend(items_c)
         lh.append('};')

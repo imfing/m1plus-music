@@ -25,7 +25,7 @@
 #define BK_MP4_BAD 0xffffffffu /* bk_mp4_index_kb: unreadable, 2 GB or more, malformed or truncated */
 #define BK_MP4_MAX_READS 4000 /* header reads one file may cost: a file with more boxes than that is refused */
 
-/* The page (patch/bkpage.c, docs/modules/audiobooks.md "The page"): content y from the list's top, in px; tools/pod_books.py is the same arithmetic and parses this block. */
+/* The page (patch/bkpage.c, docs/modules/audiobooks.md "The page"): content y from the list's top, in px. */
 #define BK_W 320 /* the page's width */
 #define BK_LOAD_MS 16 /* the cover loader's tick */
 #define BK_TICK_MS 1000 /* pc_note's tick */
@@ -33,9 +33,9 @@
 #define BK_TILES 44 /* the Library's cover tiles (a ring) */
 #define BK_PTILES 24 /* the Book level's text tiles (a ring) */
 #define BK_TITLE_MAX 100 /* wide chars of the header's title */
-#define BK_HEAD_H 52 /* the Library's large heading: the Podcasts pages' PP_TITLE_H; the rows start under it */
+#define BK_HEAD_H 52 /* the Library's large heading, as the Podcasts pages'; the rows start under it */
 #define BK_BOTTOM 10 /* under the last row */
-#define BK_ART_Y 8 /* the Book header's cover top (PS_ART px, at PS_ART_X) */
+#define BK_ART_Y 8 /* the Book header's cover top */
 #define BK_NAME_GAP 14 /* cover to title */
 #define BK_NAME_PITCH 26 /* a title line (22 px) */
 #define BK_NAME_LINES 2
@@ -50,14 +50,11 @@
 #define BK_LIST_GAP 16 /* buttons to the first part */
 #define BK_PART_X 16 /* a part row's text */
 #define BK_PART_W 288
-#define BK_TOP \
-    60 /* the Library's first block under the large title: Continue Listening, else the books (= PP_LINE_Y + PP_NOLINE_PITCH: the Shows level's top with no refresh line) */
+#define BK_TOP 60 /* the Library's first block under the large title: Continue Listening, else the books */
 #define BK_LV_LINE_Y \
-    52 /* the LibriVox level (patch/bkfind.c; the Podcasts Discover level's look: the large title, then the grey line Public domain audiobooks at the Shows level's refresh line, PP_LINE_X / PP_LINE_Y / PP_LINE_H) */
-#define BK_LV_POP_Y \
-    80 /* the section header Popular (the Library's Books header: BS_SECH at PP_SHOWS_X, PP_HEAD_H high) */
-#define BK_LV_POP_TOP \
-    114 /* the rows of Popular (= BK_LV_POP_Y + PP_HEAD_PITCH); the search level's rows start at PQ_TOP, under the field */
+    52 /* the LibriVox level (patch/bkfind.c; the Podcasts Discover level's look: the large title, then the grey line Public domain audiobooks at x PP_LINE_X) */
+#define BK_LV_POP_Y 80 /* the section header Popular (the Library's Books header: BS_SECH at PP_SHOWS_X) */
+#define BK_LV_POP_TOP 114 /* the rows of Popular (= BK_LV_POP_Y + PP_HEAD_PITCH) */
 
 typedef struct {
     char dir

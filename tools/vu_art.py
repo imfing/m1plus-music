@@ -74,7 +74,6 @@ TEXT = {
 }
 
 FACE = (0xC6, 0xC4, 0xBF)
-WINDOW_BG = FACE                                                         # the page window's own background (the view hides it)
 FACE_AMP = 0.085
 MARKS = [(-20, '20'), (-10, '10'), (-7, '7'), (-5, '5'), (-3, '3'), (-2, '2'), (-1, '1'), (0, '0'), (1, '1'), (2, '2'), (3, '3')]
 MINOR = [-15, -8, -6, -4, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5]

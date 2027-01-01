@@ -1186,14 +1186,14 @@ def ui_tests(ctx):
     gi = labels.index('Gapless')
     expect(labels[gi + 1] == 'Crossfade' and PS.rows[gi + 1].action == P.ACT_XFADE == 215
            and PS.rows[gi + 1].arg == P.PSXFADE_PAGE_INDEX and P.PAGES[P.PSXFADE_PAGE_INDEX] is XF
-           and P.row_kind(PS.rows[gi + 1]) == 'value' and P.VALUE_INIT[P.ACT_XFADE] == 'Off',
+           and P.row_kind(PS.rows[gi + 1]) == 'value',
            'Playback Settings: Crossfade value row directly below Gapless opening m1plus_psxfade')
     expect([(r.label, r.action, r.arg) for r in XF.rows] == [('Crossfade', P.ACT_XFADESET, 0), ('Keep Albums Gapless', P.ACT_XFADEAUTO, 0)] and P.ACT_XFADESET == 216
            and P.ACT_XFADESET in P.SWITCH_ACTIONS and P.ACT_XFADESET not in P.CHECK_ACTIONS and {P.ACT_XFADESET, P.ACT_XFADEAUTO} <= set(P.NOGLYPH_ACTIONS),
            'm1plus_psxfade: the Crossfade switch and the Keep Albums Gapless switch (no glyphs)')
     kinds = [type(x).__name__ for x in XF.layout]
-    expect(kinds == ['Row', 'Hdr', 'XfadeCard', 'Row', 'Note', 'Note'] and XF.layout[-1].lines == 4 and not getattr(XF.layout[0], 'start_hidden', 0) and all(x.start_hidden for x in XF.layout[1:]) and XF.layout[1].text == 'Crossfade Duration',
-           'm1plus_psxfade: the switch card, then the header, the duration card, Keep Albums Gapless and the two notes (the second four lines), hidden until the switch is on')
+    expect(kinds == ['Row', 'Hdr', 'XfadeCard', 'Row', 'Note', 'Note'] and XF.layout[1].text == 'Crossfade Duration',
+           'm1plus_psxfade: the switch card, then the header, the duration card, Keep Albums Gapless and the two notes')
     # Settings Files entries
     expect('playback-crossfade' in P.SETTING_FILES and 'playback-crossfade-auto' in P.SETTING_FILES,
            'Settings Files lists playback-crossfade and playback-crossfade-auto')

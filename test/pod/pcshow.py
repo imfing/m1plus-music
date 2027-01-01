@@ -1,19 +1,12 @@
 """The Podcasts line-breaking rules (tools/pod_wrap.py): kinsoku rules, width bounds and ellipsis."""
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
-import pod_show, pod_wrap
-
-_FONT = []
-
-
-def font():
-    if not _FONT: _FONT.append(pod_show.Font(pod_show.font_path(WORK)))
-    return _FONT[0]
+import pod_wrap
 
 
 def wrap_tests(ctx):
     """The Python line breaker's kinsoku rules: no line starts with closing punctuation, none ends with an opening bracket."""
     expect = ctx.expect
-    adv_of = lambda s, px: [font().width(c, px) for c in s]
+    adv_of = lambda s, px: [font_width(c, px) for c in s]
     cjk = '你好，世界！“引号”（括号）《书名》「直角」、顿号；分号：冒号。省略号…破折号——结束？'
     bad_start, bad_end, over, count = [], [], [], 0
     for room in range(40, 300, 3):

@@ -47,7 +47,7 @@ TITLE = (0, 7, TEXT_W, 24)
 SUB_Y, SUB_H = 33, 20
 ARTIST_W = TEXT_W - 25  # after the 20 px MQA badge + 5
 TITLE_PAGES = ('allmusic_page', 'playerjumpinfo_page', 'album_page', 'playlist_page', 'search_page')
-TITLE_PX, ARTIST_PX, META_PX = 22, 18, 15   # the album page's header lines (patch/offsets.inc AH_TITLE_H.. = AB_META in tools/pod_ui.py): what tools/ah_ink.py measures
+TITLE_PX, ARTIST_PX, META_PX = 22, 18, 15   # the album page's header lines (patch/offsets.inc AH_TITLE_H..): what tools/ah_ink.py measures
 
 
 def one(root, name, kind):
@@ -113,7 +113,7 @@ def edit_albuminfo(root):
     center_navbar(root, 'albuminfo_page')
 
 
-NAV_NP = (260, 0, 60, 50)   # the Pod navbar's btn_backtoplayer (tools/pod_ui.py navbar())
+NAV_NP = (260, 0, 60, 50)   # the Pod navbar's btn_backtoplayer
 
 
 def edit_equalizer(root):
@@ -134,7 +134,7 @@ def edit_specfolder(root):
     all_.x, all_.w = 214, 46
 
 
-NAV_BACK = (7, 0, 44, 50)   # the Pod navbar's Back (tools/pod_ui.py NAV_BACK_X, NAV_BACK_W): the glass disc ah_nav_back at x 8 .. 50, y 4 .. 46
+NAV_BACK = (7, 0, 44, 50)   # the Pod navbar's Back: the glass disc ah_nav_back at x 8 .. 50, y 4 .. 46
 USB_SET_ICON = 'ah_nav_set'  # tools/mod_icons.py AH_NAV_PIECES: a glass disc with the Lucide settings glyph, Now Playing's disc columns
 
 
@@ -181,7 +181,7 @@ NAVBAR_UI_EDITS = {
 # Playing (260, 0, 60, 50, img_btn_style) shows the disc centred: glass 269 .. 311, glyph 290. The title (x 36, under the disc now)
 # starts at NAV_TITLE_X, its right end kept but before the bar's next widget (a switch, select-all). The Bluetooth receiver page
 # is left as it is (no Bluetooth work).
-NAV_TITLE_X, BACK_X_OFFSET = 58, 4   # tools/pod_ui.py NAV_TITLE_X
+NAV_TITLE_X, BACK_X_OFFSET = 58, 4
 GLASS_NAV_SKIP = ('bluetoothrecv_page.bin',)
 STATES = ('normal', 'pressed', 'over', 'focused', 'disable')
 

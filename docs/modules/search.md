@@ -1,8 +1,7 @@
 # Search
 
 **Sources:** `patch/search.c` / `search.h` (folding, pinyin initials, ranking, recent history, title matcher),
-`patch/lvsearch.c` + `patch/lvgl/lvsrch.c` (the page), `patch/lvkb.c` (the keyboard), model `tools/pod_search.py`
-(reads the `#define`s of `patch/search.h`).
+`patch/lvsearch.c` + `patch/lvgl/lvsrch.c` (the page), `patch/lvkb.c` (the keyboard).
 
 Our library search in the Apple Music manner: a field, chips (Top Results, Artists, Albums, Songs, Playlists), rows with a
 thumbnail, live results and our keyboard on the same page. It replaces stock's `search_page` (T9 and `LIKE '%x%'`), which

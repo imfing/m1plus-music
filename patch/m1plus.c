@@ -28,8 +28,6 @@ struct pod_page {
     const char *asset; /* window resource name (ui/<asset>.bin) */
     const struct pod_row *rows;
     int count;
-    unsigned
-        wrap_notes; /* bit n: the page's note pod_note<n>_t is a wrapping (plain) label, Note lines > 1: its wrap is turned on as the page opens */
 };
 
 struct pod_stock {

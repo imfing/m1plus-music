@@ -496,18 +496,13 @@ def settings_tests(ctx):
     expect(P.ACT_BATTHIST == 188 and P.ACT_BATTHIST in P.SWITCH_ACTIONS and 'battery-history' in P.SETTING_FILES and FILE.rsplit('/', 1)[1] == 'battery-history'
            and P.SETTING_FILES.index('battery-history') == P.SETTING_FILES.index('battery-charge-limit') + 1 and P.ACT_BHPAGE == 190 and not hasattr(P, 'ACT_BHROW'), 'ACT 188 (a switch) and 190 (the Battery page\'s value row), listed on Settings Files')
     expect([(r.label, r.action, r.arg) for r in B.rows] == [('Battery Percentage', P.ACT_BATTPCT, 0), ('Charge Limit', P.ACT_CHGLIM, P.CHGLIMIT_PAGE_INDEX), ('Battery History', P.ACT_BHPAGE, P.BATTHIST_PAGE_INDEX)]
-           and P.row_kind(B.rows[2]) == 'value' and P.ACT_BHPAGE in P.VALUE_ACTIONS and P.VALUE_INIT[P.ACT_BHPAGE] == 'Off' and not any(getattr(x, 'start_hidden', 0) for x in B.layout)
-           and P.PAGES[P.BATTHIST_PAGE_INDEX] is H and H.title == 'Battery History' and P.BATTHIST_PAGE_INDEX == P.CHGLIMIT_PAGE_INDEX + 1, 'the Battery page: a Battery History value row opening its page, no hidden items')
-    expect([(r.label, r.action) for r in H.rows] == [('Battery History', P.ACT_BATTHIST)] and P.row_kind(H.rows[0]) == 'switch' and H.layout[1].text == 'Keeps the last 24 hours of battery level and use. Turning it off deletes them.'
-           and H.layout[2].text == 'Turning it off deletes the history.' and H.layout[1].lines == 2 and H.layout[2].lines == 1, 'the Battery History page: the switch with its two notes (off: the long one, on: the short one)')
-    kinds = [type(x).__name__ + (':' + x.kind if isinstance(x, P.HistChart) else '') for x in H.layout[2:]]
-    expect(kinds == ['Note', 'Hdr', 'HistSummary', 'Note', 'Hdr', 'HistChart:level', 'Hdr', 'HistChart:activity', 'Note'] and all(x.start_hidden for x in H.layout[2:]) and not any(getattr(x, 'start_hidden', 0) for x in H.layout[:2]),
-           f'after the long note the short note and the History items, all hidden at the start ({kinds})')
-    expect([x.text for x in H.layout[2:] if isinstance(x, P.Hdr)] == ['Since Last Charge', 'Last 24 Hours', 'Activity'] and H.layout[5].text == 'Estimated from the battery gauge.', 'the section headers and the gauge note under the card')
+           and P.row_kind(B.rows[2]) == 'value' and P.ACT_BHPAGE in P.VALUE_ACTIONS
+           and P.PAGES[P.BATTHIST_PAGE_INDEX] is H and H.title == 'Battery History' and P.BATTHIST_PAGE_INDEX == P.CHGLIMIT_PAGE_INDEX + 1, 'the Battery page: a Battery History value row opening its page')
+    expect([(r.label, r.action) for r in H.rows] == [('Battery History', P.ACT_BATTHIST)] and P.row_kind(H.rows[0]) == 'switch', 'the Battery History page\'s one exported row: the switch')
     import pod_i18n
     for loc in pod_i18n.LOCALES:
-        expect(all(pod_i18n.TEXT[k][loc] for k in ('Battery History', H.layout[1].text, 'Since Last Charge', 'Unplugged %s, %s', 'Unplugged %s', 'Recording since %s, %s', 'Recording since %s', 'Charging, %s', 'Charging', 'yesterday %s', '%s left', 'Last 24 Hours', 'Activity', 'Screen On', 'Playing, Screen Off', 'Standby',
-                                                  '%d h %d min', '%d h', '%d min', H.layout[2].text, H.layout[5].text, H.layout[-1].text)), f'the page texts have a translation in {loc}')
+        expect(all(pod_i18n.TEXT[k][loc] for k in ('Battery History', 'Keeps the last 24 hours of battery level and use. Turning it off deletes them.', 'Since Last Charge', 'Unplugged %s, %s', 'Unplugged %s', 'Recording since %s, %s', 'Recording since %s', 'Charging, %s', 'Charging', 'yesterday %s', '%s left', 'Last 24 Hours', 'Activity', 'Screen On', 'Playing, Screen Off', 'Standby',
+                                                  '%d h %d min', '%d h', '%d min', 'Turning it off deletes the history.', 'Estimated from the battery gauge.', 'Battery history appears after the first 15 minutes.')), f'the page texts have a translation in {loc}')
     expect(not any(k in pod_i18n.TEXT for k in ('Last charged to %s', 'By Activity', 'Total on Battery', '%s an hour', 'On Battery', 'Unplugged at %s, %s', 'Unplugged at %s')), 'the strings of the old page are gone')
 
 

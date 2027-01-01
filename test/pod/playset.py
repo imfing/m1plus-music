@@ -332,10 +332,10 @@ def stereo_rows_tests(ctx):
     labels = [r.label for r in PS.rows]
     bi = labels.index('Channel Balance')
     expect(labels[bi + 1:bi + 3] == ['Mono Audio', 'Crossfeed'] and [x.text for x in PS.layout if isinstance(x, P.Hdr)] == ['Volume', 'Stereo'] and (P.ACT_MONO, P.ACT_XFEED, P.ACT_XFEEDSET) == (145, 146, 147)
-           and P.row_kind(PS.rows[bi + 1]) == 'switch' and P.row_kind(PS.rows[bi + 2]) == 'value' and PS.rows[bi + 2].arg == P.PSXFEED_PAGE_INDEX and P.VALUE_INIT[P.ACT_XFEED] == 'Off'
+           and P.row_kind(PS.rows[bi + 1]) == 'switch' and P.row_kind(PS.rows[bi + 2]) == 'value' and PS.rows[bi + 2].arg == P.PSXFEED_PAGE_INDEX
            and P.ACT_MONO in P.SWITCH_ACTIONS and P.ACT_XFEED in P.VALUE_ACTIONS and P.ACT_XFEEDSET in P.CHECK_ACTIONS, 'Mono Audio (a switch) and Crossfeed (a value row) follow Channel Balance under the Stereo header of Volume & Sound')
     expect(P.PAGES[P.PSXFEED_PAGE_INDEX] is X and X.title == 'Crossfeed' and [(r.label, r.action, r.arg) for r in X.rows] == [(t, P.ACT_XFEEDSET, i) for i, t in enumerate(('Off', 'Low', 'Medium', 'High'))]
-           and all(P.row_kind(r) == 'check' for r in X.rows) and X.layout[-1].text == 'For headphones and Bluetooth. Not applied to Line Out, USB DAC or DSD.' and X.layout[-1].lines == 2 and P.PAGE_ORDER[P.PSXFEED_PAGE_INDEX] == 'm1plus_psxfeed',
+           and all(P.row_kind(r) == 'check' for r in X.rows) and X.layout[-1].text == 'For headphones and Bluetooth. Not applied to Line Out, USB DAC or DSD.' and P.PAGE_ORDER[P.PSXFEED_PAGE_INDEX] == 'm1plus_psxfeed',
            'the picker: four check rows and the note under the card')
     for loc in pod_i18n.LOCALES:
         expect(all(pod_i18n.TEXT[k][loc] for k in ('Mono Audio', 'Crossfeed', 'Off', 'Low', 'Medium', 'High', X.layout[-1].text)), f'the texts have a translation in {loc}')

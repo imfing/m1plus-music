@@ -15,7 +15,7 @@ Each section (SECTIONS) is a task of its own and shares nothing with the others:
 the sample mix and art files) comes from the fixture functions below (world, fresh, mix_file, art_file, ...), built anew by every section that asks."""
 import collections, os, random, re, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
-import mod_icons, pod_dailymix as D, pod_mix as X, pod_ui as U
+import mod_icons, pod_dailymix as D, pod_mix as X
 from awtk_text import Ttf, StbText, awtk_width
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -179,16 +179,14 @@ def words_of(rows): return [D.rgb565(px) for row in rows for px in row]
 # ---- fixtures: each section builds what it needs with these; nothing is kept from one section to the next
 WALL, TZ = 1800000000, 3600 * 5     # the job tests' clock: the wall time and the zone
 TONES = [(70, 110, 190), (190, 90, 120), (60, 140, 150)]
+PALETTES = [TONES,   # the covers' tones of a default, dark, warm, cool, pale and grey day
+            [(30, 30, 45), (60, 40, 70), (20, 50, 60)], [(230, 120, 40), (200, 60, 50), (240, 190, 80)], [(40, 90, 200), (60, 170, 190), (110, 80, 200)],
+            [(240, 235, 225), (250, 225, 210), (225, 235, 245), (245, 245, 235)], [(128, 128, 128), (60, 60, 60), (200, 200, 200)]]
 World = collections.namedtuple('World', 'songs plays rec fav day mdl picks seed aseed')
 
 
 def raw_dir(): return os.path.join(WORK, RAW)
 
-
-def homeset_rows():
-    """Settings > Home Screen built from pod_pages metadata: the page and its rows."""
-    homeset = pod_ui.build_page(pod_pages.HOMESET_PAGE)
-    return homeset, [w for w in homeset.find('pod_scrollview').children if w.type == 'list_item']
 
 
 MADE = WALL - 7200    # mix_file()'s made time: two hours before the job tests' clock
@@ -235,10 +233,10 @@ def mix_paths(m): return [p.decode('utf-8') for p in X.parse_mix(m.fs[MIX])[7]]
 def geometry_tests(ctx):
     """The design's geometry and the constants shared with the payload."""
     expect = ctx.expect
-    expect(D.DM_X == U.GRID_MARGIN and D.DM_W == U.GRID_COLS * U.GRID_COVER + (U.GRID_COLS - 1) * U.GRID_GAP and D.DM_X + D.DM_W == 308,
+    expect(D.DM_X == O['GRID_MARGIN'] and D.DM_W == O['GRID_COLS'] * O['GRID_COVER'] + (O['GRID_COLS'] - 1) * O['GRID_GAP'] and D.DM_X + D.DM_W == 308,
            'the card spans the two covers of the shelf (x 12..308) inside the 310 px scroll view')
-    expect((D.DM_HEAD_TOP, D.DM_HEAD_H, D.DM_HEAD_PX, D.DM_HEAD_X) == (U.SH_HEAD_TOP, U.SH_HEAD_H, U.SH_HEAD_PX, U.SH_HEAD_X) and D.DM_HEAD_W < U.SH_HEAD_W
-           and D.DM_TOP == U.SH_TOP and D.DM_W_VIEW == U.SH_W, 'the section header and the card top are the Recently Played shelf\'s')
+    expect((D.DM_HEAD_TOP, D.DM_HEAD_H, D.DM_HEAD_PX, D.DM_HEAD_X) == tuple(O[f'SH_HEAD_{k}'] for k in ('TOP', 'H', 'PX', 'X')) and D.DM_HEAD_W < O['SH_HEAD_W']
+           and D.DM_TOP == O['SH_TOP'] and D.DM_W_VIEW == O['SH_W'], 'the section header and the card top are the Recently Played shelf\'s')
     expect(D.DM_DISC >= 44 and D.DM_DISC_X + D.DM_DISC <= D.DM_W - 10 and D.DM_DISC_Y + D.DM_DISC <= D.DM_H - 10, 'the play disc is a 44 px touch target at least, 10 px inside the card')
     expect(D.DM_PAD + D.DM_SUB_W + 12 <= D.DM_DISC_X, 'the artist lines stop 12 px before the disc')
     expect(D.DM_TITLE_Y1 + D.DM_TITLE_PITCH == D.DM_TITLE_Y2 and D.DM_TITLE_Y2 + D.DM_TITLE_PITCH + D.DM_TITLE_GAP == D.DM_SUB_Y
@@ -285,8 +283,7 @@ def generator_tests(ctx):
     prep = [D.tone_prep(t) for t in ((255, 255, 255), (0, 0, 0), (128, 128, 128), (255, 0, 0), (10, 10, 40), (250, 250, 210), (200, 100, 100), (30, 30, 31))]
     expect(prep[0] == (168,) * 3 and prep[1] == (63,) * 3 and prep[2] == (128,) * 3, f'greys keep to lightness 0.25..0.66 ({prep[:3]})')
     expect(all(D.L_MIN * 5.1 - 3 <= sum((min(p), max(p))) <= D.L_MAX * 5.1 + 3 for p in prep[3:7]), f'colourful tones land in lightness 0.30..0.56 ({prep[3:7]})')
-    palettes = [t for _, t in __import__('preview_dailymix').PALETTES]
-    palettes += [[(255, 255, 255)] * 2, [(0, 0, 0)] * 2, [(255, 255, 0), (0, 255, 0), (255, 255, 120)], [(255, 255, 255), (250, 250, 210)], [(0, 255, 255), (255, 0, 255), (255, 255, 0), (255, 255, 255)]]
+    palettes = PALETTES + [[(255, 255, 255)] * 2, [(0, 0, 0)] * 2, [(255, 255, 0), (0, 255, 0), (255, 255, 120)], [(255, 255, 255), (250, 250, 210)], [(0, 255, 255), (255, 0, 255), (255, 255, 0), (255, 255, 255)]]
     rnd = random.Random(1234)
     palettes += [[tuple(rnd.randrange(256) for _ in range(3)) for _ in range(rnd.randrange(2, 5))] for _ in range(60)]
     worst = (99, None)
@@ -314,25 +311,16 @@ def text_tests(ctx):
     probe = StbText(font, 20)
     missing = {c: l for l in D.LOCALES for k in D.TEXT for c in D.TEXT[k][l] if c not in ' %s' and probe.box(c) is None}
     expect(not missing, f'every character of the texts has ink in the font ({missing})')
-    homeset, rows = homeset_rows()
-    lab_w = lambda r: next(w for w in r.children if w.type == 'hscroll_label').w
-    secs = pod_ui.build_page(pod_pages.SECTIONS_PAGE)
-    sec_rows = [w for w in secs.find('pod_scrollview').children if w.type == 'list_item']
-    expect([r.name for r in rows] == [f'pod_row{i}' for i in range(4)] and [r.name for r in sec_rows] == ['pod_row0', 'pod_row1', 'pod_row2'] and lab_w(sec_rows[1]) == lab_w(sec_rows[0]) == lab_w(sec_rows[2]),
-           'Settings > Home Screen has four rows (Regenerate Daily Mix the last); the Sections page has the rows Daily Mix, Recent Albums and Listening Stats with one label box')
-    sw_room, act_room = lab_w(sec_rows[0]), lab_w(rows[3])
     over = []
     for l in D.LOCALES:
         if width(D.tr(l, 'Made for You'), D.DM_HEAD_PX) > D.DM_HEAD_W - 4: over.append((l, 'header'))
         if any(width(t, D.DM_TITLE_PX) > D.DM_TITLE_W for t in D.title_lines(D.tr(l, 'Daily Mix'))): over.append((l, 'title'))
-        if width(D.tr(l, 'Daily Mix'), 21) > sw_room: over.append((l, 'sections row'))
-        if width(D.tr(l, 'Regenerate Daily Mix'), 21) > act_room: over.append((l, 'action row'))
         lines = D.artist_lines(lambda t: width(t, D.DM_SUB_PX), ['Radiohead', 'Björk', 'Air', 'Portishead'], l)
         if not (1 <= len(lines) <= D.DM_SUB_LINES and all(width(t, D.DM_SUB_PX) <= D.DM_SUB_W for t in lines)): over.append((l, 'artists'))
         long_names = ['Rimsky-Korsakov Philharmonic Orchestra of Saint Petersburg', 'Beethoven', 'Bach']
         lines = D.artist_lines(lambda t: width(t, D.DM_SUB_PX), long_names, l)
         if not (1 <= len(lines) <= D.DM_SUB_LINES and all(width(t, D.DM_SUB_PX) <= D.DM_SUB_W for t in lines)): over.append((l, 'long artists'))
-    expect(not over, f'header, title lines, the Sections row and the Home Screen\'s action row ({sw_room} / {act_room} px) and the artist lines fit in all 13 languages ({over})')
+    expect(not over, f'the header, the title lines and the artist lines fit in all 13 languages ({over})')
     expect(D.title_lines('Daily Mix') == ['Daily', 'Mix'] and D.title_lines('Tagesmix') == ['Tagesmix'], 'the title splits at its first space')
     expect(D.artist_lines(lambda t: len(t) * 6, ['Radiohead', 'Björk', 'Air', 'Portishead'], 'en_US') == ['Radiohead, Björk, Air and more'], 'at most three names, as "A, B, C and more"')
     expect(D.join_names('zh_CN', ['甲', '乙', '丙']) == '甲、乙、丙' and D.join_names('en_US', ['a', 'b']) == 'a, b' and D.join_names('en_US', ['a']) == 'a', 'the names are joined by the locale\'s template')
@@ -983,16 +971,4 @@ def fallback_tests(ctx):
     expect(not m_.up(), 'no timer: the card is never shown')
 
 
-def preview_tests(ctx):
-    """The previews run on the built tree."""
-    expect = ctx.expect
-    tones = TONES
-    import preview_dailymix as P
-    s = P.side(WORK)
-    card_im = P.card_image(s, tones)
-    expect(card_im.size == (D.DM_W, D.DM_H) and card_im.getpixel((0, 0))[:3] == (0, 0, 0) and card_im.getpixel((D.DM_W // 2, 2))[:3] != (0, 0, 0), 'the card image: 296 x 220, black corner pixels')
-    sec_im = P.section_image(s, tones)
-    expect(sec_im.size == (D.DM_W_VIEW, D.DM_SEC_H) and sec_im.getbbox() is not None, 'the section image')
-
-
-SECTIONS = [geometry_tests, generator_tests, text_tests, asset_tests, setting_tests, file_tests, art_tests, job_tests, library_tests, variety_tests, clock_tests, cap_tests, failure_tests, card_tests, interrupt_tests, draw_tests, touch_tests, menu_tests, fallback_tests, preview_tests]
+SECTIONS = [geometry_tests, generator_tests, text_tests, asset_tests, setting_tests, file_tests, art_tests, job_tests, library_tests, variety_tests, clock_tests, cap_tests, failure_tests, card_tests, interrupt_tests, draw_tests, touch_tests, menu_tests, fallback_tests]

@@ -161,13 +161,7 @@ def library(m, order=LIB, rows=None):
 def file_and_layout_tests(ctx):
     """The constants, the header font widths, the file, recording, headless start and the ticks, the timer."""
     expect = ctx.expect
-    raw = os.path.join(WORK, 'rootfs', 'release/assets/default/raw')
-
-    # constants: patch/offsets.inc, tools/pod_ui.py and tools/pod_recent.py agree
-    ui_names = ('SH_W', 'SH_TILES', 'SH_TOP', 'GRID_R', 'SH_BOTTOM', 'SH_HEAD_X', 'SH_HEAD_W', 'SH_HEAD_TOP', 'SH_HEAD_H', 'SH_HEAD_PX', 'SH_HEAD_GAP')
-    expect(all(O[k] == getattr(pod_ui, k) for k in ui_names), f'patch/offsets.inc SH_* equal tools/pod_ui.py ({[k for k in ui_names if O[k] != getattr(pod_ui, k)]})')
-    expect(all(getattr(pod_ui, k) == O[k] for k in ('GRID_COLS', 'GRID_COVER', 'GRID_GAP', 'GRID_MARGIN', 'GRID_ROW_GAP', 'GRID_TITLE_GAP', 'GRID_TITLE_H', 'GRID_SUB_H')),
-           'tools/pod_ui.py reads the grid\'s geometry from offsets.inc: the shelf has the Albums grid\'s cells, not a copy of the numbers')
+    # constants: patch/offsets.inc and tools/pod_recent.py agree
     expect((O['RC_MAX'], O['RC_STR'], O['RC_PATH'], O['RC_FILE_MAX']) == (pod_recent.MAX, pod_recent.STR, pod_recent.PATH, pod_recent.FILE_MAX) == (6, 96, 256, 3072),
            'the file model and the payload agree on the cap (6 albums), the name and path sizes and the file size')
     expect((GRID_COVER, GRID_GAP, GRID_MARGIN, GRID_COLS, GRID_TITLE_GAP, GRID_TITLE_H, GRID_SUB_H) == (144, 8, 12, 2, 4, 22, 20) and CELL == 190 and PITCH == 200,
@@ -177,10 +171,9 @@ def file_and_layout_tests(ctx):
     expect(SH_TOP == O['SH_HEAD_TOP'] + O['SH_HEAD_H'] + O['SH_HEAD_GAP'] == 44 and O['SH_BOTTOM'] == 0 and (SH_H1, SH_H2, SH_H3) == (234, 434, 634)
            and O['SH_HEAD_TOP'] + 3 == 20,
            'the shelf geometry: header at 17, first row at 44, 234 px for one row, 434 for two, 634 for three')
-    expect(O['SH_HEAD_PX'] == 20 and O['SH_HEAD_PX'] > pod_ui.GRID_ARTIST_PX and O['SH_HEAD_H'] >= O['SH_HEAD_PX'] and O['SH_HEAD_X'] + 2 == GRID_MARGIN
+    expect(O['SH_HEAD_PX'] == 20 and O['SH_HEAD_H'] >= O['SH_HEAD_PX'] and O['SH_HEAD_X'] + 2 == GRID_MARGIN
            and O['SH_HEAD_X'] + O['SH_HEAD_W'] == O['SH_W'] and O['SH_HEAD_W'] - 2 * 2 == 296,
            'the header is 20 px, its text starts at 12 and has 296 px up to the edge of the list')
-    expect((pod_ui.SH_TITLE_PX, pod_ui.SH_SUB_PX) == (18, 15) and GRID_TITLE_H >= 18 and GRID_SUB_H >= 15, 'the album line is the grid\'s 18 px and the artist line its 15 px, in the grid\'s boxes')
     expect(SH_H2 + 7 * ROW_H + MB_PAD > 450 - 2 * O['HOME_PAD'] and O['GRID_R'] == 10 and O['GRID_R'] * 2 < GRID_COVER,
            'the covers\' corners are GRID_R = 10 px')
     expect(O['RC_FIRST_MS'] > 0 and O['RC_TICK_MS'] > 0 and O['RC_TAP_PX'] == O['SC_DRAG_PX'] == 10,
@@ -189,14 +182,11 @@ def file_and_layout_tests(ctx):
     # the header in all 13 languages, at 20 px in the font the device ships
     from awtk_text import Ttf, StbText
     fnt = Ttf(os.path.join(WORK, 'rootfs', 'release/assets/default/raw/fonts/default.ttf'))
-    widths = {loc: StbText(fnt, pod_ui.SH_HEAD_PX).layout(pod_i18n.TEXT['Recently Played'][loc])[1] for loc in pod_i18n.LOCALES}
-    room = pod_ui.SH_HEAD_W - 4
+    widths = {loc: StbText(fnt, O['SH_HEAD_PX']).layout(pod_i18n.TEXT['Recently Played'][loc])[1] for loc in pod_i18n.LOCALES}
+    room = O['SH_HEAD_W'] - 4
     widest = max(widths, key=widths.get)
-    print(f'  shelf header at {pod_ui.SH_HEAD_PX} px: widest language {widest} ({pod_i18n.TEXT["Recently Played"][widest]}) {widths[widest]} px of {room}; ' + ', '.join(f'{l} {w}' for l, w in sorted(widths.items(), key=lambda kv: -kv[1])[:4]))
+    print(f'  shelf header at {O["SH_HEAD_PX"]} px: widest language {widest} ({pod_i18n.TEXT["Recently Played"][widest]}) {widths[widest]} px of {room}; ' + ', '.join(f'{l} {w}' for l, w in sorted(widths.items(), key=lambda kv: -kv[1])[:4]))
     expect(len(widths) == 13 and all(0 < w <= room for w in widths.values()), f'the translated header fits in all 13 languages without needing the ellipsis (widest {widest}: {widths[widest]} of {room} px)')
-    others = [p.key for p in pod_ui._emit_pages(pod_pages.PAGES)
-              if any(w.name in pod_ui.SH_NAMES for w in awtk_ui.parse(open(os.path.join(raw, 'ui', p.key + '.bin'), 'rb').read()).walk())]
-    expect(not others, f'no emitted AWTK page carries the old shelf widgets ({others})')
 
     # the file: the model
     e3 = ents(3)

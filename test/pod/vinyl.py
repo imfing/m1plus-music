@@ -1,4 +1,4 @@
-"""The Vinyl page (patch/vinyl.c, tools/vinyl_art.py, tools/pod_ui.py build_vinyl_page, docs/modules/vinyl.md): a fullscreen turntable Now Playing page.
+"""The Vinyl page (patch/vinyl.c, tools/vinyl_art.py, docs/modules/vinyl.md): a fullscreen turntable Now Playing page.
 
 What is proved, on the real compiled payload under Unicorn (the stock calls it makes mocked, the bitmaps real memory):
   * the numbers of offsets.inc and the payload's tables against tools/vinyl_art.py (the record, the label, the pivot, the arm picture's pivot, the arm's
@@ -721,7 +721,7 @@ def setting_tests(ctx):
     C, T = P.DISPMODE_PAGE, P.RECORD_PAGE
     names = P.RECORD_VALUES
     expect(names == tuple(n.capitalize() for n in A.RECORD_NAMES[:len(names)]) and len(names) == O['VN_RECS'] and P.ACT_VREC in P.VALUE_ACTIONS and P.ACT_RECSET in P.CHECK_ACTIONS and C.rows[2].action == P.ACT_VREC
-           and [(r.label, r.action, r.arg) for r in T.rows] == [(n, P.ACT_RECSET, i) for i, n in enumerate(names)] and T.title == 'Record' and T.key == 'm1plus_vinylrec' and P.VALUE_INIT[P.ACT_VREC] == 'Black',
+           and [(r.label, r.action, r.arg) for r in T.rows] == [(n, P.ACT_RECSET, i) for i, n in enumerate(names)] and T.title == 'Record' and T.key == 'm1plus_vinylrec',
            'the Record row (value row) and its picker: Black and Cover in the saved order (vinyl_art.RECORD_NAMES), titled Record')
     def mk(data=None, language=None):
         m = Machine()
@@ -800,7 +800,7 @@ def theme_setting_tests(ctx):
     C, T = P.DISPMODE_PAGE, P.VTHEME_PAGE
     names = P.VTHEME_VALUES
     expect(names == ('Graphite', 'Snow') and len(names) == len(A.THEME_NAMES) and C.rows[3].action == P.ACT_VTHEME and C.rows[3].label == 'Base' and P.ACT_VTHEME in P.VALUE_ACTIONS and P.ACT_VTHSET in P.CHECK_ACTIONS
-           and [(r.label, r.action, r.arg) for r in T.rows] == [(n, P.ACT_VTHSET, i) for i, n in enumerate(names)] and T.title == 'Base' and T.key == 'm1plus_vinyltheme' and P.VALUE_INIT[P.ACT_VTHEME] == 'Graphite',
+           and [(r.label, r.action, r.arg) for r in T.rows] == [(n, P.ACT_VTHSET, i) for i, n in enumerate(names)] and T.title == 'Base' and T.key == 'm1plus_vinyltheme',
            'the Base row (value row) and its picker: Graphite, Snow (the theme white) in the saved order (vinyl_art.THEME_NAMES)')
     def mk(data=None, language=None):
         m = Machine()

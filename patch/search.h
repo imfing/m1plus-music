@@ -1,5 +1,5 @@
-/* M1+ Music Search (patch/search.c, docs/modules/search.md): the entry point and the page's geometry, which tools/pod_search.py repeats (the builder, the preview and the tests read
- * both: test/pod/search.py parses the #defines of this file).
+/* M1+ Music Search (patch/search.c, docs/modules/search.md): the entry point and the page's geometry (test/pod/search.py
+ * parses the #defines of this file).
  */
 #pragma once
 #include "libsrc.h"

@@ -8,7 +8,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'tools')
 
 BKP, BKN, BKD = sibling('bkpage'), sibling('bknet'), sibling('bkdl')
 PCP, BKM, PCN = BKP.PCP, BKP.BKM, BKN.PCN
-import pod_books, pod_i18n, pod_show, pod_ui   # noqa: E402
+import pod_i18n   # noqa: E402
+from pod_roles import SECTION_PX   # noqa: E402
 
 BR, BK, ROW = BKP.BR, BKP.BK, BKP.ROW
 HOST = BKN.HOST
@@ -64,7 +65,6 @@ def book_site(hook=None, parts=DLP):
 def machine(site=None, ring=None, cardf=None, ca=True, **kw):
     """The card + network machine over FM."""
     m = PCP.page_machine(lambda mm: (BKP.card(mm, ring), cardf(mm) if cardf else None), FM)
-    for n in BKP.WIDGETS: m.widget(n)
     m.widgets['books_scrollview'] = m.sv
     m.dirs.update({BR, '/mnt/mmc/.m1plus'})
     if ca: m.present.add(PCN.CA)
@@ -107,11 +107,8 @@ def fixed(s):
     except (UnicodeEncodeError, UnicodeDecodeError): return s
 
 
-def font(): return pod_show.Font(pod_show.font_path(WORK))
-
-
 def helpers_tests(ctx):
-    """bf_word for every PN_* code and bf_line against pod_books.line_text."""
+    """bf_word for every PN_* code and bf_line: the parts, the running time (minutes rounded up) and the size that are known."""
     expect = ctx.expect
     m = machine()
     words = {
@@ -126,60 +123,56 @@ def helpers_tests(ctx):
         if got != want: bad.append((code, got, want))
     expect(not bad, f'bf_word maps every PN_* code to the expected message ({bad})')
 
-    cases = ((37, 47160, 380 << 20), (2, 66480, 344 << 20), (1, 7200, 0), (1, 3541, 5 << 20), (3, 3599, 0),
-             (0, 66480, 9 << 20), (0, 1140, 9 << 20), (300, 359940, 0), (2, 3600, 0), (2, 3601, 0), (1, 0, 0))
+    cases = (((37, 47160, 380 << 20), '37 parts · 13h 6m · 380 MB'), ((2, 66480, 344 << 20), '2 parts · 18h 28m · 344 MB'), ((1, 7200, 0), '2h'), ((1, 3541, 5 << 20), '1h · 5 MB'),
+             ((3, 3599, 0), '3 parts · 1h'), ((0, 66480, 9 << 20), '18h 28m · 9 MB'), ((0, 1140, 9 << 20), '19m · 9 MB'), ((300, 359940, 0), '300 parts · 99h 59m'),
+             ((2, 3600, 0), '2 parts · 1h'), ((2, 3601, 0), '2 parts · 1h 1m'), ((1, 0, 0), ''))
     out = m.alloc(96)
     got = []
-    for parts, secs, nbytes in cases:
+    for (parts, secs, nbytes), want in cases:
         m.setword(STACK + 16, nbytes)
         m.call(PSYMS['bf_line'], a0=out, a1=96, a2=parts, a3=secs, count=20000000)
-        got.append((fixed(m.read_cstr(out)), pod_books.line_text(parts, secs, nbytes)))
-    expect(all(a == b for a, b in got), f'bf_line matches pod_books.line_text: {[g for g in got if g[0] != g[1]]}')
+        got.append((fixed(m.read_cstr(out)), want))
+    expect(all(a == b for a, b in got), f'bf_line gives the expected lines: {[g for g in got if g[0] != g[1]]}')
 
 
 def width_tests(ctx):
-    """The LibriVox words fit their places in every language, and pod_books time/line helpers."""
+    """The LibriVox words fit their places in every language."""
     expect = ctx.expect
-    f = font()
     over = []
     for loc in pod_i18n.LOCALES:
         t = lambda k: pod_i18n.TEXT[k][loc]
         fill = lambda k, *a: t(k).replace('%d', '{}').format(*a)
-        if f.width(t('LibriVox'), 21) > O['PP_DL_TEXT_W']: over.append((loc, 'LibriVox', 'Library row title'))
-        if f.width(t('Public domain audiobooks'), 18) > O['PP_DL_TEXT_W']: over.append((loc, 'Public domain audiobooks', 'Library row grey line'))
-        if f.width(t('Public domain audiobooks'), 15) > 320 - 2 * O['PP_LINE_X']: over.append((loc, 'Public domain audiobooks', 'grey line under the large title'))
-        if f.width(t('LibriVox'), O['PP_TITLE_PX']) > O['SG_TITLE_W']: over.append((loc, 'LibriVox', 'large title'))
+        if font_width(t('LibriVox'), 21) > O['PP_DL_TEXT_W']: over.append((loc, 'LibriVox', 'Library row title'))
+        if font_width(t('Public domain audiobooks'), 18) > O['PP_DL_TEXT_W']: over.append((loc, 'Public domain audiobooks', 'Library row grey line'))
+        if font_width(t('Public domain audiobooks'), 15) > 320 - 2 * O['PP_LINE_X']: over.append((loc, 'Public domain audiobooks', 'grey line under the large title'))
+        if font_width(t('LibriVox'), O['PP_TITLE_PX']) > O['SG_TITLE_W']: over.append((loc, 'LibriVox', 'large title'))
         for k in ('Books', 'Discover', 'Popular'):
-            if f.width(t(k), pod_ui.SECTION_PX) > 320 - 2 * O['PP_SHOWS_X']: over.append((loc, k, 'section header'))
-        if f.width(t('Search LibriVox'), 18) > O['PQ_TEXT_W']: over.append((loc, 'Search LibriVox', 'field'))
+            if font_width(t(k), SECTION_PX) > 320 - 2 * O['PP_SHOWS_X']: over.append((loc, k, 'section header'))
+        if font_width(t('Search LibriVox'), 18) > O['PQ_TEXT_W']: over.append((loc, 'Search LibriVox', 'field'))
         for k in ('Loading…', 'No results'):
-            if f.width(t(k), 20) > 3 * (320 - 2 * O['PP_LINE_X'] - O['PS_SPIN_PX'] - O['PS_SPIN_GAP']): over.append((loc, k, 'status line (three lines)'))
+            if font_width(t(k), 20) > 3 * (320 - 2 * O['PP_LINE_X'] - O['PS_SPIN_PX'] - O['PS_SPIN_GAP']): over.append((loc, k, 'status line (three lines)'))
         for k in ('Queue is full', 'This book is playing'):
-            if f.width(t(k), 18) > 300: over.append((loc, k, 'toast'))
-        if f.width(t('Delete this book and its files?'), 18) > max(f.width(pod_i18n.TEXT[k][loc], 18) for k in ('Unsubscribe from this show?', 'Remove the selected downloads?', 'Delete the selected episodes?', 'Unsubscribe from these shows?')) + 1:
+            if font_width(t(k), 18) > 300: over.append((loc, k, 'toast'))
+        if font_width(t('Delete this book and its files?'), 18) > max(font_width(pod_i18n.TEXT[k][loc], 18) for k in ('Unsubscribe from this show?', 'Remove the selected downloads?', 'Delete the selected episodes?', 'Unsubscribe from these shows?')) + 1:
             over.append((loc, 'Delete this book and its files?', 'confirm (no longer than the longest confirm of the pages)'))
         for k in ('Playback Speed', 'Pause Download', 'Resume Download', 'Delete Book'):
-            if f.width(t(k), 18) > O['PS_SHEET_VALUE_R'] - O['PS_SHEET_TEXT_X'] - (60 if k == 'Playback Speed' else 0): over.append((loc, k, 'sheet row (Playback Speed leaves room for its value)'))
+            if font_width(t(k), 18) > O['PS_SHEET_VALUE_R'] - O['PS_SHEET_TEXT_X'] - (60 if k == 'Playback Speed' else 0): over.append((loc, k, 'sheet row (Playback Speed leaves room for its value)'))
         for k in ('Download', 'Open Book', 'Pause', 'Resume', 'Retry'):
-            if f.width(t(k), 18) > BK['BK_PLAY_W'] - 16: over.append((loc, k, 'capsule'))
+            if font_width(t(k), 18) > BK['BK_PLAY_W'] - 16: over.append((loc, k, 'capsule'))
         for w in (fill('%dh %dm', 99, 59) + ' · 1.9 GB', fill('%dm', 59), fill('%d parts', 300) + ' · ' + fill('%dh %dm', 99, 59) + ' · ' + '999 MB', fill('%d parts', 300) + ' · ' + fill('%dh', 99) + ' · ' + '1.9 GB'):
-            if f.width(w, 15) > BK['BK_NAME_W']: over.append((loc, w, 'preview line'))
-        if f.width(fill('%dh %dm', 9, 59) + ' · 99 MB', 18) > BK['BK_PART_W']: over.append((loc, 'part line', 'part'))
+            if font_width(w, 15) > BK['BK_NAME_W']: over.append((loc, w, 'preview line'))
+        if font_width(fill('%dh %dm', 9, 59) + ' · 99 MB', 18) > BK['BK_PART_W']: over.append((loc, 'part line', 'part'))
         ring = PX + GAP
         for w in ('100%', fill('%d MB', 9999), t('Waiting'), fill('%dh %dm', 9, 59) + ' · 999 MB'):
-            if f.width(w, 18) > BK['BK_PART_W'] - ring: over.append((loc, w, 'part line with its ring'))
+            if font_width(w, 18) > BK['BK_PART_W'] - ring: over.append((loc, w, 'part line with its ring'))
         for k in ('No Wi-Fi', 'Set the date first', 'Certificates missing', 'Certificate problem', "Can't connect", 'Server error', 'Storage unavailable', 'Queue is full', 'Not enough memory'):
-            if f.width(t('Failed') + ': ' + t(k), 18) > BK['BK_PART_W']: over.append((loc, k, 'Failed: <why> in a part line'))
-            if f.width(t('Failed') + ': ' + t(k), 15) > BK['BK_NAME_W']: over.append((loc, k, 'Failed: <why> in the header'))
+            if font_width(t('Failed') + ': ' + t(k), 18) > BK['BK_PART_W']: over.append((loc, k, 'Failed: <why> in a part line'))
+            if font_width(t('Failed') + ': ' + t(k), 15) > BK['BK_NAME_W']: over.append((loc, k, 'Failed: <why> in the header'))
         for w in (t('Downloading') + ' · ' + fill('Part %d of %d', 300, 300), t('Waiting') + ' · ' + fill('Part %d of %d', 300, 300), fill('%d of %d parts downloaded', 300, 300), t('Waiting') + ' · ' + fill('%d of %d parts downloaded', 99, 99)):
-            if f.width(w, 15) > BK['BK_NAME_W']: over.append((loc, w, 'header line'))
-        if f.width(fill('Part %d of %d', 99, 99), 18) > O['LIST_TEXT_W_CHEV'] - PX - GAP: over.append((loc, 'Part 99 of 99', 'Library line (after the ring)'))
-        if f.width(fill('%d of %d parts downloaded', 12, 37), 18) > O['LIST_TEXT_W_CHEV']: over.append((loc, '12 of 37 parts downloaded', 'Library line'))
+            if font_width(w, 15) > BK['BK_NAME_W']: over.append((loc, w, 'header line'))
+        if font_width(fill('Part %d of %d', 99, 99), 18) > O['LIST_TEXT_W_CHEV'] - PX - GAP: over.append((loc, 'Part 99 of 99', 'Library line (after the ring)'))
+        if font_width(fill('%d of %d parts downloaded', 12, 37), 18) > O['LIST_TEXT_W_CHEV']: over.append((loc, '12 of 37 parts downloaded', 'Library line'))
     expect(not over, f'every new text fits its place in the 13 languages: {over}')
-    expect(all(pod_books.len_text(s_) == w for s_, w in ((47160, '13h 6m'), (7200, '2h'), (13200, '3h 40m'), (1080, '18m'), (20, '1m'), (3570, '1h'), (60, '1m'), (61, '2m'))) and pod_books.left_text(1320) == '22m left' and pod_books.left_text(3900) == '1h 5m left', 'the model\'s times are Podcasts\' ("19m", "22m left": minutes rounded up)')
-    expect(pod_books.line_text(37, 47160, 380 << 20) == '37 parts · 13h 6m · 380 MB' and pod_books.line_text(1, 0, 0) == '' and pod_books.line_text(0, 90, 5 << 20) == '2m · 5 MB' and pod_books.line_text(0, 66480, 0) == '18h 28m'
-           and pod_books.line_text(1, 7200, 0) == '2h' and pod_books.line_text(3, 3540, 0) == '3 parts · 59m' and pod_books.line_text(2, 66480, 344 << 20) == '2 parts · 18h 28m · 344 MB' and pod_books.line_text(2, 3601, 0) == '2 parts · 1h 1m',
-           'the model\'s lines: from an hour hours and minutes ("18h 28m", "2h")')
 
 
 SECTIONS = [helpers_tests, width_tests]

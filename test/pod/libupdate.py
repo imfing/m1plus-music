@@ -306,7 +306,7 @@ def page_tests(ctx):
            and (P.ACT_LUNOW, P.ACT_LUFOLDERS, P.ACT_LUAUTO) == (193, 194, 195) and (LP.rows[0].arg, LP.rows[1].arg) == (P.INFO_LUSONGS, P.INFO_LUWHEN) and P.INFO_LUWHEN == P.INFO_LUSONGS + 1, 'the five rows and their actions')
     expect([P.row_kind(r) for r in LP.rows] == ['info', 'info', 'action', 'link', 'switch'], 'two info rows (no touch), the action row, the link and the switch')
     lay = LP.layout
-    expect([type(x).__name__ if x is not P.GAP else 'GAP' for x in lay] == ['Row', 'Row', 'GAP', 'Row', 'Row', 'Note', 'Row', 'Note'] and lay[5].text == P.LU_NOTE1 and lay[7].text == P.LU_NOTE2 and lay[5].lines == lay[7].lines == 2,
+    expect([type(x).__name__ if x is not P.GAP else 'GAP' for x in lay] == ['Row', 'Row', 'GAP', 'Row', 'Row', 'Note', 'Row', 'Note'] and lay[5].text == P.LU_NOTE1 and lay[7].text == P.LU_NOTE2,
            'card 1 (info), a gap, card 2 with its note, then the switch with its note')
     expect(P.LU_NOTE1 == 'Choose Folders only adds new music. To remove deleted songs, use Update Now.' and P.LU_NOTE2 == 'Updates after a card is inserted or USB transfer ends.', 'the two notes')
     lib = P.LIBRARY_PAGE.rows[0]
@@ -318,17 +318,10 @@ def page_tests(ctx):
     keys = ('Last Updated', 'Update Now', 'Choose Folders', 'Auto Update', P.LU_NOTE1, P.LU_NOTE2)
     expect(all(k in pod_i18n.TEXT and all(pod_i18n.TEXT[k][loc] for loc in pod_i18n.LOCALES) for k in keys), 'every text has a translation in all 13 languages')
     expect(pod_i18n.key_for('Update Library') == 'sset_updatemusic', 'the title and the Library row are stock\'s sset_updatemusic')
-    # the value texts fit their column: the longest (a 12-hour "Yesterday 12:00 PM", "Sep 30 12:00 PM") in the info value face
-    from awtk_text import Ttf, awtk_width
-    fon = Ttf(os.path.join(WORK, 'rootfs/release/assets/default/raw/fonts/default.ttf')) if os.path.exists(os.path.join(WORK, 'rootfs/release/assets/default/raw/fonts/default.ttf')) else None
-    import pod_settings as ST
-    if fon:
-        worst = max(awtk_width(fon, s, ST.INFO_PX) for s in ('Yesterday 12:00 PM', 'Today 12:00 PM', 'Sep 30 12:00 PM', '1,234,567'))
-        label = max(awtk_width(fon, s, 21) for s in ('Last Updated', 'Songs'))
-        expect(worst <= ST.INFO_MAX and worst + label + 60 <= 310, f'the longest value is {worst} px in the info column ({ST.INFO_MAX}) and fits beside the 21 px label ({label} px) in the card')
-
-
-
+    # the longest values fit an info row beside its label at 16 px, the size the row steps down to when 18 px is too wide (patch/lvgl/lvcard.c vc_put_item)
+    worst = max(font_width(s, 16) for s in ('Yesterday 12:00 PM', 'Today 12:00 PM', 'Sep 30 12:00 PM', '1,234,567'))
+    label = max(font_width(s, 21) for s in ('Last Updated', 'Songs'))
+    expect(worst + 4 <= 186 and label + 8 + worst + 4 <= 272, f'the longest value ({worst} px) fits beside the label ({label} px)')
 
 
 SECTIONS = [state_tests, hook_tests, path_tests, entry_tests, page_tests]

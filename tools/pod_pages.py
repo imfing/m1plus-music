@@ -2,7 +2,7 @@
 """Shared page/entry definitions for the M1+ Music payload.
 
 One source of truth, consumed by both:
-  tools/pod_ui.py   builds the ui/*.bin assets (widget trees)
+  tools/pod_ui.py   builds the ui/*.bin of the pages PAGES marks for it
   tools/pod.py      emits the C row/page tables (pages.h) and the ACT_*/INFO_* ids (acts.h) for patch/m1plus.c
 
 Keeping the rows here means the asset a page shows and the action the payload takes on a tap can
@@ -14,7 +14,6 @@ uses). Tapping it opens the entry page (PAGES[0]); the kill-switch file and ever
 included) fall through to stock behaviour.
 """
 import pcregion
-from pod_roles import CAPTION_H
 
 # Home item ids (must match patch/offsets.inc HOME_*). The entry icon and the destinations rows open.
 HOME_TIDAL = 1
@@ -87,27 +86,9 @@ ACT_UPDATE = 45   # link row (Settings > General): Software Update, our own page
 ACT_BG = 46       # value row (Settings > Appearance > Background): Black, Light or Auto; opens its picker page (arg = the page index); the payload shows the saved background (patch/palette.c pal_bg_mode)
 ACT_BGSET = 47    # picker row (Background): choose the background (arg 0 Black, 2 Light, 3 Auto); a check shows on the chosen row, and the choice applies at once (patch/palette.c pal_bg_set)
 ACT_ACCENT = 48    # value row (Settings > Appearance > Accent): the accent's name; opens its picker page (arg = the page index); the payload shows the saved accent (patch/palette.c pal_accent_saved)
-ACT_PEQ_SWITCH = 58  # the Equalizer page's rows (PEQ_PAGE.layout, not exported to the payload: patch/peq_ui.c binds them itself): stock's Equalizer switch ...
-ACT_PEQ_PICK = 59    # ... and a picker row (10-Band EQ, a preset), a check on the one that plays
-ACT_PEQ_AUTOEQ = 60  # ... and the Presets page's Download from AutoEq row (patch/autoeq.c autoeq_open)
-ACT_PEQ_PRESET = 61  # a preset's picker row on the Equalizer page: the check (no chevron); a tap selects it
-ACT_PEQ_PREAMP = 62  # the preset page's preamp row (PEQP_PAGE: a grey value, no chevron, no touch) ...
-ACT_PEQ_BAND = 63    # ... and its band rows (two lines: the frequency and gain, the type and Q; no touch)
-ACT_PEQ_PRESETS = 64  # the Equalizer page's last card: the link row Presets (a grey count of the preset files, the chevron; opens the Presets page: patch/peq_ui.c, patch/peqlib.c)
-ACT_PEQ_LIB = 65      # a preset file's row on the Presets page: two lines (the name, a grey line), a chevron, 60 px (opens its Preset page: patch/peqlib.c)
-ACT_PEQ_TENBAND = 67  # the Equalizer page's bottom card, first row: the link row 10-Band EQ (a grey curve name, the chevron; opens the 10-Band editor: patch/peq_ui.c, patch/tenband.c)
-ACT_PEQ_TCURVE = 68   # the editor's Curve row (TENBAND_PAGE): a grey curve name and the chevron; opens the Curve page ...
-ACT_PEQ_TPREAMP = 69  # ... its Preamp row (a grey "Auto · -5.0 dB" or "-3 dB", the chevron; opens the Preamp page) ...
-ACT_PEQ_TRESET = 70   # ... and its Reset row (white, plain: no glyph, no chevron)
-ACT_PEQ_CPICK = 71    # the Curve page's rows (a check on the current curve) ...
-ACT_PEQ_PAUTO = 72    # ... and the Preamp page's Auto row (the cut Auto makes now in grey, then a check) ...
-ACT_PEQ_PVAL = 73     # ... and its 0 dB .. -12 dB rows (the payload writes their text)
-ACT_PEQ_DELETE = 66   # the Preset page's Delete Preset row: red, no glyph, no chevron (confirms, then unlinks the file: patch/peqpage.c, patch/peq_ui.c peq_delete)
-ACT_PEQ_RENAME = 75   # the Preset page's Rename Preset row (white, plain: no glyph, no chevron), above Delete Preset in one card
 ACT_LOCKON = 79   # switch row (Settings > Lock Screen > Enable): stock's lock screen switch, the byte screensaver_mode saved as [SYSSET] SCREENSAVER (patch/lockscreen.c lk_enabled_toggle)
 ACT_LOCKSET = 88  # picker row (Lock Screen): choose the layout (arg 0 Large Cover, 1 Mini Player); a check shows on the chosen row; it applies the next time the lock screen opens (patch/lockscreen.c lk_layout_set)
 ACT_VOLKEYS = 89  # switch row (Settings > Library > Cover Flow): Volume Buttons, off by default; on, the volume keys step our Cover Flow shelf (patch/coverflow.c cf_volkey)
-ACT_PEQ_TSAVE = 76    # the 10-Band editor's Save as Preset row (white, plain, its own card at the bottom): the name entry, then a new preset file of the curve (patch/tenband.c tb_on_save)
 ACT_ACCENTSET = 49 # picker row (Accent): choose the accent (arg = its index in ACCENT_VALUES); a check shows on the chosen row and the choice applies at once (patch/palette.c pal_accent_set)
 ACT_SFDEL = 51    # information row of Settings Files (Settings > Developer > Tools): a setting file's label and its value, like ACT_INFO, but tappable while the file is there: a confirm, then the file is deleted (arg = INFO_SF + k; patch/setfiles.c setfiles_delete)
 ACT_SFOLD = 52    # value row of Settings Files: Unsupported Files, the count of retired files (arg = INFO_SFOLD); a chevron and a tap that opens their list (patch/lvextra_pages.c kind 2) only while the count is not zero
@@ -118,8 +99,6 @@ ACT_RESETALL = 54 # action row of Developer > Tools: Reset All Settings, a confi
 ACT_REGION = 55    # value row (Settings > Library > Podcasts): the Podcast Region, the storefront the podcast search and Discover use, or Automatic; opens its picker page (arg = the page index; patch/pcregion.c pcregion_value)
 ACT_AREBUILD = 92  # action row (Settings > Library): Rebuild Artist Photos, a confirm dialog, then the request file Home's artist photo pass acts on (patch/m1plus.c arebuild_ask, patch/homecover.c)
 ACT_REGIONSET = 56 # picker row (Podcast Region): choose Automatic (arg 0) or a storefront (arg = its index in pcregion.CODES + 1); a check shows on the chosen row (patch/pcregion.c pcregion_set)
-ACT_NDVALUE = 94  # value row of the Navidrome Server page (patch/ndserver.c, tools/pod_ndserver.py): a grey value and the chevron, no glyph; that page binds its own rows, so no table of patch/m1plus.c has it
-ACT_NDACT = 95    # action row of the Navidrome Server page: Sync Now, Sign Out (no accessory, no glyph)
 ACT_CHGLIM = 80     # value row (Settings > Battery): Charge Limit, the saved limit ("80%" .. "100%"); opens its picker page (arg = the page index; patch/charging.c chg_limit)
 ACT_CHGLIMSET = 81  # picker row (Charge Limit): choose the limit (arg = 80, 85, 90, 95 or 100, no limit); a check shows on the chosen row (patch/charging.c chg_set)
 ACT_IDLE = 82       # value row (Settings > Now Playing > Idle Display): where Now Playing goes after ten seconds, Off, Album Cover, Cassette, Vinyl, Lyrics or VU Meter (the payload shows stock's Cover mode byte and the saved destination); opens its picker page (arg = the page index; patch/bigcover.c idle_choice)
@@ -231,23 +210,19 @@ ACT_TINT = 232        # switch row (Settings > Appearance): Tinted, off by defau
 ACT_STORAGE = 235     # value row (Settings > General): Storage, the card's free space; opens its page (patch/lvstorage.c)
 _ACTS = [v for k, v in globals().items() if k.startswith('ACT_')]
 assert len(set(_ACTS)) == len(_ACTS), 'two ACT_* share an id (patch/m1plus.c mirrors them)'
-SWITCH_ACTIONS = (ACT_ASPLIT, ACT_GSPLIT) + ASSEP_ACTIONS + GSSEP_ACTIONS + (ACT_STANDBY, ACT_STARTUP, ACT_LANDSCAPE, ACT_KB_EN, ACT_KB_FR, ACT_KB_ZH, ACT_PCSEARCH, ACT_PCDEL, ACT_BATTPCT, ACT_PEQ_SWITCH, ACT_AZRAIL, ACT_AZHEAD, ACT_LOCKON, ACT_LOCKTIME, ACT_VOLKEYS, ACT_LEDFOLLOW, ACT_SCROBBLE, ACT_LBAUTO, ACT_GAPLESS, ACT_FOLDERSKIP, ACT_DIGITAL, ACT_FOLDERCOVER, ACT_BOOTMEM, ACT_MONO, ACT_BATTHIST, ACT_NPSHRINK, ACT_NPBAR, ACT_NPAWAKE)
+SWITCH_ACTIONS = (ACT_ASPLIT, ACT_GSPLIT) + ASSEP_ACTIONS + GSSEP_ACTIONS + (ACT_STANDBY, ACT_STARTUP, ACT_LANDSCAPE, ACT_KB_EN, ACT_KB_FR, ACT_KB_ZH, ACT_PCSEARCH, ACT_PCDEL, ACT_BATTPCT, ACT_AZRAIL, ACT_AZHEAD, ACT_LOCKON, ACT_LOCKTIME, ACT_VOLKEYS, ACT_LEDFOLLOW, ACT_SCROBBLE, ACT_LBAUTO, ACT_GAPLESS, ACT_FOLDERSKIP, ACT_DIGITAL, ACT_FOLDERCOVER, ACT_BOOTMEM, ACT_MONO, ACT_BATTHIST, ACT_NPSHRINK, ACT_NPBAR, ACT_NPAWAKE)
 SWITCH_ACTIONS += (ACT_ROTATE, ACT_CARMODE, ACT_NETAIR, ACT_NETDLNA, ACT_LUAUTO, ACT_SWAPKEYS, ACT_SEEKKEYS, ACT_VOLTAP, ACT_LISTENS, ACT_PDLABELS, ACT_TINT, ACT_XFADEAUTO, ACT_XFADESET, ACT_CFBAR, ACT_SORTTAGS, ACT_HOMESWIPE)
 NO_CHEVRON_ACTIONS = (ACT_PLAYER, ACT_SHUFFLE, ACT_REGEN)   # rows that play or act in place (a switch or a value row has none either)
-VALUE_ACTIONS = (ACT_ASPAGE, ACT_GSPAGE, ACT_PCDIR, ACT_CTHEME, ACT_VREC, ACT_VTHEME, ACT_CCLIST, ACT_SFOLD, ACT_BG, ACT_ACCENT, ACT_REGION, ACT_PEQ, ACT_PEQ_PRESETS, ACT_PEQ_TENBAND, ACT_CHGLIM, ACT_BHPAGE, ACT_LOCKSTYLE, ACT_IDLE, ACT_LYRSIZE, ACT_CFSTART, ACT_NEXTALBUM, ACT_NDVALUE, ACT_LIGHT, ACT_LED, ACT_KEYLOCK, ACT_TAPWAKE, ACT_SHUTDOWN, ACT_LB, ACT_LF, ACT_SCROBPAGE, ACT_PLAYMODE, ACT_MEMPLAY, ACT_GAIN, ACT_REPLAYGAIN, ACT_DSD, ACT_USBVOL, ACT_MAXVOL, ACT_BOOTVOL, ACT_BALANCE, ACT_RGBROW, ACT_XFEED, ACT_XFADE, ACT_NPPOS)    # rows with a grey value at the right, left of the chevron (the widget pod_value<row>); they open a picker page (arg = its page index)
-CHECK_ACTIONS = (ACT_PCDIRSET, ACT_THEMESET, ACT_RECSET, ACT_VTHSET, ACT_BGSET, ACT_ACCENTSET, ACT_LOCKSET, ACT_REGIONSET, ACT_CHGLIMSET, ACT_PEQ_PICK, ACT_PEQ_CPICK, ACT_PEQ_PAUTO, ACT_PEQ_PVAL, ACT_IDLESET, ACT_LYRSIZESET, ACT_CFSTARTSET, ACT_NASET, ACT_LIGHTSET, ACT_LEDSET, ACT_KEYLOCKSET, ACT_TAPWAKESET, ACT_SHUTDOWNSET, ACT_RGBTHEME, ACT_PLAYMODESET, ACT_MEMPLAYSET, ACT_GAINSET, ACT_RGSET, ACT_FILTERSET, ACT_DSDSET, ACT_USBVOLSET, ACT_XFEEDSET, ACT_SLEEPSET, ACT_NPPOSSET)   # picker rows: a check at the right of the chosen one (the image pod_check<row>), no icon
-ACTION_ACTIONS = NO_CHEVRON_ACTIONS + (ACT_LUNOW, ACT_SHOT, ACT_REBUILD, ACT_AREBUILD, ACT_CLEARCACHE, ACT_CLEARDUR, ACT_SFDELALL, ACT_RESETALL, ACT_GRID, ACT_NDACT, ACT_SCROBUP)   # rows that act in place on a settings page: no chevron
-VALUE_INIT = {ACT_ASPAGE: 'Off', ACT_GSPAGE: 'Off', ACT_PCDIR: 'Apple Podcasts', ACT_CTHEME: 'Normal', ACT_VREC: 'Black', ACT_VTHEME: 'Graphite', ACT_BG: 'Black', ACT_ACCENT: 'Neutral', ACT_REGION: 'Automatic', ACT_CHGLIM: '100%', ACT_BHPAGE: 'Off', ACT_LOCKSTYLE: 'Large Cover', ACT_IDLE: 'Album Cover', ACT_LYRSIZE: 'Large', ACT_CFSTART: 'Playing Album', ACT_NEXTALBUM: 'Off', ACT_NDVALUE: '', ACT_LIGHT: '30s', ACT_LED: 'Off', ACT_KEYLOCK: 'Off', ACT_TAPWAKE: 'Off', ACT_SHUTDOWN: 'Off', ACT_LB: 'Not Set', ACT_LF: 'Not Set', ACT_SCROBPAGE: 'Off', ACT_PLAYMODE: 'Repeat All', ACT_MEMPLAY: 'Location', ACT_GAIN: 'Low', ACT_REPLAYGAIN: 'Off', ACT_DSD: 'D2P', ACT_USBVOL: 'Variable', ACT_MAXVOL: '100', ACT_BOOTVOL: 'Memory', ACT_BALANCE: '0', ACT_RGBROW: 'Reference', ACT_XFEED: 'Off', ACT_XFADE: 'Off', ACT_NPPOS: 'Off'}   # what the asset's value label says before the payload sets it
+VALUE_ACTIONS = (ACT_ASPAGE, ACT_GSPAGE, ACT_PCDIR, ACT_CTHEME, ACT_VREC, ACT_VTHEME, ACT_CCLIST, ACT_SFOLD, ACT_BG, ACT_ACCENT, ACT_REGION, ACT_PEQ, ACT_CHGLIM, ACT_BHPAGE, ACT_LOCKSTYLE, ACT_IDLE, ACT_LYRSIZE, ACT_CFSTART, ACT_NEXTALBUM, ACT_LIGHT, ACT_LED, ACT_KEYLOCK, ACT_TAPWAKE, ACT_SHUTDOWN, ACT_LB, ACT_LF, ACT_SCROBPAGE, ACT_PLAYMODE, ACT_MEMPLAY, ACT_GAIN, ACT_REPLAYGAIN, ACT_DSD, ACT_USBVOL, ACT_MAXVOL, ACT_BOOTVOL, ACT_BALANCE, ACT_RGBROW, ACT_XFEED, ACT_XFADE, ACT_NPPOS)    # rows with a grey value at the right, left of the chevron (the widget pod_value<row>); they open a picker page (arg = its page index)
+CHECK_ACTIONS = (ACT_PCDIRSET, ACT_THEMESET, ACT_RECSET, ACT_VTHSET, ACT_BGSET, ACT_ACCENTSET, ACT_LOCKSET, ACT_REGIONSET, ACT_CHGLIMSET, ACT_IDLESET, ACT_LYRSIZESET, ACT_CFSTARTSET, ACT_NASET, ACT_LIGHTSET, ACT_LEDSET, ACT_KEYLOCKSET, ACT_TAPWAKESET, ACT_SHUTDOWNSET, ACT_RGBTHEME, ACT_PLAYMODESET, ACT_MEMPLAYSET, ACT_GAINSET, ACT_RGSET, ACT_FILTERSET, ACT_DSDSET, ACT_USBVOLSET, ACT_XFEEDSET, ACT_SLEEPSET, ACT_NPPOSSET)   # picker rows: a check at the right of the chosen one (the image pod_check<row>), no icon
+ACTION_ACTIONS = NO_CHEVRON_ACTIONS + (ACT_LUNOW, ACT_SHOT, ACT_REBUILD, ACT_AREBUILD, ACT_CLEARCACHE, ACT_CLEARDUR, ACT_SFDELALL, ACT_RESETALL, ACT_GRID, ACT_SCROBUP)   # rows that act in place on a settings page: no chevron
 VALUE_ACTIONS += (ACT_LANG, ACT_STORAGE)
 CHECK_ACTIONS += (ACT_LANGSET, ACT_BTCODECSET)
-VALUE_INIT[ACT_STORAGE] = ''
-VALUE_INIT[ACT_LANG] = ''   # the language's own name: the payload sets it as the page opens
 SWITCH_ACTIONS += (ACT_DTAUTO, ACT_DT24, ACT_COVNAME)   # Settings > General > Date & Time (patch/datetime.c, docs/modules/datetime.md)
 VALUE_ACTIONS += (ACT_DTZONE, ACT_DTDATE, ACT_DTTIME, ACT_DTFIELD)
 CHECK_ACTIONS += (ACT_DTZONESET, ACT_DTSET)
 ACTION_ACTIONS += (ACT_DTAPPLY,)
 ACTION_ACTIONS += (ACT_CRRUN,)
-VALUE_INIT.update({ACT_DTZONE: 'GMT+8 Shanghai', ACT_DTDATE: '', ACT_DTTIME: '', ACT_DTFIELD: '2026'})   # (the payload writes the date and the time)
 # The stock pages ACT_STOCK opens: (the name navigator_to takes = ui/<name>.bin, the value the row shows at the right: the payload reads the stock state, patch/m1plus.c VK_*, or None).
 # Each is a plain navigator_to(name) with no context in stock (docs/modules/settings.md "Stock pages"): the Settings list's rows, the Wi-Fi hub's two; Back returns to our page.
 # (The EQ row is ACT_PEQ: our Equalizer page, docs/modules/peq.md; stock's playset/equalizer_page is retired: its one caller opens the 10-Band editor, tools/pod.py EQ_ROW.)
@@ -269,26 +244,14 @@ SHUFFLE_FOLDERS = 2  # folders in random order, each folder's files in order
 
 
 class Row:
-    def __init__(self, label, action, arg=0, rid=None, sub=None, value=None):
-        self.label, self.action, self.arg = label, action, arg
-        self.rid = rid       # a cards page: the number in the row's widget names (pod_row<rid>) when it is not the row's place among the rows (the Preset page's Edited and Rename rows: the band rows keep their numbers)
-        self.sub, self.value = sub, value   # the preset page's Edited row: its static grey line and grey value (a band row's are the payload's)
+    def __init__(self, label, action, arg=0): self.label, self.action, self.arg = label, action, arg
 
 
-WIDE_VALUE_ACTIONS = (ACT_PEQ_TCURVE, ACT_PEQ_TPREAMP)   # value rows of the 10-Band editor: the grey value has PREAMP_W (tools/pod_settings.py) so that "Auto · −12.0 dB" and Классическая fit
 
 
 def row_kind(row):
-    """How a settings row is drawn: 'switch', 'value' (a grey value and the chevron), 'check', 'info' (a grey value, no chevron, no touch), 'action' (no accessory) or 'link' (the chevron);
-    the editor's 'wvalue' (a wide grey value and the chevron) and 'plain' (a white label alone), the Equalizer page's 'preset' (a check), the Presets page's 'lib' (two lines and a chevron, 60 px) and 'delete' (a red label), the preset page's 'preamp' (a grey value, no touch) and 'band' (two lines, no touch)."""
+    """How a settings row is drawn: 'switch', 'value' (a grey value and the chevron), 'check', 'info' (a grey value, no chevron, no touch), 'action' (no accessory) or 'link' (the chevron)."""
     if row.action in SWITCH_ACTIONS: return 'switch'
-    if row.action == ACT_PEQ_PRESET: return 'preset'
-    if row.action == ACT_PEQ_PREAMP: return 'preamp'
-    if row.action in (ACT_PEQ_BAND,): return 'band'
-    if row.action == ACT_PEQ_LIB: return 'lib'
-    if row.action in (ACT_PEQ_DELETE,): return 'delete'
-    if row.action in (ACT_PEQ_TRESET, ACT_PEQ_RENAME, ACT_PEQ_TSAVE): return 'plain'
-    if row.action in WIDE_VALUE_ACTIONS: return 'wvalue'
     if row.action in VALUE_ACTIONS or (row.action == ACT_STOCK and STOCK_PAGES[row.arg][1]): return 'value'
     if row.action in CHECK_ACTIONS: return 'check'
     if row.action in (ACT_INFO, ACT_SFDEL, ACT_SLEEPLEFT): return 'info'
@@ -302,84 +265,23 @@ class Hdr:
 
 
 class Note:
-    """A grey note under a card; lines > 1: a wrapping label that tall (the Equalizer page's hint). center: a small (13 px) note centred across the page, always a wrapping label `lines` high
-    (the Wi-Fi Transfer page's footer)."""
-    def __init__(self, text, lines=1, center=False): self.text, self.lines, self.center = text, lines, center
+    """A grey note under a card, wrapped to its lines. center: a small (13 px) note centred across the page (the Wi-Fi Transfer page's footer)."""
+    def __init__(self, text, center=False): self.text, self.center = text, center
 
 
 class Hero:
-    """A page's header block, centred: a rounded tile holding a white glyph (mod_icons HERO_ICONS), the page title in 22 px under it and a grey wrapping description of `lines` lines (tools/pod_pages.py WIFITRANSFER_PAGE,
-    tools/pod_ui.py cards_hero). title and text are translated keys."""
-    def __init__(self, glyph, title, text, lines=2): self.glyph, self.title, self.text, self.lines = glyph, title, text, lines
+    """A page's header block, centred: a rounded tile holding a white glyph (mod_icons HERO_ICONS), the page title in 22 px under it and a grey wrapping description
+    (WIFITRANSFER_PAGE). title and text are translated keys."""
+    def __init__(self, glyph, title, text): self.glyph, self.title, self.text = glyph, title, text
 
 
 class BigCard:
     """A one-line card of large centred text (a card piece 60 px high, the text written by the payload as the page opens: the label pod_big<n>_t; the Wi-Fi Transfer page's address)."""
 
 
-class QrCard:
-    """A QR code the payload paints (patch/netservice.c wt_qr_paint, tools/qr.py), in a view as high as `hero`, the Hero it takes the place of: it starts hidden, and showing it hides the Hero,
-    so nothing under them moves (the Wi-Fi Transfer page's address as a code)."""
-    start_hidden = True
-    def __init__(self, hero): self.hero = hero
-
-
 class QrPill:
     """A small flat pill centred under the page's last item (a glyph and a grey label, the payload sizes it to the label): the Wi-Fi Transfer page's Show QR Code / Hide QR Code."""
     def __init__(self, text): self.text = text
-
-
-class Sliders:
-    """The 10-Band editor's card of ten vertical sliders (a view the payload paints: patch/tenband.c; tools/pod_settings.py SLIDERS_H high)."""
-
-
-class Graph:
-    """The preset page's frequency-response card (a view the payload paints a bitmap into; tools/pod_settings.py GRAPH_H high)."""
-
-
-class HistChart:
-    """A Battery History chart card (patch/bhpage.c; tools/pod_settings.py HIST_LEVEL_H / HIST_ACT_H high): a view the payload paints a bitmap into, with labels over it (the axis, the hour ticks, the legend). kind 'level' (48 bars of battery level) or
-    'activity' (24 stacked hourly bars and a legend under the card)."""
-    def __init__(self, kind): self.kind = kind
-
-
-class HistSummary:
-    """The Battery History Since Last Charge card (patch/bhpage.c; tools/pod_settings.py HIST_SUMMARY_H high): a view the payload paints a bitmap into (the card, the stacked bar of Screen On / Playing, Screen Off / Standby, the row marks and hairlines), with labels
-    over it: the caption (when the charger was removed), the total on battery, the percent left and three rows' names and durations."""
-
-
-class BigTitle:
-    """A cards page's large title (tools/pod_settings.py TITLE_ITEM_H; the first layout item, in place of the top spacer): the page's title as the Songs page's large heading (tools/pod_ui.py large_title, pod_title_t in the
-    view pod_title), scrolling with the cards; the navbar's small title is hidden in the asset and the page's payload shows it once the large one has scrolled away (m1_title_gone)."""
-
-
-class LsHead:
-    """The Listening Stats page's head (patch/lspage.c; patch/offsets.inc LSH_*): a view whose before-paint draws the Week | Month segmented control and the period stepper's two chevrons, with the touch buttons over them
-    (pod_ls_seg0/1, pod_ls_prev/next), the period's name, the total as two number + unit label pairs, the counts line and the difference line (labels the payload writes and places)."""
-
-
-class LsChart:
-    """The Listening Stats page's chart card (patch/lspage.c; LSC_*): a view the payload paints a bitmap into (the card, one bar a day of the period), with labels over it: "Daily average", its value and the day labels."""
-
-
-class LsRow:
-    """One Most Played row of the Listening Stats page (patch/lspage.c; LSR_*), kind 0 song, 1 artist, 2 album: a sensitive view the payload paints a bitmap into (its slice of the card, the hairline, the art), with the kind,
-    the name, the time heard and a chevron over it. The payload hides a kind with no entry and shapes the card's corners round the rows shown."""
-    def __init__(self, kind): self.kind = kind
-
-
-class LkHead:
-    """The ranking page's head (patch/lspage.c lsk_*; patch/offsets.inc LKH_*): a sensitive view whose before-paint draws Songs | Artists | Albums and takes the touch, the control's two style labels and the period's name
-    (pod_lk_period, written by the payload)."""
-
-
-class LkList:
-    """The ranking page's rows (patch/lspage.c; LKR_*): an insensitive view the payload sizes to its rows and paints (the rank, the art, the name and sub line, the time heard and the plays, the hairlines), with the hidden labels
-    whose text styles it paints them in."""
-
-
-class Segment:
-    """The band page's Peak / Low shelf / High shelf control (a view the payload paints: patch/peqband.c; tools/pod_settings.py SEG_H high)."""
 
 
 class Brightness:
@@ -403,22 +305,6 @@ class VolumeCard:
     runs stock's volume handlers on them."""
 
 
-class CoverCard:
-    """The Cover page's thumbnail card (patch/lvextra_pages.c, docs/modules/plcover.md "Cover page"): a transparent sensitive view the payload paints (six thumbnails in two rows of three and the selection ring) with the six style names under them as labels."""
-
-
-class HSliders:
-    """The band page's card of three horizontal sliders, Frequency, Gain and Q (a view the payload paints; tools/pod_settings.py HSL_H high)."""
-
-
-GRAPH = Graph()
-SLIDERS = Sliders()
-SEGMENT = Segment()
-HSLIDERS = HSliders()
-SLIDER_TEXTS = ('31', '63', '125', '250', '500', '1k', '2k', '4k', '8k', '16k')   # the sliders' frequency labels: numbers, shown as they are in every language (Hz is the graph's unit)
-HIST_AXIS = ('100%', '50%', '0%')   # the Battery History level chart's axis: numbers and a unit, shown as they are in every language (tools/pod_ui.py cards_hist)
-GRAPH_TEXTS = ('+12', '0', '\u221212', '100', '1k', '10k', 'Hz')   # the graph card's labels: numbers and a unit, shown as they are in every language (the payload sets the scale's ends: +18 / +24)
-REGION = 'region'   # in the 10-Band editor's layout: a box (REGION_H high) between the graph card and the slider card holding the grey region line pod_region, empty in the asset (patch/tenband.c writes the dragged band's region)
 GAP = 'gap'   # in a cards page's layout: the space between two cards that have no header or note between them
 
 
@@ -583,17 +469,13 @@ class Page:
         self.key = key          # asset basename under ui/ (ui/<key>.bin) and window resource name
         self.name = name        # root widget name property
         self.title = title      # navbar title text
-        self.layout = list(layout) if layout is not None else None   # a cards page: the Rows, Hdrs, Notes and GAPs in order (tools/pod_settings.py places them)
+        self.layout = list(layout) if layout is not None else None   # a cards page: the Rows, Hdrs, Notes and GAPs in order
         if layout is not None: kind, rows = 'cards', [x for x in layout if isinstance(x, Row)]
         self.rows = list(rows)
         self.kind = kind        # 'rows', 'cards' (a Settings page: layout), 'cover' (Cover Flow's own layout), 'artists' (the A-Z list page the payload
                                 # fills: Artists, Genres, Composers) or 'grid' (the Albums grid)
 
-    def wrap_notes(self):
-        """Bit n set: the page's nth Note (pod_note<n>_t, in layout order) has lines > 1, a plain label whose wrap open_page turns on (patch/m1plus.c)."""
-        notes = [x for x in (self.layout or ()) if isinstance(x, (Note, Hero))]   # (a Hero's description is numbered as a note, and always wraps; so is a centred Note)
-        assert len(notes) <= 32
-        return sum(1 << n for n, x in enumerate(notes) if isinstance(x, Hero) or x.lines > 1 or x.center)
+
 
 
 # The M1+ Music menu, the Classic iPod main menu adapted to the 320x480 touch screen. Nineteen customisable items (the nine menu items, the nine Extras tiles and Settings), then Extras,
@@ -617,7 +499,6 @@ DEVELOPER_PAGE_INDEX = page_index('m1plus_developer')
 THEME_PAGE_INDEX = page_index('m1plus_tapetheme')
 ABOUT_PAGE_INDEX = page_index('m1plus_about')
 RECORD_PAGE_INDEX = page_index('m1plus_vinylrec')
-VINYL_WHITE_INDEX = page_index('m1plus_vinyl_white')
 VTHEME_PAGE_INDEX = page_index('m1plus_vinyltheme')
 BG_PAGE_INDEX = page_index('m1plus_background')
 ACCENT_PAGE_INDEX = page_index('m1plus_accent')
@@ -635,7 +516,6 @@ PEQLIB_PAGE_INDEX = page_index('m1plus_peqlib')
 TENBAND_PAGE_INDEX = page_index('m1plus_tenband')   # the 10-Band editor, then its Curve and Preamp pages
 TENCURVE_PAGE_INDEX = page_index('m1plus_tencurve')
 TENPREAMP_PAGE_INDEX = page_index('m1plus_tenpreamp')
-AUTOEQ_PAGE_INDEX = page_index('m1plus_autoeq')
 PEQBAND_PAGE_INDEX = page_index('m1plus_peqband')   # the band page
 BATTERY_PAGE_INDEX = page_index('m1plus_battery')   # Settings > Battery, then its Charge Limit picker
 CHGLIMIT_PAGE_INDEX = page_index('m1plus_chargelimit')
@@ -646,8 +526,6 @@ LOCKWALL_PAGE_INDEX = page_index('m1plus_lockwall')   # the Lock Screen's Wallpa
 LOCKSTYLE_PAGE_INDEX = page_index('m1plus_lockstyle')   # the Lock Screen's Player Style picker
 LOCKINFO_PAGE_INDEX = page_index('m1plus_lockinfo')   # the Lock Screen's Custom Wallpaper instructions
 NEXTALBUM_PAGE_INDEX = page_index('m1plus_nextalbum')   # Settings > Playback > Continue Playing picker: the Navidrome pages follow
-NDLOGIN_PAGE_INDEX = page_index('m1plus_ndlogin')   # the Navidrome Sign In page
-NDSERVER_PAGE_INDEX = page_index('m1plus_ndserver')   # the Navidrome Server page
 NDROOT_PAGE_INDEX = page_index('m1plus_ndroot')   # the Navidrome root
 NDFOLDERS_PAGE_INDEX = page_index('m1plus_ndfolders')   # the Subsonic Folders browser
 DISPLAY_PAGE_INDEX = page_index('m1plus_display')   # Settings > Display, then its Screen Timeout picker
@@ -658,7 +536,6 @@ KEYLOCK_PAGE_INDEX = page_index('m1plus_keylock')
 TAPWAKE_PAGE_INDEX = page_index('m1plus_tapwake')
 SHUTDOWN_PAGE_INDEX = page_index('m1plus_shutdown')
 RGB_THEME_PAGE_INDEX = page_index('m1plus_rgbtheme')   # the Theme picker, opened by the LED Light page's Theme row
-PCFIND_PAGE_INDEX = page_index('m1plus_pcfind')   # the Podcasts page's search inside one show
 LB_PAGE_INDEX = page_index('m1plus_listenbrainz')   # Settings > Library > Scrobbling > ListenBrainz
 LF_PAGE_INDEX = page_index('m1plus_lastfm')   # Settings > Library > Scrobbling > Last.fm
 SCROBBLING_PAGE_INDEX = page_index('m1plus_scrobbling')   # Settings > Library > Scrobbling
@@ -788,11 +665,11 @@ ARTISTS = Page('m1plus_artists', 'm1plus_artists_page', 'Artists', kind='artists
 ALBUMS = Page('m1plus_albums', 'm1plus_albums_page', 'Albums', kind='grid')
 # Playlists: the stock playlists as a grid, each a mosaic of its albums' covers (patch/playlists.c); the "..." button opens the shared view-sort card.
 PLAYLISTS = Page('m1plus_playlists', 'm1plus_playlists_page', 'Playlists', kind='playlists')
-# The "..." card's action rows (the shared view-sort card's slots 6..9, tools/pod_ui.py view_sort_card; patch/playlists.c): New Playlist, Import and Export
+# The "..." card's action rows (the shared view-sort card's slots 6..9; patch/playlists.c): New Playlist, Import and Export
 # run the stock code, Delete Playlists is the page's own select mode. Short labels of our own (the stock "Import playlist" in Spanish would not fit beside the glyph).
 PLAYLIST_MENU = ('New Playlist', 'Import', 'Export', 'Delete Playlists')
 # Songs: the library as one list (patch/songs.c): a large title, Play / Shuffle pills, sections with a pinned header and the A-Z rail (Title order), the navbar's
-# "..." button, whose card is the shared view-sort card (tools/pod_ui.py view_sort_card: Search Songs, Select, Grid / List, the sort rows vs_item0..3; the order is the stock
+# "..." button, whose card is the shared view-sort card (Search Songs, Select, Grid / List, the sort rows vs_item0..3; the order is the stock
 # sort_flag 0..4, patch/songs.c writes the flag the way the stock dialog's row handler does).
 SONGS = Page('m1plus_songs', 'm1plus_songs_page', 'Songs', kind='songs')
 FOLDERS_SORT_KEYS = ('Name', 'Date Modified', 'Type', 'Type')   # the Folders page's Sort card (the shared view-sort card, patch/folders.c): rows 0..2; the fourth is hidden
@@ -803,7 +680,7 @@ SHUFFLE_PAGE = Page('m1plus_shuffle', 'm1plus_shuffle_page', 'Shuffle', rows=[
     Row('Shuffle Folders', ACT_SHUFFLE, SHUFFLE_FOLDERS),
 ])
 
-# Settings (iOS style grouped cards, tools/pod_settings.py places them; the design is tools/preview/preview_settings.py's): the stock Wi-Fi and Bluetooth pages, the M1+ Music pages
+# Settings (iOS style grouped cards): the stock Wi-Fi and Bluetooth pages, the M1+ Music pages
 # (Home Screen, Library, Now Playing, Keyboards), Playback (EQ, the stock Play Settings list) and System (Display, Appearance, Keyboards, About, the stock
 # System Settings list), then All System Settings (stock's whole system list, the fallback to every stock page) and Developer. Every "stock page" row is a plain navigator_to of the page stock's own list calls (STOCK_PAGES).
 SETTINGS_PAGE = Page('m1plus_settings', 'm1plus_settings_page', 'Settings', layout=[
@@ -841,7 +718,7 @@ GENERAL_PAGE = Page('m1plus_general', 'm1plus_general_page', 'General', layout=[
 ])
 
 # Settings > General > Storage: drawn by patch/lvstorage.c, which has its rows.
-STORAGE_PAGE = Page('m1plus_storage', 'm1plus_storage_page', 'Storage', layout=[Note('Calculating…')])
+STORAGE_PAGE = Page('m1plus_storage', 'm1plus_storage_page', 'Storage', kind='storage')
 
 # Settings > General > About (our own page: the stock About page's seven values in sections, read the way stock reads them; docs/modules/settings.md "About"). INFO_* say where patch/m1plus.c reads
 # a row's value: the build tag, the stock firmware version literal, the model literal, the serial number, the Wi-Fi MAC, the IP address (while connected), the card's capacity and free space.
@@ -1017,7 +894,6 @@ EXTRAS_ORDER = [_LABELS.index(label) for _, group in EXTRAS_GROUPS for label in 
 EXTRAS_GROUP_OF = [next((g for g, (_, labels) in enumerate(EXTRAS_GROUPS) if label in labels), len(EXTRAS_GROUPS)) for label in _LABELS]   # item id -> its group (Settings: none)
 EXTRAS_TITLES = [title for title, _ in EXTRAS_GROUPS]
 assert sorted(EXTRAS_ORDER) == list(range(len(ITEMS))) and len(set(EXTRAS_TITLES)) == len(EXTRAS_GROUPS)
-HDR_H = CAPTION_H  # the group caption's strip (pod_roles): shorter than a row (patch/menu.c puts it above the group's first row)
 
 
 def extras_display(ids, off=(), cfg=False):
@@ -1034,15 +910,6 @@ def extras_display(ids, off=(), cfg=False):
         else: hidden.append(('hdr', g))
     hidden += [('row', i) for i in EXTRAS_ORDER if not listed(i) and not (cfg and i == SETTINGS_ID)]
     return shown, hidden
-
-
-def extras_layout(shown, row_h):
-    """([(kind, key, y)], the list's height): the y of each shown child of extras_display, a header HDR_H high and a row row_h high, from 0."""
-    out, y = [], 0
-    for kind, key in shown:
-        out.append((kind, key, y))
-        y += HDR_H if kind == 'hdr' else row_h
-    return out, y
 
 
 EXTRAS_PAGE = Page('m1plus_extras', 'm1plus_extras_page', 'Extras', rows=[Row(r.label, r.action, r.arg) for r in ITEMS])
@@ -1065,7 +932,7 @@ LIBRARY_PAGE = Page('m1plus_library', 'm1plus_library_page', 'Library', layout=[
     Row('Split Artists', ACT_ASPAGE, ASPLIT_PAGE_INDEX),   # On or Off; opens the Split Artists page
     Row('Split Genres', ACT_GSPAGE, GSPLIT_PAGE_INDEX),   # On or Off; opens the Split Genres page
     Row('Use Sort Tags', ACT_SORTTAGS),
-    Note(SORTTAGS_NOTE, lines=2),
+    Note(SORTTAGS_NOTE),
     Hdr('List Navigation'),
     Row('Index Rail', ACT_AZRAIL),
     Row('Section Headers', ACT_AZHEAD),
@@ -1077,10 +944,10 @@ LIBRARY_PAGE = Page('m1plus_library', 'm1plus_library_page', 'Library', layout=[
     Row('Start At', ACT_CFSTART, CFSTART_PAGE_INDEX),
     Row('Slider', ACT_CFBAR),
     Row('Volume Buttons', ACT_VOLKEYS),
-    Note('In Cover Flow, the volume buttons move between albums.', lines=2),
+    Note('In Cover Flow, the volume buttons move between albums.'),
     Row('Listening Stats', ACT_LISTENS),
     Row('View Stats', ACT_PAGE, LISTENS_PAGE_INDEX),   # the stats page, also reached from the Home Listening Stats card (which can be turned off)
-    Note('Keeps the songs you play on the card, for listening stats', lines=2),
+    Note('Keeps the songs you play on the card, for listening stats'),
     Row('Podcasts', ACT_PAGE, PCSET_PAGE_INDEX),   # the last card (after a note): a plain page link (ACT_PAGE), no value
     Row('Scrobbling', ACT_SCROBPAGE, SCROBBLING_PAGE_INDEX),   # On or Off; opens the Scrobbling page
 ])
@@ -1143,14 +1010,14 @@ NPSET_PAGE = Page('m1plus_npset', 'm1plus_npset_page', 'Now Playing', layout=[
     Row('Cover Shrink', ACT_NPSHRINK),
     Note('Shrinks the cover while paused.'),
     Row('Status Bar', ACT_NPBAR),
-    Note('Shows the time and battery on Now Playing.', lines=2),
+    Note('Shows the time and battery on Now Playing.'),
     GAP,
     Row('Center Info', ACT_NPPOS, NPPOS_PAGE_INDEX),
-    Note('Shown between the elapsed and remaining times.', lines=2),
+    Note('Shown between the elapsed and remaining times.'),
 ])
 DISPMODE_PAGE = Page('m1plus_dispmode', 'm1plus_dispmode_page', 'Display Mode', layout=[
     Row('Keep Screen On', ACT_NPAWAKE),
-    Note('Keeps the screen on while playing in a display mode.', lines=2),
+    Note('Keeps the screen on while playing in a display mode.'),
     Hdr('Cassette Mode'),
     Row('Theme', ACT_CTHEME, THEME_PAGE_INDEX),
     Hdr('Vinyl Mode'),
@@ -1252,9 +1119,8 @@ LOCKSTYLE_PAGE = Page('m1plus_lockstyle', 'm1plus_lockstyle_page', 'Player Style
     Note('Applies the next time the lock screen opens.'),
 ])
 # The Wallpaper picker (patch/lockscreen.c lkwp_*): stock's systemset/screensaver_page wallpaper grid as a page of its own (the Default picture and up to five from /mnt/mmc/lockscreenimage, a mark on the chosen one).
-# Built in code by tools/pod_ui.py build_lockwall_page (kind 'lockwall'); the payload binds its widgets by name.
 LOCKWALL_PAGE = Page('m1plus_lockwall', 'm1plus_lockwall_page', 'Wallpaper', kind='lockwall')
-# The Custom Wallpaper instructions: a Release Notes page (the same asset, tools/pod_ui.py build_relnotes_page, and painter, patch/relnotes.c lockinfo_open): the heading "Add Your Own Pictures" and three paragraphs.
+# The Custom Wallpaper instructions: a Release Notes page (the same painter, patch/relnotes.c lockinfo_open): the heading "Add Your Own Pictures" and three paragraphs.
 LOCKINFO_PAGE = Page('m1plus_lockinfo', 'm1plus_lockinfo_page', 'Custom Wallpaper', kind='relnotes')
 
 # Settings > Appearance: one card with the Background value row and the Accent value row (the accent's name), each opening its picker; then a card
@@ -1278,43 +1144,11 @@ BATTERY_PAGE = Page('m1plus_battery', 'm1plus_battery_page', 'Battery', layout=[
     Note('Applies while the player is on'),
     Row('Battery History', ACT_BHPAGE, BATTHIST_PAGE_INDEX),   # On or Off; opens the Battery History page
 ])
-# Settings > Battery > Battery History (patch/bhpage.c, docs/modules/batthist.md "History page"): the switch and its note, then the Since Last Charge card (only after a charger removal), and the two charts. The switch's note is two items (pod_note0 while the switch is off, pod_note1 while it is on); everything under them is hidden in the asset and shown by the payload for the state (off: none); the closing-up layouter drops hidden items. Names: pod_row0 the switch, pod_sec0..2, pod_note0..3, pod_hist0..2.
-BATTHIST_PAGE = Page('m1plus_batthist', 'm1plus_batthist_page', 'Battery History', layout=[
-    Row('Battery History', ACT_BATTHIST),
-    Note('Keeps the last 24 hours of battery level and use. Turning it off deletes them.', lines=2),
-    Note('Turning it off deletes the history.'),
-    Hdr('Since Last Charge'),
-    HistSummary(),
-    Note('Estimated from the battery gauge.'),
-    Hdr('Last 24 Hours'),
-    HistChart('level'),
-    Hdr('Activity'),
-    HistChart('activity'),
-    Note('Battery history appears after the first 15 minutes.', lines=2),
-])
-for _it in BATTHIST_PAGE.layout[2:]: _it.start_hidden = True   # from the on-state note on: hidden in the asset, shown by the payload while the switch is on
-# Listening Stats (patch/lspage.c, docs/modules/listens.md "Page"; the Home Listening Stats card opens it): the head (Week | Month, the period stepper, the total), the chart card, the empty period's two notes
-# (one shows in place of the chart and Most Played), Most Played and its three rows. Stats only: the recording switch is on Settings > Library. The notes, the header and the rows start hidden; the payload shows them
-# for the state. Under the large title (BigTitle; the navbar's small title once it has scrolled away). Names: pod_title, pod_lshead, pod_lschart, pod_note0 (week) / pod_note1 (month), pod_sec0, pod_lsrow0..2.
-LISTENS_PAGE = Page('m1plus_listens', 'm1plus_listens_page', 'Listening Stats', layout=[
-    BigTitle(),
-    LsHead(),
-    LsChart(),
-    Note('No listening this week'),
-    Note('No listening this month'),
-    Hdr('Most Played'),
-    LsRow(0), LsRow(1), LsRow(2),
-])
-for _it in LISTENS_PAGE.layout[3:]: _it.start_hidden = True   # the empty notes, Most Played and its rows: shown by the payload
-# Its ranking (patch/lspage.c lsk_*, docs/modules/listens.md "Page"): a Most Played row's tap. Songs | Artists | Albums and the period's name, the empty kind's two notes (pod_note0 a week, pod_note1 a month; hidden in the asset), then
-# the rows, one view the payload sizes and paints (pod_lklist).
-LSRANK_PAGE = Page('m1plus_lsrank', 'm1plus_lsrank_page', 'Most Played', layout=[
-    LkHead(),
-    Note('No listening this week'),
-    Note('No listening this month'),
-    LkList(),
-])
-for _it in LSRANK_PAGE.layout[1:3]: _it.start_hidden = True
+# Settings > Battery > Battery History (patch/lvextra_pages.c, docs/modules/batthist.md "History page"): the payload builds its cards; the table has the switch row.
+BATTHIST_PAGE = Page('m1plus_batthist', 'm1plus_batthist_page', 'Battery History', rows=[Row('Battery History', ACT_BATTHIST)], kind='batthist')
+# Listening Stats and its ranking (patch/lvstats.c, docs/modules/listens.md "Page"): the Home card, Settings > Library > View Stats and a Most Played row open them.
+LISTENS_PAGE = Page('m1plus_listens', 'm1plus_listens_page', 'Listening Stats', kind='listens')
+LSRANK_PAGE = Page('m1plus_lsrank', 'm1plus_lsrank_page', 'Most Played', kind='lsrank')
 CHGLIMIT_PAGE = Page('m1plus_chargelimit', 'm1plus_chargelimit_page', 'Charge Limit', layout=[Row(f'{p}%', ACT_CHGLIMSET, p) for p in CHGLIMIT_VALUES] + [Note('Resumes a little below the limit')])
 
 # Settings > Playback > Continue Playing (patch/nextalbum.c, docs/modules/nextalbum.md): Off or Next Albums, a check on the chosen one; Auto Mix is planned as a third (file value '2').
@@ -1342,7 +1176,7 @@ RGB_THEMES = ('Reference', 'Gentle Breathe', 'Heartbeat', 'Lighthouse', 'Candle'
 RGB_RATE_THEMES = 4
 RGB_NOTES = ('Red to blue to green as the sample rate rises', 'Rose to lavender to lime as the sample rate rises', 'Warm amber, the same for every file', 'All colors in turn, the same for every file')   # the note above the cards (pod_note0): the chosen theme's palette, the payload sets it (patch/m1plus.c rgb_note); the page starts with the first
 RGB_THEME_PAGE = Page('m1plus_rgbtheme', 'm1plus_rgbtheme_page', 'Theme', layout=
-    [Note(RGB_NOTES[0], lines=2)] + [Hdr('Ambient')] + [Row(name, ACT_RGBTHEME, RGB_RATE_THEMES + i) for i, name in enumerate(RGB_THEMES[RGB_RATE_THEMES:])]
+    [Note(RGB_NOTES[0])] + [Hdr('Ambient')] + [Row(name, ACT_RGBTHEME, RGB_RATE_THEMES + i) for i, name in enumerate(RGB_THEMES[RGB_RATE_THEMES:])]
     + [Hdr('Sample Rate')] + [Row(name, ACT_RGBTHEME, i) for i, name in enumerate(RGB_THEMES[:RGB_RATE_THEMES])])
 LIGHTTIME_PAGE = Page('m1plus_lighttime', 'm1plus_lighttime_page', 'Screen Timeout', layout=[Row(v, ACT_LIGHTSET, i) for i, v in enumerate(LIGHTTIME_VALUES)])
 # Settings > Buttons & Power (patch/keyspower.c, docs/modules/keyspower.md): Button Lock (a value row and its picker, stock's switch and three choices merged: Off, or one of the three modes) with its note,
@@ -1360,20 +1194,20 @@ KEYSPOWER_PAGE = Page('m1plus_keyspower', 'm1plus_keyspower_page', 'Buttons & Po
     Note('Next moves to the upper button'),
     GAP,
     Row('Hold to Seek', ACT_SEEKKEYS),
-    Note('Hold prev/next to seek anywhere, including screen off', lines=2),
+    Note('Hold prev/next to seek anywhere, including screen off'),
     GAP,
     Row('Tap for Volume', ACT_VOLTAP),
-    Note('Tapping the top of the screen opens the Volume page', lines=2),
+    Note('Tapping the top of the screen opens the Volume page'),
     GAP,
     Row('Swipe Up for Home', ACT_HOMESWIPE),
-    Note('Swiping up from the bottom of the screen goes to Home', lines=2),
+    Note('Swiping up from the bottom of the screen goes to Home'),
     GAP,
     Row('Auto-Standby', ACT_STANDBY),
     Row('Auto-Shutdown', ACT_SHUTDOWN, SHUTDOWN_PAGE_INDEX),
-    Note('Only one of Auto-Standby and Auto-Shutdown is on at a time', lines=2),
+    Note('Only one of Auto-Standby and Auto-Shutdown is on at a time'),
     GAP,
     Row('Car Mode', ACT_CARMODE),
-    Note('Resumes the last track at start. Auto-Standby, Auto-Shutdown and USB connections are ignored.', lines=3),
+    Note('Resumes the last track at start. Auto-Standby, Auto-Shutdown and USB connections are ignored.'),
 ])
 KEYLOCK_PAGE = Page('m1plus_keylock', 'm1plus_keylock_page', 'Button Lock', layout=[
     Row('Off', ACT_KEYLOCKSET, 0), Row('Lock Volume Only', ACT_KEYLOCKSET, 1), Row('Lock Buttons Only', ACT_KEYLOCKSET, 2), Row('Lock Volume & Buttons', ACT_KEYLOCKSET, 3),
@@ -1381,7 +1215,7 @@ KEYLOCK_PAGE = Page('m1plus_keylock', 'm1plus_keylock_page', 'Button Lock', layo
 ])
 TAPWAKE_PAGE = Page('m1plus_tapwake', 'm1plus_tapwake_page', 'Tap to Wake', layout=[
     Row('Off', ACT_TAPWAKESET, 0), Row('Single Tap', ACT_TAPWAKESET, 1), Row('Double Tap', ACT_TAPWAKESET, 2),
-    Note(TAPWAKE_NOTE, lines=2),
+    Note(TAPWAKE_NOTE),
 ])
 SHUTDOWN_PAGE = Page('m1plus_shutdown', 'm1plus_shutdown_page', 'Auto-Shutdown', layout=[Row(v, ACT_SHUTDOWNSET, i) for i, v in enumerate(SHUTDOWN_VALUES)])
 # Settings > Playback Settings (patch/playset.c, docs/modules/playset.md): stock's All Playback Settings list as a hub and two sub-pages, every state stock's own. The hub has three groups: Queue holds Play Mode (a value row and its picker), Continue Playing (ours, patch/nextalbum.c),
@@ -1434,19 +1268,12 @@ PSGAIN_PAGE = Page('m1plus_psgain', 'm1plus_psgain_page', 'Gain', layout=[Row(v,
 PSRG_PAGE = Page('m1plus_psrg', 'm1plus_psrg_page', 'ReplayGain', layout=[Row(v, ACT_RGSET, i) for i, v in enumerate(REPLAYGAIN_VALUES)])
 XFEED_VALUES = ('Off', 'Low', 'Medium', 'High')   # patch/stereo.h STEREO_OFF .. STEREO_HIGH (the user's choice; the player's effective level is 0 on Line Out and a USB DAC)
 PSXFEED_PAGE = Page('m1plus_psxfeed', 'm1plus_psxfeed_page', 'Crossfeed', layout=[Row(v, ACT_XFEEDSET, i) for i, v in enumerate(XFEED_VALUES)]
-                    + [Note('For headphones and Bluetooth. Not applied to Line Out, USB DAC or DSD.', lines=2)])
-def _off_hidden(*items):
-    """The items shown only while a switch is on start hidden (the switch is off by default; the payload shows them: patch/xfadeset.c xfade_show)."""
-    for it in items: it.start_hidden = True
-    return items
-
-
-PSXFADE_PAGE = Page('m1plus_psxfade', 'm1plus_psxfade_page', 'Crossfade', layout=[Row('Crossfade', ACT_XFADESET)] + list(_off_hidden(
+                    + [Note('For headphones and Bluetooth. Not applied to Line Out, USB DAC or DSD.')])
+PSXFADE_PAGE = Page('m1plus_psxfade', 'm1plus_psxfade_page', 'Crossfade', layout=[Row('Crossfade', ACT_XFADESET),
     Hdr('Crossfade Duration'), XfadeCard(), Row('Keep Albums Gapless', ACT_XFADEAUTO),
-    Note('Overlaps tracks at transitions. Not applied to DSD, CUE, podcasts or audiobooks.', lines=2),
-    Note("The sample rate stays the same from track to track; later tracks are resampled to it. Pause or skip to return to a track's own rate.", lines=4))))
-COVER_STYLES = ('Albums', 'Solid', 'Mesh', 'Sunburst', 'Stripes', 'Band')   # the thumbnails' names, by style number (PLC_STYLE_*)
-PLCOVER_PAGE = Page('m1plus_plcover', 'm1plus_plcover_page', 'Playlist Cover', layout=[CoverCard(), Row('Name on Cover', ACT_COVNAME), Note('Colours come from the albums in this playlist.', lines=2)])
+    Note('Overlaps tracks at transitions. Not applied to DSD, CUE, podcasts or audiobooks.'),
+    Note("The sample rate stays the same from track to track; later tracks are resampled to it. Pause or skip to return to a track's own rate.")])
+PLCOVER_PAGE = Page('m1plus_plcover', 'm1plus_plcover_page', 'Playlist Cover', rows=[Row('Name on Cover', ACT_COVNAME)], kind='plcover')
 PSFILTER_PAGE = Page('m1plus_psfilter', 'm1plus_psfilter_page', 'Digital Filter', layout=[Row(v, ACT_FILTERSET, i) for i, v in enumerate(FILTER_VALUES)])
 PSDSD_PAGE = Page('m1plus_psdsd', 'm1plus_psdsd_page', 'DSD Output Mode', layout=[Row(v, ACT_DSDSET, i) for i, v in enumerate(DSD_VALUES)])
 PSUSB_PAGE = Page('m1plus_psusb', 'm1plus_psusb_page', 'USB Volume', layout=[Row(v, ACT_USBVOLSET, i) for i, v in enumerate(USBVOL_VALUES)])
@@ -1461,20 +1288,20 @@ PSBAL_PAGE = Page('m1plus_psbal', 'm1plus_psbal_page', 'Channel Balance', layout
 PCSET_PAGE = Page('m1plus_podcastsettings', 'm1plus_podcastsettings_page', 'Podcasts', layout=[
     Row('Podcast Discover', ACT_PCSEARCH),
     Row('Auto-Delete Played', ACT_PCDEL),
-    Note('Removes a downloaded episode after it has finished.', lines=2),
+    Note('Removes a downloaded episode after it has finished.'),
     GAP,
     Row('Directory', ACT_PCDIR, PCDIR_PAGE_INDEX),
     Row('Podcast Region', ACT_REGION, REGION_PAGE_INDEX),
-    Note('Search words go to the chosen directory.', lines=2),
+    Note('Search words go to the chosen directory.'),
 ])
 # Settings > Library > Podcasts > Podcast Directory (patch/podcasts.c pcdir_setting, docs/modules/podcasts.md "Podcast Directory"): Apple Podcasts or Podcast Index, a check on the chosen one; the names are the same in every language.
 PCDIR_PAGE = Page('m1plus_podcastdirectory', 'm1plus_podcastdirectory_page', 'Podcast Directory', layout=[
     Row('Apple Podcasts', ACT_PCDIRSET, 0),
     Row('Podcast Index', ACT_PCDIRSET, 1),
-    Note('Apple Podcasts fetches episode artwork over Wi-Fi. Podcast Index shows only saved artwork. Charts always come from Apple.', lines=6),
+    Note('Apple Podcasts fetches episode artwork over Wi-Fi. Podcast Index shows only saved artwork. Charts always come from Apple.'),
 ])
 NEXTALBUM_PAGE = Page('m1plus_nextalbum', 'm1plus_nextalbum_page', 'Continue Playing', layout=[Row('Off', ACT_NASET, 0), Row('Next Albums', ACT_NASET, 1),
-                                                                                        Note('Plays the next album in the order of Albums, the artist or Cover Flow', lines=2)])
+                                                                                        Note('Plays the next album in the order of Albums, the artist or Cover Flow')])
 
 # Settings > General > Keyboards (iOS style): the keyboards the on-screen keyboard offers. English is on by default, French (AZERTY) and Chinese (Pinyin) off, in iOS order; any of them may be
 # turned off but the last one on (its row is dimmed and takes no tap). With two or more on, the on-screen keyboard has a language key (and with Chinese a pinyin layer with a candidate strip, docs/modules/keyboard.md). The choices are saved in /mnt/data/m1plus/keyboard-english, keyboard-french and keyboard-pinyin (patch/keyboard.c).
@@ -1511,98 +1338,25 @@ BTDEVICE_PAGE = Page('m1plus_btdevice', 'm1plus_btdevice_page', 'Bluetooth', kin
 # The search inside one show (patch/pcfind.c, docs/modules/podcasts.md "Search inside a show"): the Search page's field and keyboard over a list of one show's episodes; opened by the Show page's search button, no menu row.
 PCFIND_PAGE = Page('m1plus_pcfind', 'm1plus_pcfind_page', 'Search Episodes', kind='pcfind')
 
-# Settings > Playback > EQ (patch/peq_ui.c, docs/modules/peq.md): stock's Equalizer switch, the 10-Band EQ (our ten-band curve; its curve's name in grey before the check) and a row per APO / AutoEQ preset in
-# /mnt/mmc/EQ, the one that plays checked. A cards page whose rows the payload binds itself (so kind 'peq', no exported rows): the switch in a card of its own, then a card of 10-Band EQ and
-# one row per preset (the asset has PQ_ROWS, named and shown by the payload, which also sets each shown row's card piece: peq_items(n) is what it shows), or, with no preset, 10-Band EQ
-# alone and the hint as a note under it. The bottom card has two link rows, 10-Band EQ (a grey curve name) and Presets (a grey count).
-PEQ_ROWS = 64    # patch/offsets.inc PQ_ROWS (tools/pod_ui.py asserts it)
-PEQ_SWITCH, PEQ_TENBAND_PICK, PEQ_PRESET = Row('Equalizer', ACT_PEQ_SWITCH), Row('10-Band EQ', ACT_PEQ_PICK), Row('', ACT_PEQ_PRESET)   # the preset rows have no text in the asset
-PEQ_OUTPUT = Note('For Headphones')   # under the switch card: the output this page edits (patch/peqout.c: the payload sets "For Line Out" / "For USB DAC" at run time); the asset's text is the headphone one
-PEQ_HINT = Note('Download headphone presets in Presets, or copy APO .txt files into EQ on the card.', lines=3)
-DSD_NOTE = Note('EQ is not applied to DSD.')   # the grey note at the end of the Equalizer page and the 10-Band editor
-PEQ_TENBAND = Row('Edit 10-Band EQ', ACT_PEQ_TENBAND)   # the bottom card under the picker: this link row (the grey curve name, the chevron: the editor) ...
-PEQ_PRESETS = Row('Presets', ACT_PEQ_PRESETS)   # ... and this one (a grey count, the chevron: the Presets page)
-
-
-def peq_items(n):
-    """The page's layout while the card has n presets (what the payload leaves visible): the switch, the picker (10-Band EQ and the presets, or 10-Band EQ and the hint), the bottom card (10-Band EQ, Presets)."""
-    return [PEQ_SWITCH, PEQ_OUTPUT, PEQ_TENBAND_PICK] + [PEQ_PRESET] * n + ([PEQ_HINT] if n == 0 else [GAP]) + [PEQ_TENBAND, PEQ_PRESETS, DSD_NOTE]
-
-
+# The Equalizer pages (patch/lvpeq.c, docs/modules/peq.md): LVGL pages with their own rows, so no layout here.
 PEQ_PAGE = Page('m1plus_peq', 'm1plus_peq_page', 'Equalizer', kind='peq')
-PEQ_PAGE.layout = [PEQ_SWITCH, PEQ_OUTPUT, PEQ_TENBAND_PICK] + [PEQ_PRESET] * PEQ_ROWS + [PEQ_HINT, GAP, PEQ_TENBAND, PEQ_PRESETS, DSD_NOTE]   # the asset: every row, the hint, then the bottom card (the payload hides the hint or the gap before it, whichever the card does not need)
-
-# The Presets page (patch/peqlib.c, docs/modules/peq.md): Download from AutoEq (a card of its own), then a header AutoEq over the stamped files and a header On Card over the
-# others, each file one 60 px row in a card. The asset has PEQ_ROWS slots for each section (the payload names, shows and sets the card pieces of as many as there are; the headers stay hidden
-# while their section is empty). Rows are numbered in this order, so slot s is row 1 + s: the AutoEq slots first, then the On Card slots.
-PEQLIB_DOWNLOAD = Row('Download from AutoEq', ACT_PEQ_AUTOEQ)
-PEQLIB_AUTOEQ, PEQLIB_CARD = Hdr('AutoEq'), Hdr('On Card')
-PEQLIB_ROW = Row('', ACT_PEQ_LIB)
-
-
-def peqlib_items(n_ae=PEQ_ROWS, n_card=PEQ_ROWS):
-    """The Presets page's layout: n_ae stamped files, n_card others (what the payload leaves visible; a section with none has no header)."""
-    return [PEQLIB_DOWNLOAD, PEQLIB_AUTOEQ] + [PEQLIB_ROW] * n_ae + [PEQLIB_CARD] + [PEQLIB_ROW] * n_card
-
-
 PEQLIB_PAGE = Page('m1plus_peqlib', 'm1plus_peqlib_page', 'Presets', kind='peqlib')
-# The AutoEq download page (patch/autoeq.c, docs/modules/peq.md): Radio's search level's top (the glass Back, the title, the field under the bar), over the AutoEq list; opened from the Presets page's row, no menu row.
 AUTOEQ_PAGE = Page('m1plus_autoeq', 'm1plus_autoeq_page', 'AutoEq', kind='autoeq')
-PEQLIB_PAGE.layout = peqlib_items()   # the asset: every slot
-
-# The preset page (patch/peqpage.c, docs/modules/peq.md): a preset's frequency response, its preamp and its bands, read only. A cards page the payload fills (kind 'peqpage', no exported
-# rows): the graph card, the preamp row (a card of its own), a Bands header and PEQ_BANDS band rows in one card (the asset has them all, hidden; the payload names and shows as many as the preset has and sets
-# each shown row's card piece), and the note under the card when the parser skipped lines (hidden otherwise).
-PEQP_ROWS = 64   # patch/peq.h PEQ_BANDS (tools/pod_ui.py asserts it)
-PEQP_PREAMP, PEQP_BAND, PEQP_HDR = Row('Preamp', ACT_PEQ_PREAMP), Row('', ACT_PEQ_BAND), Hdr('Bands')
-PEQP_NOTE = Note('%d lines not supported were skipped.', lines=2)
-PEQP_DELETE = Row('Delete Preset', ACT_PEQ_DELETE)   # row PEQP_ROWS + 1: the last of the card of Rename and Delete under the bands and the note, always shown
-PEQP_RENAME = Row('Rename Preset', ACT_PEQ_RENAME, rid=PEQP_ROWS + 2)   # above Delete Preset in the same card, always shown
-
-
-def peqp_items(n, skipped=False):
-    """The preset page's layout with n bands (what the payload leaves visible); skipped: the note under the card shows (the space before the Rename / Delete card, which is last), else a gap."""
-    return [GRAPH, GAP, PEQP_PREAMP, PEQP_HDR] + [PEQP_BAND] * n + ([PEQP_NOTE] if skipped else [GAP]) + [PEQP_RENAME, PEQP_DELETE]
-
-
 PEQP_PAGE = Page('m1plus_peqpage', 'm1plus_peqpage_page', 'Equalizer', kind='peqpage')
-PEQP_PAGE.layout = [GRAPH, GAP, PEQP_PREAMP, PEQP_HDR] + [PEQP_BAND] * PEQP_ROWS + [PEQP_NOTE, GAP, PEQP_RENAME, PEQP_DELETE]   # the asset: every band row, the note, then the Rename / Delete card (the payload hides the note or the gap before it, whichever the page does not need)
-
-# The band page (patch/peqband.c, docs/modules/peq.md): one band of the preset page, opened by a band row: the graph card with a ring on the band, the Peak / Low shelf / High shelf control, a card of three
-# horizontal sliders (Frequency, Gain, Q: a tap on a value types it) and a hint. The navbar has Previous and Next band under the title "Band N". No rows: the payload binds the views by name.
-PEQBAND_HINT = Note('Tap a value to type it exactly.')
-PEQBAND_PAGE = Page('m1plus_peqband', 'm1plus_peqband_page', 'Equalizer', kind='peqband')   # (the title is the payload's: Band N)
-PEQBAND_PAGE.layout = [GRAPH, SEGMENT, HSLIDERS, PEQBAND_HINT]
-BAND_SEG_KEYS = ('Peak', 'Low shelf', 'High shelf')   # the control's three labels, in the order of peq_band.type 0 .. 2 (the preset page's keys: the Peak / Low shelf / High shelf forms)
-BAND_ROW_KEYS = ('Frequency', 'Gain', 'Q')            # the sliders' labels (Q is the same everywhere)
-
-# The 10-Band editor (patch/tenband.c, docs/modules/peq.md), opened by the Equalizer page's 10-Band EQ link row: a Curve row card (a grey curve name, the chevron: the Curve page) at the top, the graph card (the preset page's),
-# the region line's box (REGION), the card of ten sliders (a view the payload paints and handles the touch of), then one card with Preamp (grey "Auto · -5.0 dB" or "-3 dB", the chevron: the Preamp page) and Reset (white, plain). Rows are numbered in this order:
-# pod_row0 Curve, pod_row1 Preamp, pod_row2 Reset. No exported rows: the payload binds them itself.
-TB_CURVE, TB_PREAMP, TB_RESET = Row('Curve', ACT_PEQ_TCURVE), Row('Preamp', ACT_PEQ_TPREAMP), Row('Reset', ACT_PEQ_TRESET)
-TB_SAVE = Row('Save as Preset', ACT_PEQ_TSAVE)   # rid 3 by place (pod_row3): its own card under the Preamp and Reset card, above the DSD note
+PEQBAND_PAGE = Page('m1plus_peqband', 'm1plus_peqband_page', 'Equalizer', kind='peqband')
 TENBAND_PAGE = Page('m1plus_tenband', 'm1plus_tenband_page', '10-Band EQ', kind='tenband')
-TENBAND_PAGE.layout = [TB_CURVE, GAP, GRAPH, REGION, SLIDERS, GAP, TB_PREAMP, TB_RESET, GAP, TB_SAVE, DSD_NOTE]
-# The Curve page: one card, the ten curves in the record's order (PEQ_FLAT .. PEQ_CUSTOM), a check on the current one (arg = the curve id).
-TENCURVE_NAMES = ('Flat', 'Pop', 'Rock', 'Dance', 'Blues', 'Metal', 'Vocal', 'Classical', 'Jazz', 'Custom')
 TENCURVE_PAGE = Page('m1plus_tencurve', 'm1plus_tencurve_page', 'Curve', kind='tencurve')
-TENCURVE_PAGE.layout = [Row(n, ACT_PEQ_CPICK, i) for i, n in enumerate(TENCURVE_NAMES)]
-# The Preamp page: Auto (its grey value the cut Auto makes now) in a card of its own with the grey note about it under it, then a card of 0 dB .. -12 dB (the payload writes the texts: "%d dB" with U+2212 before a cut);
-# row 0 is Auto, row 1 + n is -n dB (the rows are numbered across both cards).
-TENPREAMP_STEPS = 13   # patch/peq.h PEQ_GAIN_MAX + 1: 0 .. -12 dB
 TENPREAMP_PAGE = Page('m1plus_tenpreamp', 'm1plus_tenpreamp_page', 'Preamp', kind='tenpreamp')
-TENPREAMP_PAGE.layout = [Row('Auto', ACT_PEQ_PAUTO), Note('Auto reduces the level to help prevent distortion from EQ boosts.', lines=2)] + [Row('', ACT_PEQ_PVAL, n) for n in range(TENPREAMP_STEPS)]   # the note's space is the gap between the cards
 
-# The Navidrome root page (patch/ndroot.c, tools/pod_nd.py): the menu rows, the Server row, the footer and the shared empty state. It binds its own rows, so it is not a cards page (no rows for patch/m1plus.c).
+# The Navidrome root page (patch/ndroot.c): the menu rows, the Server row, the footer and the shared empty state. It binds its own rows, so it is not a cards page (no rows for patch/m1plus.c).
 NDROOT_PAGE = Page('m1plus_ndroot', 'm1plus_ndroot_page', 'Subsonic', kind='ndroot')
-NDFOLDERS_PAGE = Page('m1plus_ndfolders', 'm1plus_ndfolders_page', 'Folders', kind='ndfolders')   # the Subsonic Folders browser (patch/lvnd.c, tools/pod_nd.py build_folders): one window for every level
+NDFOLDERS_PAGE = Page('m1plus_ndfolders', 'm1plus_ndfolders_page', 'Folders', kind='ndfolders')   # the Subsonic Folders browser (patch/lvnd.c): one window for every level
 
-# The Navidrome Server page (patch/ndserver.c, tools/pod_ndserver.py): two cards of the Settings look, the login's three fields and Sync Now / Sign Out. It binds its own rows, so it is not a cards page
-# (no rows for patch/m1plus.c): `layout` is only the asset's.
+# The Navidrome Server page (patch/ndserver.c): two cards of the Settings look, the login's three fields and Sync Now / Sign Out. It binds its own rows, so it is not a cards page
+# (no rows for patch/m1plus.c).
 NDSERVER_PAGE = Page('m1plus_ndserver', 'm1plus_ndserver_page', 'Server', kind='ndserver')
-NDSERVER_PAGE.layout = [Row('URL', ACT_NDVALUE, 0), Row('Username', ACT_NDVALUE, 1), Row('Password', ACT_NDVALUE, 2), GAP, Row('Sync Now', ACT_NDACT, 3), Row('Sign Out', ACT_NDACT, 4)]
 
-# The Navidrome Sign In page (patch/ndserver.c nl_open, tools/pod_ndserver.py build_login): the Server page's three login rows with our keyboard embedded, as the Join Wi-Fi Network page.
+# The Navidrome Sign In page (patch/ndserver.c nl_open): the Server page's three login rows with our keyboard embedded, as the Join Wi-Fi Network page.
 NDLOGIN_PAGE = Page('m1plus_ndlogin', 'm1plus_ndlogin_page', 'Sign In', kind='ndlogin')
 
 # Settings > Library > Scrobbling (patch/scrobble.c, patch/scrobpage.c, docs/modules/scrobble.md "Settings"): three cards: the Scrobbling switch with its note; the ListenBrainz and Last.fm account rows (value rows opening their pages);
@@ -1616,7 +1370,7 @@ SCROBBLING_PAGE = Page('m1plus_scrobbling', 'm1plus_scrobbling_page', 'Scrobblin
     GAP,
     Row('Auto Upload', ACT_LBAUTO),   # the automatic upload, for both services (patch/scrobble.c)
     Row('Upload Scrobbles', ACT_SCROBUP),   # sends the log now, to every service that is set up (patch/scrobpage.c)
-    Note(LB_AUTO_NOTE, lines=3),   # the text plus the last upload (patch/scrobpage.c lb_note), as a wrapping label
+    Note(LB_AUTO_NOTE),   # the text plus the last upload (patch/scrobpage.c lb_note), as a wrapping label
 ])
 
 # Settings > Library > Scrobbling > ListenBrainz (patch/scrobpage.c, docs/modules/scrobble.md "Settings"): one card of one row, Account (Not Set, or the user name the service gave; no tap), and the note under it (the token is set in the card's scrobble.ini, never here;
@@ -1624,13 +1378,13 @@ SCROBBLING_PAGE = Page('m1plus_scrobbling', 'm1plus_scrobbling_page', 'Scrobblin
 LB_NOTE = 'Put your token from listenbrainz.org in scrobble.ini on the card.'
 LB_PAGE = Page('m1plus_listenbrainz', 'm1plus_listenbrainz_page', 'ListenBrainz', layout=[
     Row('Account', ACT_INFO, INFO_LBACCT),
-    Note(LB_NOTE, lines=3),
+    Note(LB_NOTE),
 ])
 # Settings > Library > Scrobbling > Last.fm: the same page for the [LASTFM] section (Account: Not Set, Checking…, the user name, Sign-in Failed).
 LF_NOTE = 'Put USER, PASSWORD, API_KEY and API_SECRET under [LASTFM] in scrobble.ini on the card. Get an API key at last.fm/api.'
 LF_PAGE = Page('m1plus_lastfm', 'm1plus_lastfm_page', 'Last.fm', layout=[
     Row('Account', ACT_INFO, INFO_LFACCT),
-    Note(LF_NOTE, lines=5),
+    Note(LF_NOTE),
 ])
 
 # Settings > Library > Split Artists (patch/artsplit.c, docs/modules/artist-split.md "Split index", docs/modules/settings.md): the switch (off by default), then the Separators card of ten switch rows without glyphs,
@@ -1640,7 +1394,7 @@ ASPLIT_PAGE = Page('m1plus_artistsplit', 'm1plus_artistsplit_page', 'Split Artis
     Row('Split Artists', ACT_ASPLIT),
     Hdr('Separators'),
 ] + [Row(lab, ASSEP_ACTIONS[k]) for k, lab in enumerate(ASSEP_LABELS)] + [
-    Note(ASPLIT_NOTE, lines=4),
+    Note(ASPLIT_NOTE),
 ])
 
 # Settings > Library > Split Genres (patch/genresplit.c, docs/modules/artist-split.md "Split Genres"): the same page as Split Artists for the Genres list, with the five punctuation separators (GSSEP_BITS); the default separator is the semicolon alone.
@@ -1649,7 +1403,7 @@ GSPLIT_PAGE = Page('m1plus_genresplit', 'm1plus_genresplit_page', 'Split Genres'
     Row('Split Genres', ACT_GSPLIT),
     Hdr('Separators'),
 ] + [Row(lab, GSSEP_ACTIONS[k]) for k, lab in enumerate(GSSEP_LABELS)] + [
-    Note(GSPLIT_NOTE, lines=4),
+    Note(GSPLIT_NOTE),
 ])
 
 # Settings > General > Language (patch/language.c, docs/modules/language.md): one card of stock's own thirteen languages in the order of stock's language page (systemset/language_page; its table at 0x980f10,
@@ -1715,7 +1469,7 @@ for _f, (_title, _values) in enumerate(zip(DT_FIELD_TITLES, DT_FIELD_VALUES)):
 SLEEP_VALUES = ('Off', '15 minutes', '30 minutes', '45 minutes', '1 hour', '1.5 hours', '2 hours')
 SLEEP_SECONDS = (0, 900, 1800, 2700, 3600, 5400, 7200)   # the word sleep_time each row sets (the Off row clears the byte)
 SLEEP_NOTE = 'The player turns off when the time is up'
-SLEEP_PAGE = Page('m1plus_sleeptimer', 'm1plus_sleeptimer_page', 'Sleep Timer', layout=[Row(v, ACT_SLEEPSET, i) for i, v in enumerate(SLEEP_VALUES)] + [Note(SLEEP_NOTE, lines=2), Row('Time Left', ACT_SLEEPLEFT)])
+SLEEP_PAGE = Page('m1plus_sleeptimer', 'm1plus_sleeptimer_page', 'Sleep Timer', layout=[Row(v, ACT_SLEEPSET, i) for i, v in enumerate(SLEEP_VALUES)] + [Note(SLEEP_NOTE), Row('Time Left', ACT_SLEEPLEFT)])
 SLEEPTIMER_PAGE_INDEX = page_index('m1plus_sleeptimer')
 
 # Settings > Network Services (patch/netservice.c, docs/modules/wifi-transfer.md): stock's Network Service page as our own cards. AirPlay and DLNA are stock's two switches (the Control Center tiles' bytes), Wi-Fi Transfer opens
@@ -1725,15 +1479,15 @@ WT_INFO = 'On the same Wi-Fi, open this address in a browser to manage your musi
 WT_NOTE = 'Playback is paused while this page is open. Leave the page to turn it off.'
 WT_SHOW_QR, WT_HIDE_QR = 'Show QR Code', 'Hide QR Code'   # the pill's two labels (patch/netservice.c wt_qr_set)
 WT_HERO = Hero('wifi', 'Wi-Fi Transfer', WT_INFO)
-WIFITRANSFER_PAGE = Page('m1plus_wifitransfer', 'm1plus_wifitransfer_page', 'Wi-Fi Transfer', layout=[WT_HERO, QrCard(WT_HERO), BigCard(), Note(WT_NOTE, lines=3, center=True), QrPill(WT_SHOW_QR)])   # the code takes the hero's place while shown
+WIFITRANSFER_PAGE = Page('m1plus_wifitransfer', 'm1plus_wifitransfer_page', 'Wi-Fi Transfer', layout=[WT_HERO, BigCard(), Note(WT_NOTE, center=True), QrPill(WT_SHOW_QR)])   # the code takes the hero's place while shown
 
 # Settings > Library > Update Library (patch/libupdate.c, docs/modules/libupdate.md): what the library holds and when it was last scanned, the two scans of stock's scan dialog, and stock's Auto Update switch. The rows have no glyphs (NOGLYPH_ACTIONS).
 LU_NOTE1 = 'Choose Folders only adds new music. To remove deleted songs, use Update Now.'
 LU_NOTE2 = 'Updates after a card is inserted or USB transfer ends.'
 LIBUPDATE_PAGE = Page('m1plus_libupdate', 'm1plus_libupdate_page', 'Update Library', layout=[
     Row('Songs', ACT_INFO, INFO_LUSONGS), Row('Last Updated', ACT_INFO, INFO_LUWHEN), GAP,
-    Row('Update Now', ACT_LUNOW), Row('Choose Folders', ACT_LUFOLDERS), Note(LU_NOTE1, lines=2),
-    Row('Auto Update', ACT_LUAUTO), Note(LU_NOTE2, lines=2),
+    Row('Update Now', ACT_LUNOW), Row('Choose Folders', ACT_LUFOLDERS), Note(LU_NOTE1),
+    Row('Auto Update', ACT_LUAUTO), Note(LU_NOTE2),
 ])
 # Update Library > Choose Folders (patch/lvedit.c, docs/modules/libupdate.md "The folder picker"): our picker in place of stock's systemset/specfolder_page; no rows (the payload paints them)
 LUPICK_PAGE = Page('m1plus_lupick', 'm1plus_lupick_page', 'Choose Folders', kind='lupick')
@@ -1742,11 +1496,11 @@ CR_NOTE = "Put m1plus-run.sh in the card's root folder. It runs as root; View Lo
 CARDRUN_PAGE = Page('m1plus_cardrun', 'm1plus_cardrun_page', 'Card Script', layout=[
     Row('Status', ACT_INFO, INFO_CRSTATUS), GAP,
     Row('Run Now', ACT_CRRUN), GAP,
-    Row('View Script', ACT_CRSRC), Row('View Log', ACT_CRLOG), Note(CR_NOTE, lines=2),
+    Row('View Script', ACT_CRSRC), Row('View Log', ACT_CRLOG), Note(CR_NOTE),
 ])
 CARDLOG_PAGE = Page('m1plus_cardlog', 'm1plus_cardlog_page', 'Card Script Log', kind='relnotes')
 CARDSRC_PAGE = Page('m1plus_cardsrc', 'm1plus_cardsrc_page', 'm1plus-run.sh', kind='relnotes')
-NOGLYPH_ACTIONS = (ACT_LUNOW, ACT_LUFOLDERS, ACT_LUAUTO, ACT_CRRUN, ACT_CRLOG, ACT_CRSRC, ACT_XFADEAUTO, ACT_XFADESET, ACT_COVNAME, ACT_KB_EN, ACT_KB_FR, ACT_KB_ZH)   # rows with no glyph: Update Library, Card Script, Crossfade's switches, Keyboards (tools/pod_ui.py cards_row)
+NOGLYPH_ACTIONS = (ACT_LUNOW, ACT_LUFOLDERS, ACT_LUAUTO, ACT_CRRUN, ACT_CRLOG, ACT_CRSRC, ACT_XFADEAUTO, ACT_XFADESET, ACT_COVNAME, ACT_KB_EN, ACT_KB_FR, ACT_KB_ZH)   # rows with no glyph: Update Library, Card Script, Crossfade's switches, Keyboards
 
 # PAGES[0] is the entry page. The order is PAGE_ORDER's; a key with no page, or a page missing from PAGE_ORDER, stops the import.
 _missing = [k for k in PAGE_ORDER if k not in _REGISTRY]

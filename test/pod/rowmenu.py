@@ -11,7 +11,7 @@ SG = sibling('songs')
 DOTS, PLROW = O['RM_DOTS_PX'], O['PM_ROW_H']
 ASSET_ROWS = O['RM_ROWS']                              # the track sheet's seven rows (Remove from Playlist last)
 ASSET_H = ASSET_ROWS * PLROW
-LABEL_W = 320 - pod_ui.RM_TEXT_X - pod_ui.RM_TEXT_R    # 250: Now Playing's More sheet's label box (48..298)
+LABEL_W, LABEL_PX = 320 - 16 - 44 - 12, 18   # a sheet row's label (patch/lvgl/lvmenu.c put_list: SHEET_W, SHEET_LABEL_X, right_pad)
 TRACK = [8, 9, 2, 3, None, 0, 1, None, 5, 4]   # a song of the card: Go to Album, Go to Artist, Add to Playlist, Favorite | Play Next, Play After; the second page: Pin Song, Get Info
 EN = ('Play Next', 'Play After', 'Add to Playlist', 'Favorite', 'Get Info', 'Pin Song', 'Remove from Playlist')
 ADDED, STARTED, EMPTY, STREAM, FOLDER, PODCAST, MISSING, FULL, MEMORY, DLNA = 1, 2, -1, -2, -3, -4, -5, -6, -7, -8
@@ -187,12 +187,12 @@ def menu_tests(ctx):
         expect(m.call(PSYMS['rowmenu_open_src'], a0=S.rm, a1=1, a2=S.recs[1], count=4000000) == 0, 'open already: a second open is refused')
         S.close()
         expect(closed(m), 'a touch beside it closes it')
-    # every language's labels fit the 250 px box (the row's label is cut with an ellipsis otherwise)
+    # every language's labels fit the sheet's label box (the row's label is cut with an ellipsis otherwise)
     import awtk_strings
     from awtk_text import Ttf, StbText
     raw = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw')
     font = Ttf(os.path.join(raw, 'fonts', 'default.ttf'))
-    widest = max((StbText(font, pod_ui.RM_LABEL_PX).layout(dict(awtk_strings.load(os.path.join(raw, 'strings', loc + '.bin')))[k])[1], loc, k)
+    widest = max((StbText(font, LABEL_PX).layout(dict(awtk_strings.load(os.path.join(raw, 'strings', loc + '.bin')))[k])[1], loc, k)
                  for loc in pod_i18n.LOCALES for k in EN + ('Undo Favorite', 'Add to Collection', 'Remove from Collection', 'Remove Download', 'Go to Album', 'Go to Artist', 'Go to Track Radio'))
     expect(widest[0] <= LABEL_W, f'the longest label ({widest[1]} {widest[2]!r}, {widest[0]:.0f} px) fits the {LABEL_W} px box')
     for after in (0, 1):
@@ -353,14 +353,14 @@ def queue_tests(ctx):
     from awtk_text import Ttf, StbText
     raw = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw')
     font = Ttf(os.path.join(raw, 'fonts', 'default.ttf'))
-    widest = max((StbText(font, pod_ui.RM_LABEL_PX).layout(dict(awtk_strings.load(os.path.join(raw, 'strings', loc + '.bin')))['Remove from Queue'])[1], loc) for loc in pod_i18n.LOCALES)
+    widest = max((StbText(font, LABEL_PX).layout(dict(awtk_strings.load(os.path.join(raw, 'strings', loc + '.bin')))['Remove from Queue'])[1], loc) for loc in pod_i18n.LOCALES)
     expect(widest[0] <= LABEL_W and set(pod_i18n.TEXT['Remove from Queue']) == set(pod_i18n.LOCALES) and all(pod_i18n.TEXT['Remove from Queue'][lc] for lc in pod_i18n.LOCALES),
            f'"Remove from Queue" is translated in all 13 languages and the longest ({widest[1]}, {widest[0]:.0f} px) fits the {LABEL_W} px box')
 
 def bar_scrim_tests(ctx):
     """8. The status bar (a window of its own) dims with a dialog's scrim (patch/common.c m1_bar_scrim, m1_bar_scrim_tick). The bar's EVT_AFTER_PAINT fills it with the scrim's colour while the scrim's window is in front."""
     expect = ctx.expect
-    SCRIM = 0x82000000   # M1_SCRIM_COLOR: tools/pod_ui.py PL_DIM #00000082 as a color_t word
+    SCRIM = 0x82000000   # M1_SCRIM_COLOR
     m = Sheet().m; view0 = m.alloc(0x80)
     nav = m.alloc(0x80); m.bar = m.alloc(0x80)
     m.children[m.wm] = [nav, m.bar, m.window]; m.types[nav], m.types[m.bar] = 'system_bar_bottom', 'system_bar'

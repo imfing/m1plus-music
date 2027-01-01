@@ -1001,7 +1001,6 @@ def page_machine(window=0x20001000, view=b'1\n', cls=None):
         m.handlers[PSYMS['lvradio_open_at']] = 'lvradio_open_at'
     if view is not None: m.fs[VIEW] = view
     m.window = window
-    m.nav_asset = os.path.join(UI_DIR, 'm1plus_radio.bin')   # every call ends with the navbar's capsule whole (harness capsule_breaks)
     m.load_image = 0
     m.mem_geometry = True
     for w in PAGE_WIDGETS: Machine.widget(m, w)

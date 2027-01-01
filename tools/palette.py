@@ -2,7 +2,7 @@
 """The palette's model (docs/modules/accent.md): the one colour mapping (background, then accent), Light Mode's flip of a neutral colour and the classification of a theme image, as
 patch/palette.c does them at run time.
 
-patch/palette.c is the C twin of this file and test/pod/palette.py runs the compiled C against it; the previews (tools/preview/preview_settings.py) draw with this one. The constants are read from
+patch/palette.c is the C twin of this file and test/pod/palette.py runs the compiled C against it; the previews draw with this one. The constants are read from
 patch/offsets.inc (LIGHT_*), the name lists are below and pod.py writes them into stock.h for the payload, so there is one source for each.
 
   map_colour(c, bg, ac) the one entry point: a colour as the painter gets it for a background ('black', 'tinted' or 'light') and an accent (ACCENTS; the role colours, below)
@@ -300,21 +300,6 @@ def tint_surface(name):
     return plain(name) and name.startswith(TINT_SURFACE)
 
 
-PA_TRACK_A, DL_TRACK_R, DL_ARC_R = C['PA_TRACK_A'], C['PA_DL_TRACK_R'], C['PA_DL_ARC_R']   # pc_atlas' rings: the Podcasts ring's track alpha, the download ring's track and arc greys
-
-
-def ring_pixel(p, ac):
-    """patch/podcasts.c pg_ring_tint: a pixel (r, g, b, a) of a Podcasts progress ring cell under an accent: above the track's alpha the share that is arc goes from white to the accent."""
-    if ac == 'neutral' or p[3] <= PA_TRACK_A: return tuple(p)
-    f = (p[3] - PA_TRACK_A) * 255 // (255 - PA_TRACK_A)
-    return tuple((255 * (255 - f) + c * f + 127) // 255 for c in ACCENT_RGB[ac]) + (p[3],)
-
-
-def dl_ring_pixel(p, ac):
-    """patch/libsrc.c ls_ring_tint: a pixel of a source row's download ring step: its grey above the track's says how much is arc, which goes from the track grey to the accent."""
-    if ac == 'neutral' or not p[3] or p[0] <= DL_TRACK_R: return tuple(p)
-    f = min(255, (p[0] - DL_TRACK_R) * 255 // (DL_ARC_R - DL_TRACK_R))
-    return tuple((DL_TRACK_R * (255 - f) + c * f + 127) // 255 for c in ACCENT_RGB[ac]) + (p[3],)
 
 
 def render_image(name, im, bg='black', ac='neutral'):

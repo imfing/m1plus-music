@@ -40,7 +40,7 @@
 #define SCREEN_W 320
 #define WIN_H 450
 #define HOME_PAD 10        /* the Home instance of the pod menu keeps this much air above its first row and below its last (patch/home.c hm_fill_window) */
-/* the cache pill of the Home instance (patch/homecover.c, tools/pod_ui.py cache_pill): a capsule HC_W x HC_PH at (HC_X, HC_Y) above the list while covers are built or tracks measured; the list then starts HC_H lower (the pill and 8 px of air).
+/* the cache pill of the Home instance (patch/homecover.c): a capsule HC_W x HC_PH at (HC_X, HC_Y) above the list while covers are built or tracks measured; the list then starts HC_H lower (the pill and 8 px of air).
  * Inside it (pill coordinates): the 15 px text, a HC_BH px progress bar HC_BW wide under it (the fill is resized to done/total, at least HC_BH), and the stop button (a HC_XW px square touch box at HC_XX, HC_XY, drawing the 28 px disc pod_cache_x centred) */
 #define HC_X 12
 #define HC_Y 10
@@ -256,7 +256,7 @@
 
 /* Cover Flow page geometry */
 #define CF_COVER_Y 89      /* view_covers' y in the window (NAVBAR_H + 39) */
-/* The main page's scrubber (patch/coverflow.c, docs/modules/coverflow.md "Scrubber"): cf_scrub, a transparent view CF_SCRUB_Y .. CF_SCRUB_Y + CF_SCRUB_H in the window (under the artist
+/* The main page's scrubber (patch/coverflow.c, docs/modules/coverflow.md "Scrubber"): cf_scrub, a transparent view from CF_SCRUB_Y in the window (under the artist
  * caption, to the client's bottom), paints CF_TICKS ticks CF_TICK_W wide with their centres from CF_TICK_X0 to CF_TICK_X1 across the shelf (a whole number of px apart, centred on the
  * screen), centred on the line CF_TICK_Y of the view. At rest a tick is CF_REST_H + CF_REST_BUMP * g high and CF_REST_A + CF_REST_DA * g of 255 from the background to the ink,
  * g = exp(-(d / CF_REST_SIGMA)^2) at d px from the tick nearest the shelf's position; while a finger is on it CF_DRAG_H, CF_DRAG_BUMP, CF_DRAG_A, CF_DRAG_DA and CF_DRAG_SIGMA, with the
@@ -264,7 +264,6 @@
  * (CF_DOT px, CF_DOT_A, its top CF_DOT_DY above the line). The bubble (cf_bubble, SG_BUBBLE square) is centred on the centre cover; the counter (cf_count) is CF_COUNT_Y .. + CF_COUNT_H in
  * the window, CF_COUNT_PX px grey. A library of fewer than CF_SCRUB_MIN albums has no scrubber. */
 #define CF_SCRUB_Y 384
-#define CF_SCRUB_H 66
 #define CF_TICK_Y 34
 #define CF_TICKS 46
 #define CF_TICK_W 2
@@ -410,7 +409,6 @@
 #define AB_WAVE 12             /* the playing track's marker (ah_wave): a square bitmap right-aligned in the number column */
 #define AB_WAVE_Y 20           /* its top in the row: 1 px above the centre of the title's line (AB_TEXT_Y + (AB_TEXT_H - AB_WAVE) / 2 = 21), on the centre of the capitals and digits */
 #define AB_WAVE_COLOR 0x00ECEEEEu /* its colour #EEEEEC as a RGBA8888 word (red in the low byte), the rows' wave */
-#define AB_PLAY_TEXT_W 32      /* the English "Play" at 18 px: where the payload cannot measure the translated text, the pill's pair is centred for this width */
 #define AB_FOOT_GAP 14         /* the footer ("13 tracks, 49 minutes") starts this far under the last row, at the number column's left edge AB_NUM_X */
 #define AB_FOOT_TEXT_H 20      /* its label's height; AB_FOOT_PX 15 grey #AAAAAA */
 #define AB_FOOT_PAD 18         /* the content ends this far under the line (14 + 20 + 18 = 52, the Songs page's count has the same) */
@@ -424,42 +422,18 @@
 #define AB_DISC_MAX 16
 #define REC_CUE_END 0x4c       /* the CUE track's end (loadSongList's twin of REC_CUE_START); the stock row shows a CUE track by its file name when either is set (@0x526848) */
 /* Our Queue page (patch/lvqueue.c, patch/lvgl/lvque.c, docs/modules/queue.md), in place of the stock
- * queue drawer. Window rows (the list is the whole window, QP_WIN_H, the glass Back floats over it): the playing track's QP_COVER px cover (QP_COVER_R corners cut in
- * the alpha) at (QP_COVER_X, QP_COVER_Y) with its title and artist from QP_TEXT_X, QP_TEXT_W wide (QP_TITLE_Y / QP_ARTIST_Y); the Shuffle and Repeat buttons (icon only, QP_PILL_W x SG_PILL_H
- * flat, at QP_PILL_X0 / QP_PILL_X1, y QP_PILL_Y); the "Queue" line at QP_HEAD_Y (QP_HEAD_H high, x SG_HDR_X); then the rows from QP_TOP (the tracks after the playing one, or the grey "No upcoming
- * songs" line QP_EMPTY_Y down from it): LIST_ROW_H high as the Songs page's (the LIST_ART px cover, title and artist from LIST_TEXT_X to QP_TEXT_END, the hairline under the text). A mode
- * button that is on is the light QP_PILL_ON (pressed QP_PILL_ON_DOWN) with the dark glyph (sg_*_on images), off the dark QP_PILL_OFF (pressed QP_PILL_OFF_DOWN) with the white one. */
-#define QP_WIN_H 450
-#define QP_COVER 64
-#define QP_COVER_X 10
-#define QP_COVER_Y 56
-#define QP_COVER_R 8
-#define QP_TEXT_X 86
-#define QP_TEXT_W 224
-#define QP_TITLE_Y 65
-#define QP_TITLE_H 24
-#define QP_ARTIST_Y 91
-#define QP_ARTIST_H 20
-#define QP_PILL_Y 136
+ * queue drawer: the Shuffle and Repeat buttons are QP_PILL_W wide at QP_PILL_X0 / QP_PILL_X1; the rows are LIST_ROW_H high as the Songs page's, their text from LIST_TEXT_X to QP_TEXT_END. */
 #define QP_PILL_W 145
 #define QP_PILL_X0 10
 #define QP_PILL_X1 165
-#define QP_HEAD_Y 192
 #define QP_HEAD_H 28
 #define QP_CLEAR_X 210 /* the Clear button right of the "Queue" line: text right-aligned to x 310, 40 px high, centred on the line */
-#define QP_CLEAR_Y 186
 #define QP_CLEAR_W 100
 #define QP_CLEAR_H 40
 #define QP_EMPTY_Y 8
 #define QP_EMPTY_H 28
-#define QP_TOP 226
 #define QP_BOTTOM 24
-#define QP_HIST_TOP 56 /* folder playback (docs/modules/queue.md "Earlier tracks"): the block above the header starts with this much air (room for the glass Back); the folder's name is the first line, at this y */
-#define QP_HIST_HEAD 34 /* from the name's top to the first earlier row (QP_TOP - QP_HEAD_Y: the "Queue" line's height); the block is QP_HIST_TOP + QP_HIST_HEAD + LIST_ROW_H a track before the playing one */
 #define QP_TEXT_END 298
-#define QP_PILL_ON 0xffc8c8c8u /* #C8C8C8 with the dark glyph (Apple's lit button) */
-#define QP_PILL_ON_DOWN 0xffa8a8a8u
-#define QP_PILL_OFF 0xff2e2c2cu /* #2C2C2E with the white glyph */
 #define QP_PILL_OFF_DOWN 0xff3d3a3au /* #3A3A3D: ROLE_PRESS_QPILL (one blue level off #3A3A3C), so the accent can find it */
 #define QP_STREAM_A 2 /* mclGetPlayType values of a stream: the stock queue drawer refuses a row while offline (@0x47a624), our page is for local playback only */
 #define QP_STREAM_B 3
@@ -480,7 +454,7 @@
  * cover at (LIST_ART_X, LIST_ART_Y), the title (LIST_TITLE_H high at LIST_TITLE_Y, the page's label_row_title
  * style: 21 px white) and the artist (LIST_SUB_H high at LIST_SUB_Y, label_row_sub: 18 px #AAAAAA) from
  * LIST_TEXT_X for LIST_TEXT_W px (12 px right margin); a pressed row is filled LIST_PRESS over its LIST_ROW_H - 1
- * top lines, the last line is the LIST_HAIR hairline. Colours are r,g,b,a bytes of canvas_set_fill_color's word. */
+ * top lines, the last line is the hairline. Colours are r,g,b,a bytes of canvas_set_fill_color's word. */
 #define ALBUMS_DEFAULT_GRID 1
 #define GRID_COLS 2
 #define GRID_COVER 144
@@ -519,7 +493,6 @@
 #define LIST_TITLE_H 24
 #define LIST_SUB_Y 35
 #define LIST_SUB_H 20
-#define LIST_HAIR 0xff222222u
 #define LIST_SEL_FILL 0x12ffffffu /* a marked row in select mode (patch/selmode.c): white at alpha 0x12 over the row (on black #121212) */
 #define LIST_PRESS 0xff343333u /* ROLE_PRESS_ROW #333334 as a color_t word: a pressed row, unique so the accent can find it */
 
@@ -645,26 +618,13 @@
 #define LY_DELAY_MS 50
 #define LY_SNAP_LINES 4
 #define LY_OFF_MAX 1232
-/* The idle lyrics page (patch/idlelyrics.c, docs/modules/bigcover.md): a fullscreen 320 x 480 window (no status bar). Header: the cover IL_ART px at
- * y IL_ART_Y with rounded corners, the title (IL_TITLE_PX) and the artist (IL_ARTIST_PX) IL_TEXT_W wide from IL_TEXT_X, centred on the cover
- * with a 23 px line pitch (a size up from the mini bar's 17 / 16 px at 21). The lyrics view np-lyrics-like: IL_BOX_X, IL_BOX_Y, LY_W x IL_BOX_H (the engine's anchor is 0.35 of it, ly_retarget); the hint IL_HINT_PX px
- * when there are no lyrics. */
-#define IL_W 320
+/* The idle lyrics page (patch/idlelyrics.c, docs/modules/bigcover.md): a fullscreen window (no status bar). Header: the cover IL_ART px at
+ * y IL_ART_Y with rounded corners, the title (IL_TITLE_PX) and the artist (IL_ARTIST_PX) beside it. */
 #define IL_H 480
 #define IL_ART 56
 #define IL_ART_Y 20
-#define IL_TEXT_X 96
-#define IL_TEXT_W 196
-#define IL_TITLE_Y 25
-#define IL_TITLE_H 24
 #define IL_TITLE_PX 19
-#define IL_ARTIST_Y 49
-#define IL_ARTIST_H 22
 #define IL_ARTIST_PX 17
-#define IL_BOX_X 28
-#define IL_BOX_Y 96
-#define IL_BOX_H 372
-#define IL_HINT_PX 20
 #define LY_IDLE_MS 3000
 #define LY_COAST_MS 200
 #define LY_HOLD_MS 1000
@@ -689,7 +649,7 @@
 #define LY_DOT_BREATH_MS 2400
 #define LY_DOT_BREATH_MIN 160
 
-/* Home's mini player (patch/minibar.c, patch/lvgl/lvhom.c, docs/modules/minibar.md; tools/pod_ui.py MB_* must equal these): a full pill in the
+/* Home's mini player (patch/minibar.c, patch/lvgl/lvhom.c, docs/modules/minibar.md): a full pill in the
  * 450 px window, MB_W x MB_H at (MB_X, MB_Y), corner radius MB_R = MB_H / 2. The cover is MB_ART px square, MB_ART_X from the pill's left and
  * MB_ART_Y from its top, its four corners MB_ART_R px (alpha in the bitmap). Title and artist are MB_TEXT_W wide from MB_TEXT_X; play / pause
  * and next are MB_BTN_W x MB_H touch targets at MB_PLAY_X / MB_NEXT_X. MB_PAD: Home's extra length while the card shows, so the last row scrolls
@@ -763,7 +723,7 @@
 #define MB_HH 28           /* MB_H / 2 */
 
 /* The Recently Played shelf on Home (patch/recent.c, patch/lvgl/lvhom.c, docs/modules/recent.md): the Albums grid's cells (the GRID_* geometry
- * above), GRID_COLS x SH_ROWS of them, the SH_TILES (= RC_MAX) most recent albums, row-major, under a section header; SH_H(n) high for n rows.
+ * above), GRID_COLS x SH_ROWS of them, the SH_TILES (= RC_MAX) most recent albums, row-major, under a section header.
  * RC_MAX: entries the file keeps; RC_FIRST_MS: the one-shot that starts the page timer (the first paint decodes nothing); RC_TICK_MS: one cover
  * decoded per tick. The file: RC_MAGIC line, then one line per album (tools/pod_recent.py), the most recent first; RC_STR / RC_PATH: bytes kept
  * per name / path (NUL included); RC_FILE_MAX: the most bytes read. */
@@ -778,8 +738,6 @@
 #define SH_HEAD_GAP 5
 #define SH_TOP 44
 #define SH_BOTTOM 0
-#define SH_H(n) (SH_TOP + (n) * GRID_CELL_H + ((n) - 1) * GRID_ROW_GAP + SH_BOTTOM)   /* the shelf's height for n rows of covers: 234, 434, 634 */
-#define SH_HMAX SH_H(SH_ROWS)
 #define RC_MAX 6
 #define RC_STR 96
 #define RC_PATH 256
@@ -813,7 +771,6 @@
 #define PIN_MAX 6
 #define PIN_ROWS 2
 #define PIN_H(n) (PIN_TOP + (n) * PIN_PITCH - PIN_ROW_GAP + PIN_BOTTOM)   /* the section's height for n rows of tiles: 130, 256 */
-#define PIN_HMAX PIN_H(PIN_ROWS)
 #define PIN_STR 96
 #define PIN_PATH 256
 #define PIN_FILE_MAX 3072
@@ -933,24 +890,17 @@
 /* A record of a playlist's list is a song's row (its REC_ID its own row id, REC_DISC the playlist's), not a playlist's own row. */
 #define PL_SONG_ROW(rec) (I(rec, REC_ID) > PL_STOCK_IDS && I(rec, REC_ID) != I(rec, REC_DISC))
 #define PL_SCAN 50             /* songs read per playlist for the mosaic: the first PL_SCAN, in order */
-/* The popup cards' shared geometry: the view-sort card (VS_* below) hangs its right edge at PL_CARD_RIGHT, PL_CARD_Y, at most PL_CARD_MAX wide (the widest of the 13 languages fits); PL_MENU_ROWS rows of PL_ROW_H
- * (Now Playing's More sheet's 50 px rows) are the pl_glass card of the two dialogs that borrow it (the Podcasts refresh, the Software Update download popup). The Playlists page's own "..." card is the view-sort card. */
-#define PL_MENU_ROWS 4
-#define PL_CARD_RIGHT 311      /* flush with the navbar glass's right end */
-#define PL_CARD_Y 52           /* 6 px under the glass (y 4 .. 46) */
+/* The view-sort card (VS_* below) is at most PL_CARD_MAX wide (the widest of the 13 languages fits), its corners PL_CARD_R. */
 #define PL_CARD_R 14
-#define PL_ROW_H 50
 #define PL_CARD_MAX 292
-/* The track rows' "..." menu (patch/rowmenu.c, tools/pod_ui.py row_menu, docs/modules/rowmenu.md): each row of the album page and of the Songs page's lists ends with a grey "..." (RM_DOTS_PX px,
+/* The track rows' "..." menu (patch/rowmenu.c, docs/modules/rowmenu.md): each row of the album page and of the Songs page's lists ends with a grey "..." (RM_DOTS_PX px,
  * RM_DOTS_RGB) centred in a RM_MORE_W wide tap zone (flush with its right edge beside the rail) whose right edge is RM_MORE_RIGHT (the list's width); on the Songs page, while the A-Z rail is shown, RM_MORE_RIGHT_RAIL (flush with the rail's
  * touch column, which starts at SG_RAIL_X 284). The row's text ends RM_INK_GAP before the glyph's ink (the bitmap's columns from RM_INK_X on), as a chevron row's text ends 10 px before its chevron. A tap on it, or a press held RM_LONG_MS on the row, opens the sheet: RM_ROWS rows of PM_ROW_H at the window's foot, drawn by patch/lvgl/lvmenu.c. */
 #define RM_ROWS 7 /* the track sheet's first slots (not their order on the sheet): Play Next, Play After, Add to Playlist, Favorite, Get Info, Pin Song / Unpin Song (a song of the card only) and Remove from Playlist (a stock playlist's songs page only, rowmenu_set_remove): rowmenu_open_src leaves out the ones a track does not have */
 #define RM_PIN_ROW 5 /* the Pin Song row's slot */
 #define RM_REMOVE_ROW 6 /* the Remove from Playlist row's slot */
-#define RM_QUEUE_ROWS 3 /* the Queue page's sheet: Play Next, Play After, Remove from Queue (docs/modules/queue.md) */
 #define RM_ALBUM_ROWS 6 /* the album long-press sheet (Albums, Home pins, Recently Played): Play, Shuffle | Pin / Unpin Album, Add to Playlist | Play Next, Play After */
 #define RM_HAIRS 2 /* the sheet's hairlines between groups: a sheet has at most three groups, no line inside a group */
-#define RM_POPUP_ROWS 5 /* the floating form under a navbar "..." (rp_*, tools/pod_ui.py popup_menu; the library album page's): Pin Album, Add to Playlist | Play Next, Play After | Select */
 #define RM_MORE_W 44
 #define RM_MORE_RIGHT 310
 #define RM_MORE_RIGHT_RAIL 284
@@ -959,16 +909,10 @@
 #define RM_LONG_MS 500 /* a press held this long, not moved SC_DRAG_PX, opens the row's menu while the finger is down */
 #define RM_DOTS_PX 24
 #define RM_DOTS_RGB 0x008c8c8cu
-/* The Podcasts refresh dialog (tools/pod_ui.py podcasts_dialog, patch/podcasts.c pg_dlg_*): the Playlists card's glass, PD_CARD_W wide and exactly as high as that image (4 rows of 50),
- * centred in the 450 px client area; the progress bar is PD_BAR_W wide (the fill's width is the payload's) and PD_BAR_H high; the Cancel row fills the card's last PL_ROW_H. */
-#define PD_CARD_W 280
-#define PD_CARD_H 200
-#define PD_BAR_W 240
-#define PD_BAR_H 6
 
 /* The Songs page (patch/songs.c, patch/lvsongs.c, docs/modules/songs.md): the library as one list under the glass navbar: the large title
  * (SG_TITLE_PX px, x SG_TITLE_X, SG_TITLE_H high), the Play and Shuffle pills (a playlist's page has the album page's Shuffle disc and Play pill
- * instead, AH_SHUF_X / AH_PLAY_X, from y PH_BTN_Y) and from y SG_TOP the songs: with the stock Title order (sort_flag 0) in sections, each under a
+ * instead, AH_SHUF_X / AH_PLAY_X, centred on the pill of PH_PILL_Y) and from y SG_TOP the songs: with the stock Title order (sort_flag 0) in sections, each under a
  * SG_HDR_H high header (the letter at x SG_HDR_X); in any other order the rows only. A row is LIST_ROW_H high as the library rows (the cover
  * LIST_ART at (LIST_ART_X, LIST_ART_Y), the title at LIST_TITLE_Y, the artist at LIST_SUB_Y, from x LIST_TEXT_X to SG_TEXT_END, the hairline from
  * there); in select mode every row's content moves SG_SEL_COL right and a SG_MARK px mark (the stock `selected` / `unselect` images) sits in the
@@ -992,7 +936,7 @@
 #define CLASS_RECENTADD 0xf009
 #define REC_TIME_CREATE 0x50  /* stSongInfo: songtable.time_create (column 14), seconds since the epoch: atoi(argv[14]) @0x4e9984 stored at @0x4e9998; the order of Recently Added (docs/modules/recent-albums.md); the album view reads the query in this order and never the field */
 #define REC_INITIAL 0x54      /* stSongInfo: the songtable's Initial column (15), a byte: the ASCII code of '*' (a title that starts with a digit), 'A'..'Z' (the first letter, a CJK character as its pinyin initial) or '#' (anything else); written by the scan (@0x5f1ea8), read by the row callback (@0x4e99ac) and copied by 0x5dddbc (@0x5de21c); 0 = never written */
-#define NAV_TITLE_X 58           /* the glass navbars' title (tools/pod_ui.py NAV_TITLE_X) */
+#define NAV_TITLE_X 58           /* the glass navbars' title */
 #define SG_SELALL_X 190         /* the select mode's title ends here (the Select All pill's left edge at its widest label) */
 #define SG_SELALL_R 311         /* the Select All glass pill (patch/lvgl/lvlist.c): its right edge, where the Now Playing glass ends */
 #define SG_SELALL_Y 4
@@ -1010,7 +954,6 @@
 #define AL_PLAY_W 145
 #define AL_SHUFFLE_X 165
 #define AL_SHUFFLE_W 145
-#define AL_PILLS_END 104         /* where that page's pill block ends (SG_PILL_Y + SG_PILL_H + AL_PILL_GAP) */
 #define AL_PHOTO_D 88            /* an artist's page with a photo header (patch/albums.c, docs/modules/albums.md): the circle, 88 px, centred, 8 px under the navbar (much smaller than the album page's 160 px cover) */
 #define AL_PHOTO_X 116
 #define AL_PHOTO_Y 8
@@ -1022,18 +965,6 @@
 #define SG_PILL_R 20
 #define SG_PILL_GLYPH 16
 #define SG_PILL_GAP 8
-/* The Wi-Fi Transfer page's QR code and its pill (patch/netservice.c; tools/pod_settings.py QR_* / PILL_*, the same numbers): the code 4 px a module with a 4-module border on its
- * near-white paper (raw colours: Light Mode keeps them), radius 12; the pill 32 high, the 14 px glyph and label 5 apart, 14 px each side, centred on the card column (x 160 of the item). */
-#define WT_QR_MOD 4
-#define WT_QR_QUIET 4
-#define WT_QR_R 12
-#define WT_QR_PAPER 0xffeae5e5u /* #E5E5EA as a color_t word (r, g, b, a bytes) */
-#define WT_PILL_Y 6
-#define WT_PILL_H 32
-#define WT_PILL_GLYPH 14
-#define WT_PILL_GAP 5
-#define WT_PILL_PAD 14
-#define WT_PILL_MID 160
 #define SG_PILL_PX_SMALL 16     /* a pill label too wide beside its glyph at 18 px is drawn at this size */
 #define SG_TOP 104
 #define SG_HDR_H 28
@@ -1042,13 +973,12 @@
 #define SG_CBADGE 28 /* tools/mod_icons.py SG_CBADGE */
 #define SG_CBADGE_IN 6 /* px in from the cover's corner */
 #define SG_MARK 26
-#define SG_MARK_X 8           /* a select mark's left edge in the page (the image is SG_MARK px, its ink starts 2 px in): the ink is at x 10, the left edge of the Settings cards (pod_settings.CM) and of the captions of the Edit-mode settings pages */
+#define SG_MARK_X 8           /* a select mark's left edge in the page (the image is SG_MARK px, its ink starts 2 px in): the ink is at x 10, the left edge of the Settings cards and of the captions of the Edit-mode settings pages */
 #define SG_RAIL_X 284        /* the touch column: x 284..320, 36 wide; the drawn letters and dots stay centred on x SG_RAIL_CX */
 #define SG_RAIL_W 36
 #define SG_RAIL_CX 310
 #define SG_RAIL_INSET (LIST_HAIR_END - SG_RAIL_X) /* 26: space the rows give up on the right while the rail is shown */
 #define SG_RAIL_PAD 12       /* the widget is the drawn span plus this much above and below: a tap further from the span reaches the row */
-#define SG_RAIL_TEXT_W 24    /* the letters' rect (centred on SG_RAIL_CX) */
 #define SG_RAIL_PITCH 13
 #define SG_RAIL_ITEMS 20
 #define SG_RAIL_DISC 16
@@ -1068,9 +998,8 @@
 #define PH_NAME_Y 182           /* 14 px under the cover */
 #define PH_NAME_H 22
 #define PH_PILL_Y 220           /* the Play pill and Shuffle disc as drawn, 16 px under the name's box (no count line: the count is the list's footer); the rows start SG_TOP - SG_PILL_Y - SG_PILL_H = 12 px under them */
-#define PH_BTN_Y 218            /* PH_PILL_Y - (AH_BTN_H - AH_PILL_H) / 2: their 44 px buttons' top (the pill and the disc are drawn centred in them) */
 #define PH_TOP 272              /* PH_PILL_Y + SG_PILL_H + 12: where the rows start (SG_TOP is 104 under the large title) */
-#define PH_EDIT_UP 52           /* a stock playlist's Edit mode (patch/songs.c): the pills are hidden and the rows start this much higher (the pills' band: PH_TOP - PH_BTN_Y - 2) */
+#define PH_EDIT_UP 52           /* a stock playlist's Edit mode (patch/songs.c): the pills are hidden and the rows start this much higher (the pills' band: PH_TOP - PH_PILL_Y) */
 #define SG_HANDLE_X 262         /* Edit mode's reorder handle (patch/songs.c, docs/modules/songs.md "Reorder"): its touch zone is x 262 .. 310 (SG_HANDLE_W wide) and the row text ends at its left edge; the hairline still runs to LIST_HAIR_END */
 #define SG_HANDLE_W 48
 #define SG_HANDLE_CX 286        /* the glyph's centre: sg_handle, a 20 px square (three bars 20 px wide, 6 px apart), centred on the row */
@@ -1081,9 +1010,7 @@
 #define FS_STAR_GAP 6           /* between the title's last pixel and the star */
 #define FS_STAR_ROOM 16         /* what a favourite's title gives up: FS_STAR + FS_STAR_GAP */
 #define FS_STAR_DY (-1)        /* the star's centre this far below the middle of the title's box (negative: above): the title's capitals and digits sit 2 px above that middle; 1 px up centres the star's box on them within half a pixel, off the baseline */
-#define FS_STAR_RGB 0x00938e8eu /* #8E8E93 as the bitmap's colour word (the alpha is the glyph's coverage): always this grey, never the accent */
-#define SG_FLOAT_BG 0xff262424u /* the lifted row's background, #242426 as a color_t word (B, G, R order as LIST_PRESS) */
-#define PH_SHIFT 96             /* an artist's page with no photo (patch/albums.c, docs/modules/albums.md): the circle's room, AL_PHOTO_Y + AL_PHOTO_D, is taken out - the name (AL_NAME_Y), the pills (AL_HEAD_PILL_Y), the rows (AL_HEAD_END) and the small title's AL_HEAD_COLLAPSE all move up by it and nothing else changes: the name at y 14, the pills at y 52 (SG_PILL_Y), the block ending at AL_PILLS_END */
+#define PH_SHIFT 96             /* an artist's page with no photo (patch/albums.c, docs/modules/albums.md): the circle's room, AL_PHOTO_Y + AL_PHOTO_D, is taken out - the name (AL_NAME_Y), the pills (AL_HEAD_PILL_Y), the rows (AL_HEAD_END) and the small title's AL_HEAD_COLLAPSE all move up by it and nothing else changes: the name at y 14, the pills at y 52 (SG_PILL_Y) */
 #define PH_COLLAPSE 204        /* the navbar shows the small title once the name's box (its bottom, y 204) has scrolled away */
 #define SG_FOOT_H 52            /* the song count under the last row ("25 songs"): this much content, the text box SG_FOOT_GAP below the row, SG_FOOT_TEXT_H high, from x SG_HDR_X */
 #define SG_FOOT_GAP 14
@@ -1174,8 +1101,6 @@
 #define DP_HOLD 4               /* the last rows of the art are the tint's own word: the fade reaches it DP_HOLD rows before the end */
 #define DP_VIEW_H 450
 #define DP_BACK_BTN 44
-#define DP_BACK_X 8
-#define DP_BACK_Y 8
 #define DP_BACK_DISC 40
 #define DP_TEXT_X 16
 #define DP_TEXT_W 288
@@ -1239,7 +1164,7 @@
 #define MIX_ARTIST_CAP 4000
 #define MIX_ALBUMS 3
 
-/* The virtual iPod Classic page (patch/ipod.c, docs/modules/ipod.md; tools/pod_ui.py build_ipod_page and tools/mod_icons.py ipod_wheel build the asset from
+/* The virtual iPod Classic page (patch/ipod.c, docs/modules/ipod.md; tools/mod_icons.py ipod_wheel draws the wheel from
  * the same numbers). A fullscreen window (320 x 480, the status bar is not drawn): the iPod screen on top (IP_BAR_H title bar, IP_ROWS rows of IP_ROW_H), the click wheel
  * below (a IP_WHEEL_D image at IP_WHEEL_X, IP_WHEEL_Y; the touch circle is IP_RING_R, the centre button IP_HUB_R). Colours are r | g << 8 | b << 16 words. */
 #define IP_W 320
@@ -1415,41 +1340,21 @@
 #define PC_COVER_MAX_PX 2100000   /* a cover picture is decoded only when width * height is at most this (the stock loader holds the whole bitmap) */
 #define PC_ROW_H 64               /* the page's rows (LIST_ROW_H) */
 #define PC_SPEEDS 4               /* playspeed_mode 0..3: 1x, 1.25x, 1.5x, 2x (stock "Multiple Speed", images p_1_25 / p_1_5 / p_2) */
-/* The Podcasts Show page (patch/podcasts.c, docs/modules/podcasts.md "Pages and controls"; tools/preview/preview_podcasts_revamp.py reads these). Content y is from the list's top (window row
- * PG_LIST_Y = the navbar's bottom), x is the window's. HEADER, in the album page's and the playlist header's manner: the PS_ART px cover at x PS_ART_X with PS_ART_R px corners (flush with
- * the list's top: the album page's 50), the show's name PS_NAME_GAP under it (PS_NAME_PX white, centred in PS_NAME_W, PS_NAME_PITCH a line, at most PS_NAME_LINES), the
- * Latest Episode pill PS_LATEST_GAP under that (PS_LATEST_H high, white, centred: its ends the white disc, PS_LATEST_PADL / glyph / PS_LATEST_GAPG / text / PS_LATEST_PADR), the
- * show's description (PS_DESC_GAP under the pill, PS_DESC_LINES lines of PS_DESC_PITCH, PS_DESC_X / PS_DESC_W), the "Category · Author" line (PS_META_GAP under it) and the Episodes header
- * (PS_HEAD_GAP under the last block, PS_HEAD_H high). The navbar's small title shows once the offset passes the name's bottom less PS_COLLAPSE_BACK. CELLS are at most PS_CELL_H high, in the
+/* The Podcasts Show page (patch/podcasts.c, docs/modules/podcasts.md "Pages and controls"). Under the header and its Latest Episode pill (PS_LATEST_PADL / PS_LATEST_PADR at its ends): the
+ * show's description (PS_DESC_GAP under the pill, PS_DESC_PITCH a line, PS_DESC_X / PS_DESC_W), the "Category · Author" line (PS_META_GAP under it) and the Episodes header (PS_HEAD_H high).
+ * CELLS are at most PS_CELL_H high, in the
  * order of the offsets below (from the cell's top); the state pill is PS_PILL_H high from x PS_CELL_X (pad PS_PILL_PADL, the PA_G_PX glyph, PS_PILL_GAP, the text, PS_PILL_PADR); the
  * "..." is PS_DOTS_HIT px square around (PS_DOTS_CX, the pill's middle). BADGES on the date line: the check (a PA_G_PX cell, PS_BADGE_CHECK_W wide slot) when played, the PA_BADGE_PX disc
  * (PS_BADGE_DISC_W slot) when the file is on the card. PA_* is the atlas pc_atlas (tools/mod_icons.py PA_*): PA_RING_N 12-step progress rings, PA_G_* the 16 px glyph strip. */
-#define PG_LIST_Y 50
-#define PS_ART 160
-#define PS_ART_X 80
-#define PS_ART_R 10
-#define PS_NAME_GAP 14
-#define PS_NAME_PX 22
-#define PS_NAME_PITCH 26
-#define PS_NAME_W 286
-#define PS_NAME_LINES 2
-#define PS_LATEST_GAP 12
-#define PS_LATEST_H 40
 #define PS_LATEST_PADL 18
-#define PS_LATEST_GLYPH 14
-#define PS_LATEST_GAPG 8
 #define PS_LATEST_PADR 20
-#define PS_LATEST_MAX 296
 #define PS_DESC_GAP 14
 #define PS_DESC_PITCH 21
-#define PS_DESC_LINES 2
 #define PS_DESC_X 16
 #define PS_DESC_W 288
 #define PS_META_GAP 6
 #define PS_META_PITCH 22
-#define PS_HEAD_GAP 14
 #define PS_HEAD_H 34
-#define PS_COLLAPSE_BACK 12
 #define PS_CELL_H 173
 #define PS_MORE_H 56              /* the See All row under the last cell of the Show page (docs/modules/podcasts.md "All episodes") */
 #define PS_SHOW_MAX 20            /* rows of the recent list the Show page paints; See All opens the page with every episode */
@@ -1474,23 +1379,14 @@
 #define PS_DOTS_HIT 44
 #define PS_BADGE_CHECK_W 20
 #define PS_BADGE_DISC_W 18
-#define PS_SHEET_ICON_X 14
 #define PS_SHEET_TEXT_X 48
 #define PS_SHEET_VALUE_R 304
-#define PS_SHEET_VALUE_W 130
-#define PS_SHEET_GAP 12
 #define PA_SIZE 160
 #define PA_RING_PX 16
 #define PA_RING_N 12
 #define PA_RING_COLS 6
 #define PA_G_Y 32
 #define PA_G_PX 16
-#define PA_ARROW 0
-#define PA_PLAY 1
-#define PA_PAUSE 2
-#define PA_RETRY 3
-#define PA_CHECK 4
-#define PA_PLAYK 5
 #define PA_DOTS_Y 48
 #define PA_DOTS_PX 20
 #define PA_BADGE_X 24
@@ -1523,20 +1419,10 @@
 #define PA_PLAYB_X 48
 #define PA_PLAYB_Y 112
 #define PA_PLAYB_PX 28
-/* The Podcasts Shows page (Apple Podcasts style; patch/podcasts.c, docs/modules/podcasts.md "Pages and controls"; tools/pod_show.py shows_layout is the model the tests and tools/preview/preview_podcasts_revamp.py use). Content y from the list's top
- * (window row PG_LIST_Y), x the window's. In order: the large title (a label, PP_TITLE_H high at x SG_TITLE_X, SG_TITLE_W wide, PP_TITLE_PX px, shared by the Downloads, Subscriptions and Saved pages; it scrolls away with the content and the navbar shows the small title past SG_COLLAPSE), the refresh line (PP_LINE_H high at PP_LINE_Y, 15 px: "Updated
- * 1h ago", a status with no control (Refresh All is a row of the "..." sheet), only when a show has a feed; PP_LINE_PITCH to the next block, PP_NOLINE_PITCH when there is no line), Continue Listening (PP_HEAD_H header at x PP_HEAD_X, 20 px, then PP_HEAD_PITCH to the
- * covers: at most PP_SHELF_MAX PP_SHELF_ART px covers at x PP_SHELF_X + i * PP_SHELF_PITCH, the title (14 px, one line, PP_SHELF_W wide) PP_SHELF_TITLE_Y under the cover's top and the "35m left" (13 px) at PP_SHELF_LEFT_Y; PP_SHELF_PITCH_Y the block's height; each cover has the atlas' PA_PLAYB_PX play disc PP_SHELF_PLAY_INSET from its right and bottom edges),
- * the Library rows, last, PP_LIB_GAP under the grid (Search while Podcast Search is on, Downloads, Subscriptions, Saved; the Downloads row: PC_ROW_H high: the PA_TILE_PX tile (an image of its own) at x PP_DL_TILE_X, PP_DL_TILE_Y down, the texts from PP_DL_TEXT_X, PP_DL_TEXT_W wide at LIST_TITLE_Y / LIST_SUB_Y, the shared chevron at PP_DL_CHEV_X, hairline from the text),
- * after the shelf PP_SEC_GAP of air and the "Shows" header (at x PP_SHOWS_X), then the Albums grid (GRID_*: GRID_COVER covers, the title and the grey line under each) from the grid's top; PP_BOTTOM under the last row. */
-#define PP_TITLE_H 52
+/* The Podcasts Shows page (patch/podcasts.c, docs/modules/podcasts.md "Pages and controls"): Continue Listening (its header PP_HEAD_PITCH high, then at most PP_SHELF_MAX covers, the block
+ * PP_SHELF_PITCH_Y high), PP_SEC_GAP, the "Shows" grid (GRID_*) and the Library rows; PP_BOTTOM under the last row. */
 #define PP_TITLE_PX 32
-#define PP_LINE_Y 52
-#define PP_LINE_H 20
-#define PP_LINE_PITCH 34
-#define PP_NOLINE_PITCH 8
 #define PP_LINE_X 12 /* = SG_TITLE_X: the grey line under a large title starts under the title */
-#define PP_HEAD_H 28
 #define PP_HEAD_PITCH 34
 #define PP_HEAD_X 12 /* = GRID_MARGIN: the header starts where the Shows header and grid do */
 #define PP_SHOWS_X 12 /* = GRID_MARGIN, SG_TITLE_X: the header starts where the covers under it and the large title do */
@@ -1552,40 +1438,12 @@
 #define PP_SHELF_LEFT_H 16
 #define PP_SHELF_PITCH_Y 142
 #define PP_SHELF_PLAY_INSET 6
-#define PP_DL_TILE_X 12 /* = GRID_MARGIN: the tile starts where the grid does */
-#define PP_DL_TILE_Y 10
-#define PP_DL_TEXT_X 72
 #define PP_DL_TEXT_W 206 /* the text ends at x 278 (72 + 206), 10 px before the shared chevron */
-#define PP_DL_CHEV_X 288 /* = LIST_CHEV_X: the shared chevron, centred on the row above its hairline */
 #define PP_SEC_GAP 12
-#define PP_SHOWS_MAX 10 /* the grid's shows (the most recently updated); with more, a See All (N) row (PS_MORE_H high, its text at PP_SHOWS_X) is under the grid in place of PP_LIB_GAP and opens the All Shows page */
-#define PP_LIB_GAP 24 /* the air between the grid's last row and the Library rows (Search, Downloads, Subscriptions, Saved) that close the Shows page */
+#define PP_SHOWS_MAX 10 /* the grid's shows (the most recently updated); with more, a See All (N) row (PS_MORE_H high, its text at PP_SHOWS_X) is under the grid and opens the All Shows page */
 #define PP_BOTTOM 10
-/* The Downloads page (patch/podcasts.c, docs/modules/podcasts.md "The Downloaded page"; tools/pod_show.py downloads_layout is the model): content y from the list's top. The storage line (15 px grey, PP_LINE_H high) at PDL_LINE_Y, x PP_LINE_X;
- * the first section's header PDL_LINE_PITCH down; a section is its header (PP_HEAD_PITCH) and its PC_ROW_H rows; PP_SEC_GAP between sections; PP_BOTTOM under the last row. The Library rows of the Shows page are the Downloads row's geometry
- * twice (PP_DL_*): Downloads, then Subscriptions (its tile is the image pod_ic_subtile, PA_TILE_PX square). */
-#define PDL_LINE_Y 52
-#define PDL_LINE_PITCH 80
 
-/* The Podcasts search level (patch/podcasts.c, docs/modules/podcasts.md "Search"; tools/pod_show.py search_layout is the model the tests and the preview use). Content y from the list top (window row PG_LIST_Y). The field is widgets of the content view
-* (ps_field, the keyboard page's field look: PQ_FIELD_W x PQ_FIELD_H, #1C1C1E, PQ_FIELD_R corners, the 16 px magnifier PQ_MAG_X in, the text from PQ_TEXT_X for PQ_TEXT_W px); the result rows are the Downloads rows' (PC_ROW_H, a LIST_ART px
-* cover, the name, the author in grey) from PQ_TOP; a result with no feed is dimmed (PQ_DIM, an ARGB black over the row). The Subscribe pill of the preview is at least PQ_SUB_MIN wide. */
-#define PQ_FIELD_X 10 /* the keyboard page's field (tools/pod_keyboard.py FIELD_*): x, w, the magnifier and the text are the same numbers, y is the same on screen (PG_LIST_Y + PQ_FIELD_Y = 58), so the glyph does not move when the keyboard page opens */
-#define PQ_FIELD_Y 8
-#define PQ_FIELD_W 300
-#define PQ_FIELD_H 36
-#define PQ_FIELD_R 10
-#define PQ_MAG_X 8
-#define PQ_MAG 16
-#define PQ_TEXT_X 30
-#define PQ_TEXT_W 228
-#define PQ_CLEAR_X 264 /* the clear button's 36 px touch area in the field (the 16 px disc centred in it); shown with a text */
-#define PQ_CLEAR_W 36
-#define PQ_CLEAR 16
-#define PQ_TOP 52
-#define PQ_BOTTOM 16
-#define PQ_DIM 0x99000000u
-#define PQ_SUB_MIN 150
+#define PQ_TEXT_W 228 /* the Podcasts search field's text (patch/podcasts.c, docs/modules/podcasts.md "Search") */
 
 /* The Tape page (patch/tape.c, docs/modules/tape.md; tools/tape_art.py draws the images from the same numbers, test/pod/tape.py checks them). The page is LANDSCAPE, 480 x 320: the
  * framebuffer is the portrait 320 x 480 and holds the picture turned 90 degrees clockwise, so landscape (x, y) is the framebuffer's row x, column 319 - y. Everything below is in
@@ -1824,21 +1682,20 @@
 #define ACC_TILE 0x1c1c1e /* the Podcasts Library tiles' square (the surface, #1C1C1E): stays exactly, the white glyph on it goes to the accent; its red is the lightness scale's low end */
 #define ROLE_PRESS_ROW 0x333334
 #define ROLE_PROGRESS 0xfffffe
-#define ROLE_FILL 0xebebec /* the own progress fills (Home cache pill, Podcasts refresh and Software Update dialogs; tools/pod_ui.py PD_FILL_RGB): #EBEBEB one blue level up, the accent maps it */
-#define ROLE_SHEET_PRESS 0xfffffd /* a pressed row of a bottom sheet / floating card (tools/pod_ui.py PL_PRESSED, #FFFFFD10): white at 6 % alpha over glass; an accent makes it the accent at ACC_SHEET_A */
+#define ROLE_FILL 0xebebec /* the own progress fills (Home cache pill, Podcasts refresh and Software Update dialogs): #EBEBEB one blue level up, the accent maps it */
+#define ROLE_SHEET_PRESS 0xfffffd /* a pressed row of a bottom sheet / floating card (#FFFFFD10): white at 6 % alpha over glass; an accent makes it the accent at ACC_SHEET_A */
 #define ACC_SHEET_A 56 /* alpha of that pressed row under an accent: ACC_TINT (22) percent of 255 */
-#define ROLE_PRESS_PILL 0x333335 /* the pressed Play / Shuffle pill (tools/pod_ui.py SG_PILL_PRESS_RGB; one blue level off #333333): mix(ACC_PILL, accent, ACC_TINT %) */
+#define ROLE_PRESS_PILL 0x333335 /* the pressed Play / Shuffle pill (one blue level off #333333): mix(ACC_PILL, accent, ACC_TINT %) */
 #define ROLE_PRESS_QPILL 0x3a3a3d /* the Queue's Shuffle / Repeat buttons pressed while off (QP_PILL_OFF_DOWN): mix(ACC_QPILL, accent, ACC_TINT %) */
 #define ACC_PILL 0x1c1c1e /* the flat pills' rest colour (SG_PILL_RGB, the surface) */
-#define ACC_QPILL 0x2c2c2e /* the Queue's off buttons' rest colour (QP_PILL_OFF) */
+#define ACC_QPILL 0x2c2c2e /* the Queue's off buttons' rest colour */
 #define ACC_SHUF 0x2a2a2a /* the album page's Shuffle disc at rest (ah_shuffle); pressed ah_shuffle_down is ACC_SHUF_DOWN_R grey with the white glyph */
 #define ACC_SHUF_DOWN_R 68
 #define STYLE_COLOR_GRADIENT_RET 0x65e250
 #define BITMAP_PREMULTI 16 /* AWTK's BITMAP_FLAG_PREMULTI_ALPHA in bitmap_t's u16 flags @0xc */
 
-/* The "..." card of the pages with a sort order and a grid / list view (tools/pod_ui.py view_sort_card): an Apple-style grouped menu in its own glass. Slots 0..VS_SORTS - 1 are the sort
- * rows, then VS_VIEWS view rows (Grid, List), then Search (VS_SEARCH) and Select (VS_SELECT), rows of VS_ROW_H. The LVGL pages draw the card themselves (patch/lvgl/lvmenu.c) and use
- * the slots; the rest is the previews' geometry. */
+/* The "..." card of the pages with a sort order and a grid / list view: an Apple-style grouped menu in its own glass. Slots 0..VS_SORTS - 1 are the sort
+ * rows, then VS_VIEWS view rows (Grid, List), then Search (VS_SEARCH) and Select (VS_SELECT), drawn by patch/lvgl/lvmenu.c. */
 #define VS_SORTS 4
 #define VS_VIEWS 2
 #define VS_SEARCH (VS_SORTS + VS_VIEWS) /* slot 6: the optional Search row, the card's first (a glyph, no tick) */
@@ -1846,7 +1703,6 @@
 #define VS_ACT2 (VS_SELECT + 1) /* slot 8: an optional third action row (the Songs asset has it for a playlist's Clean Up Playlist and slot 9 for Pin / Unpin Playlist; the Playlists asset has both: New Playlist, Import, Export, Delete Playlists are slots 6..9), a glyph, no tick */
 #define VS_WITH_ACT2 (1u << VS_ACT2) /* the mask bit (patch/folders.c) that offers slot 8 */
 #define VS_WITH_SELECT (1u << VS_SELECT) /* the mask bit that offers the Select row */
-#define VS_ROW_H 50 /* = the bottom sheets' row (docs/modules/ui-rules.md) */
 #define VS_TICK_X 14 /* the tick column's left inset */
 #define VS_TICK_W 14 /* the tick (sg_tick), centred in the row */
 #define VS_GLYPH 20 /* the view rows' and the Search row's glyph */
@@ -1855,124 +1711,14 @@
 #define VS_LABEL_X_GLYPH 66 /* a label after a glyph: VS_GLYPH_X + VS_GLYPH + 8 */
 #define VS_LABEL_R 16
 #define VS_TEXT_SLACK 4 /* the fitted width leaves the widest label this much past its measured text: a label exactly as wide as its text paints with an ellipsis on the device */
-#define VS_CARD_MIN 206 /* 220 less the 14 px the glyph labels gained (VS_LABEL_X_GLYPH 80 -> 66) */
-#define VS_LABEL2_Y 5
-#define VS_LABEL2_H 22
-#define VS_SUB_Y 25
-#define VS_SUB_H 22
 
-/* The Equalizer page (patch/peq_ui.c, tools/pod_ui.py build_peq_page, docs/modules/peq.md): rows pod_row0 (the switch, pod_switch0), pod_row1 (Graphic EQ)
- * and PQ_ROWS preset rows from pod_row2, each with its label pod_label<i> and, from row 1, the picker check pod_check<i>; a cards page (docs/modules/settings.md). */
-#define PQ_FIRST 2                /* the first preset row */
 #define PQ_ROWS 64                /* preset rows: the files of /mnt/mmc/EQ the page lists, sorted by name (the Equalizer page; the Presets page has PQ_ROWS per section) */
-/* The preset page (patch/peqpage.c, tools/pod_ui.py build_peqpage_page / cards_graph, tools/pod_settings.py, docs/modules/peq.md): a cards page; pod_graph is the graph card, a transparent
- * view GRAPH_H = GR_H high whose EVT_BEFORE_PAINT blits a GR_W x GR_H bitmap (the card baked in: #1C1C1E, rounded corners in the alpha, the grid and the curve); pod_row0 the preamp row
- * (pod_value0), pod_row1 .. GR_BANDS the band rows (pod_label<i> the frequency, pod_value<i> the gain, pod_sub<i> the grey line). The plot is GR_PW columns from card x GR_PX0, GR_DECADE per decade
- * from 20 Hz to 20 kHz (a column per pixel), GR_PH rows from card y GR_PY0, +R dB at the top and -R at the bottom, R 12, 18 or 24. */
-#define GR_W 300
-#define GR_H 170
-#define GR_PX0 36
-#define GR_PW 249
-#define GR_PY0 9
-#define GR_PH 138
-#define GR_DECADE 83
-#define GR_BANDS 64
-/* The 10-Band editor's slider card (patch/tenband.c, tools/pod_ui.py cards_sliders, docs/modules/peq.md): pod_sliders is a view TB_H high; its EVT_BEFORE_PAINT blits a TB_W x TB_H bitmap (the card #1C1C1E
- * baked in with the TB_COLS tracks), then a thumb per column, and the white pill behind the value being dragged. Column c is TB_COL_W wide from card x TB_X0 + c * TB_COL_W;
- * the track runs from card y TB_Y0 (+12 dB) down TB_SPAN px (-12 dB); pod_sl_v<c> (value) and pod_sl_f<c> (frequency) are labels over / under the column. */
-#define TB_W 300
-#define TB_H 170
-#define TB_COLS 10
-#define TB_COL_W 29
-#define TB_X0 5
-#define TB_Y0 40
-#define TB_SPAN 96
-#define TB_VAL_Y 10
-#define TB_VAL_H 18
-#define TB_FREQ_Y 145
-#define TB_FREQ_H 18
-#define TB_LABEL_W 36 /* a value or frequency label: wider than its column (a value like -11.5 at TB_LABEL_PX), centred on it; the labels never take a touch */
-#define TB_LABEL_PX 11
-/* The band page (patch/peqband.c, tools/pod_ui.py cards_segment / cards_hsliders, docs/modules/peq.md). pod_seg is a view BD_SEG_ITEM_H high holding the Peak / Low shelf / High shelf control: its EVT_BEFORE_PAINT blits a BD_SEG_W x BD_SEG_H
- * bitmap (the container #1C1C1E) at x BD_CARD_X, y BD_SEG_Y, then the selected segment's pill; pod_seg_l<k> are the three labels. pod_hsl is a view BD_HSL_H high: a BD_HSL_W x BD_HSL_H card bitmap with the
- * BD_ROWS rows' tracks (BD_TRACK_W px from card x BD_TRACK_X, one in each BD_ROW_H row) baked in, a white fill from the left end to the round thumb; pod_hs_n<r> (name) and pod_hs_v<r> (value) are the row's labels,
- * where a tap types the value. The graph card of the preset page is above them. */
-#define BD_CARD_X 10
-#define BD_SEG_ITEM_H 58
-#define BD_SEG_Y 10
-#define BD_SEG_W 300
-#define BD_SEG_H 40
-#define BD_HSL_W 300
-#define BD_HSL_H 150
-#define BD_ROWS 3
-#define BD_ROW_H 50
-#define BD_TRACK_X 14
-#define BD_TRACK_W 272
-#define BD_NAME_X 14
-#define BD_NAME_W 150
-#define BD_VAL_W 112
-#define BD_LABEL_Y 6
-#define BD_LABEL_H 22
-/* The band page's number keypad sheet (patch/peqband.c, tools/pod_ui.py band_keypad): the value field is BK_FIELD_W x BK_FIELD_H at BK_FIELD_X, BK_FIELD_Y of the sheet; the payload places bk_unit (BK_UNIT_H high), bk_caret (BK_CARET_W x BK_CARET_H) and
- * bk_val (BK_VAL_H high, right aligned) by the unit's width, BK_PAD in from the field's right edge, BK_CARET_GAP between the number and the unit. */
-#define BK_FIELD_X 10
-#define BK_FIELD_Y 80
-#define BK_FIELD_W 300
-#define BK_FIELD_H 48
-#define BK_PAD 14
-#define BK_VAL_H 44
-#define BK_CARET_W 2
-#define BK_CARET_H 34
-#define BK_CARET_GAP 4
-/* The Battery History charts (patch/bhpage.c, tools/pod_ui.py cards_hist, tools/batthist_model.py, docs/modules/batthist.md "History page"): three items of Settings > Battery, hidden while the switch is off. Each chart item
- * is a transparent view BHC_LIST_W wide whose EVT_BEFORE_PAINT blits a BHC_W x item-height bitmap (the card baked in: #1C1C1E, BHC_R corners in the alpha, the dotted gridlines, the bars) at x BHC_X; the axis, the hour
- * ticks and the legend are labels over it. The plot is BHC_PX0 from the card's left, 48 half-hour bars BHL_PITCH apart (BHL_BAR wide) over BHL_PH rows from BHL_PY0, or 24 hourly bars BHA_PITCH apart (BHA_BAR wide)
- * over BHA_PH rows; the bars' tops are rounded (radius BHL_BAR / 2, BHA_BAR_R; flat bottoms); the 96 quarter-hour buckets sit 2.5 px apart on both (a tick at bucket boundary i is x BHC_PX0 + 5 * i / 2). The summary item (Since Last Charge) is a BHS_CARD high card bitmap in a BHS_H item:
- * a stacked bar BHS_BAR_H high at BHS_BAR_Y between BHS_PAD and the right edge less BHS_PAD, and three BHS_ROW_H rows from BHS_ROW0_Y (a BHS_MARK_SIZE mark at BHS_MARK_X centred BHS_MARK_CY under the row's top, a hairline above rows 1 and 2); the caption, the
- * duration, the percent left and the row labels are labels over it, centred on BHS_CAP_Y, BHS_DUR_Y, BHS_LEFT_Y and, in a row, the name on BHS_MARK_CY, the duration on BHS_SUB_CY and the percent on BHS_PCT_CY. */
-#define BHC_LIST_W 310
+/* The Battery History and Listening Stats cards (patch/lvgl/lvcard_extra.c, patch/lvgl/lvst.c): BHC_W wide at x BHC_X, BHC_R corners. */
 #define BHC_W 300
 #define BHC_X 10
 #define BHC_R 12
-#define BHC_PX0 12
-#define BHL_H 150
-#define BHL_CARD 140
-#define BHL_PY0 14
-#define BHL_PH 100
-#define BHL_PITCH 5
-#define BHL_BAR 3
-#define BHA_H 150
-#define BHA_CARD 120
-#define BHA_PY0 14
-#define BHA_PH 76
-#define BHA_PITCH 10
-#define BHA_BAR 8
-#define BHA_BAR_R 3
-#define BHA_LEGEND_Y 134
-#define BHC_AXIS_X 256
-#define BHC_AXIS_W 42
-#define BHC_TICK_W 44
-#define BHL_TICK_Y 128
-#define BHA_TICK_Y 104
-#define BHS_H 302
-#define BHS_CARD 292
-#define BHS_PAD 12
-#define BHS_CAP_Y 22
-#define BHS_DUR_Y 55
-#define BHS_LEFT_Y 58
-#define BHS_BAR_Y 86
-#define BHS_BAR_H 10
-#define BHS_ROW0_Y 108
-#define BHS_ROW_H 60
-#define BHS_MARK_X 14
-#define BHS_MARK_SIZE 10
-#define BHS_MARK_R 4
-#define BHS_NAME_X 34
-#define BHS_MARK_CY 20
-#define BHS_SUB_CY 42
-#define BHS_PCT_CY 30
 
-/* The Listening Stats page (patch/lspage.c, tools/pod_ui.py cards_lshead / cards_lschart / cards_lsrow, tools/lspage_model.py, docs/modules/listens.md "Page"). Item coordinates (x 0 is the list's left, the card is x BHC_X .. + BHC_W).
+/* The Listening Stats page (patch/lspage.c, tools/lspage_model.py, docs/modules/listens.md "Page"). Item coordinates (x 0 is the list's left, the card is x BHC_X .. + BHC_W).
  * The head (pod_lshead, LSH_H): the Week | Month control (LSH_SEG_H high at y 0 across the card), the stepper's chevrons (POD_CHEV_W x POD_CHEV_H, the left one mirrored) at x LSH_CHEV_L and LSH_CHEV_R centred on LSH_STEP_CY, the
  * period's name on it, then the total from x LSH_X on one baseline, LSH_BASE, painted by the head: the numbers (LSH_NUM_PX, bold), each followed LSH_NUM_GAP later by its unit (LSH_UNIT_PX, grey), the next number LSH_UNIT_GAP after a unit;
  * a run's line box (its px high) starts LSH_NUM_ASC / LSH_UNIT_ASC above the baseline (the font's trunc(ascender * px / (ascender - descender)), the same in default.ttf and lyrics.ttf; test/pod/lspage.py pins them); the counts line on
@@ -2021,7 +1767,7 @@
 #define LSR_KIND_CY 21
 #define LSR_NAME_CY 43
 #define LSR_TIME_R 278
-/* The Listening Stats card on Home (patch/lspage.c lhc_*, tools/pod_ui.py lsweek, tools/lspage_model.py home_card, docs/modules/listens.md "Home card"). The section pod_lsweek (SH_W x LHC_SEC_H, by default after the
+/* The Listening Stats card on Home (patch/lspage.c lhc_*, docs/modules/listens.md "Home card"). The section pod_lsweek (SH_W x LHC_SEC_H, by default after the
  * Recently Played shelf in the list's scroll view; Settings > Home Screen > Sections orders it): the heading in the first LHC_TOP px, then a BHC_W x LHC_H card bitmap (BHC_R corners) blitted at x BHC_X, y LHC_TOP. In it seven bars of LHC_BAR px, LHC_PITCH apart from x LHC_BX, from
  * LHC_PY0 down to LHC_PY0 + LHC_PH (radius LHC_R; the most heard day in the accent fill, white under Neutral, the others LSC_BAR_RGB grey, a day without a listen a LSC_STUB px #3A3A3C stub); the shared chevron at
  * LIST_CHEV_X centred on the card. "Last 7 Days" (LHC_CAP_PX, grey) and the total (LHC_TOT_PX) from x LHC_TEXT_X, LHC_TEXT_W wide, centred on LHC_CAP_CY and LHC_TOT_CY of the card. */
@@ -2041,7 +1787,7 @@
 #define LHC_PY0 16
 #define LHC_PH 40
 #define LHC_MS 100 /* the timer that starts the load and looks for its end */
-/* The ranking page behind a Most Played row (patch/lspage.c lk_*, tools/pod_ui.py cards_lkhead / cards_lklist). The head (pod_lkhead, LKH_H): the period's name (grey, a group caption's size) centred on LKH_CAP_CY,
+/* The ranking page behind a Most Played row (patch/lspage.c lk_*). The head (pod_lkhead, LKH_H): the period's name (grey, a group caption's size) centred on LKH_CAP_CY,
  * under it Songs | Artists | Albums (LKH_SEG_H high at y LKH_SEG_Y across the card). The list (pod_lklist): LKR_H a row, the payload paints the rows in view: the rank centred in x LKR_RANK_X .. + LKR_RANK_W, the LSR_ART px art at LKR_ART_X,
  * LKR_ART_Y (radius LSR_ART_R, an artist's a circle; both cut in the alpha), the name and its sub line from x LKR_TEXT_X centred on LKR_NAME_CY and LKR_SUB_CY (an artist's name alone on LKR_H / 2), the row's two figures (the one its kind ranks by, a song's plays or else the time heard, over the other) ending
  * at LKR_R on the same lines; a hairline from LKR_TEXT_X to the list's edge on a row's last px row unless it is the last row. */

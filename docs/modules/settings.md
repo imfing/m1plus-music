@@ -1,7 +1,7 @@
 # Settings and launcher
 
-**Sources:** `patch/m1plus.c`, `patch/lvset.c`, `patch/lvgl/lvcard.c`, `tools/pod_pages.py`,
-`tools/pod_settings.py`. User instructions are in the [manual](../manual/chapters/11-settings-and-reference.md).
+**Sources:** `patch/m1plus.c`, `patch/lvset.c`, `patch/lvgl/lvcard.c`, `tools/pod_pages.py`.
+User instructions are in the [manual](../manual/chapters/11-settings-and-reference.md).
 
 Settings is main-menu item 18 (`j`), hidden by default. The Extras navbar always reaches it and it cannot
 be turned off. It is an iOS-style page of grouped cards. This doc owns the page tree, the card pages and the

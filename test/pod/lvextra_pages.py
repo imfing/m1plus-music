@@ -318,7 +318,6 @@ def radioinfo_tests(ctx):
 
     def make_ri():
         m = R.page_machine(cls=LVRI)
-        m.nav_asset = None
         m.windows['m1plus_lvgl'] = L.WIN
         m.ops = []
         return m

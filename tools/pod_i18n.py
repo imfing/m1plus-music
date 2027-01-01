@@ -1149,8 +1149,6 @@ TEXT = dict([
        'Crossfade', 'Crossfade', 'ครอสเฟด', 'Crossfade', 'Кроссфейд', 'Кросфейд'),
     _t('Crossfade Duration', '交叉淡化时长', '交叉淡化時長', 'クロスフェードの長さ', '크로스페이드 길이', 'Durée du fondu', 'Überblenddauer', 'Duración del fundido', 'Durata dissolvenza',
        'ระยะเวลาครอสเฟด', 'Czas przejścia', 'Длительность перехода', 'Тривалість переходу'),
-    _t('1 s', '1 秒', '1 秒', '1秒', '1초', '1 s', '1 s', '1 s', '1 s', '1 วินาที', '1 s', '1 с', '1 с'),
-    _t('12 s', '12 秒', '12 秒', '12秒', '12초', '12 s', '12 s', '12 s', '12 s', '12 วินาที', '12 s', '12 с', '12 с'),
     _t('Transitions', '过渡', '過渡', 'トランジション', '전환', 'Transitions', 'Übergänge', 'Transiciones', 'Transizioni', 'การเปลี่ยนเพลง', 'Przejścia', 'Переходы', 'Переходи'),
     _t('Audio', '音频', '音訊', 'オーディオ', '오디오', 'Audio', 'Audio', 'Audio', 'Audio', 'เสียง', 'Dźwięk', 'Звук', 'Звук'),
     _t('Keep Albums Gapless', '专辑保持无缝', '專輯保持無縫', 'アルバムはギャップレス', '앨범 갭리스 유지', 'Albums sans pause', 'Alben lückenlos',
@@ -2410,8 +2408,6 @@ TEXT = dict([
        'Máximo 8 controles', 'Massimo 8 controlli', 'สูงสุด 8 รายการ', 'Maksymalnie 8 elementów', 'Не более 8 элементов', 'Не більше 8 елементів'),
     _t('10-Band EQ', '10 段均衡器', '10 段等化器', '10バンドEQ', '10밴드 EQ', 'EQ 10 bandes', '10-Band-EQ',
        'EQ 10 bandas', 'EQ a 10 bande', 'อีคิว 10 แบนด์', 'EQ 10 pasm.', 'EQ 10 полос', 'EQ 10 смуг'),
-    _t('Edit 10-Band EQ', '编辑 10 段均衡器', '編輯 10 段等化器', '10バンドEQ編集', '10밴드 EQ 편집', 'Éditer 10 bandes', 'EQ bearbeiten',
-       'Editar 10 bandas', 'Modifica EQ 10b.', 'แก้อีคิว 10 แบนด์', 'Edytuj 10 pasm.', 'Правка 10 полос', 'Змінити 10 смуг'),
     # The 10-Band EQ (docs/modules/peq.md): the curve names (the Equalizer page's grey value, the Curve page, the Settings EQ value; the stock genre names are
     # poor in several languages, so these are our own; Metal is the Cassette theme's existing key), Curve, Custom, the preamp's value form (the payload puts a U+2212 minus before a cut). Reset is the stock key eq_reset.
     # A native-speaker pass is wanted.
@@ -2440,9 +2436,7 @@ TEXT = dict([
     _t('Auto reduces the level to help prevent distortion from EQ boosts.', '自动会降低音量，帮助防止 EQ 提升造成失真。', '自動會降低音量，幫助防止 EQ 提升造成失真。', '自動は音量を下げて、EQ のブーストによる歪みを防ぎます。', '자동은 EQ 부스트로 인한 왜곡을 막도록 음량을 줄입니다.',
        'Auto réduit le niveau pour éviter la distorsion due aux boosts EQ.', 'Auto senkt den Pegel, um Verzerrungen durch EQ-Anhebungen zu vermeiden.', 'Auto reduce el nivel para evitar la distorsión por los refuerzos del EQ.', 'Auto riduce il livello per evitare la distorsione dovuta ai boost dell\'EQ.',
        'อัตโนมัติจะลดระดับเสียงเพื่อช่วยป้องกันเสียงเพี้ยนจากการเพิ่มของอีคิว', 'Auto obniża poziom, aby zapobiegać zniekształceniom przy wzmocnieniach EQ.', 'Авто снижает уровень, чтобы избежать искажений при усилении EQ.', 'Авто знижує рівень, щоб уникнути спотворень при підсиленні EQ.'),
-    # the 10-Band editor's Save as Preset row (its name entry is the Save As entry) and the message box after the file is written
-    _t('Save as Preset', '存为预设', '存為預設', 'プリセットとして保存', '프리셋으로 저장', 'Enregistrer comme préréglage', 'Als Preset speichern',
-       'Guardar como preajuste', 'Salva come preset', 'บันทึกเป็นพรีเซ็ต', 'Zapisz jako preset', 'Сохранить как пресет', 'Зберегти як пресет'),
+    # the message box after the 10-Band editor wrote a preset file
     _t('Saved as Preset', '已存为预设', '已存為預設', 'プリセットとして保存しました', '프리셋으로 저장됨', 'Enregistré comme préréglage', 'Als Preset gespeichert',
        'Guardado como preajuste', 'Salvato come preset', 'บันทึกเป็นพรีเซ็ตแล้ว', 'Zapisano jako preset', 'Сохранено как пресет', 'Збережено як пресет'),
     # the 10-Band editor's region line under the graph (the dragged band's range; each fits 272 px at 18 px, widths_tests)
@@ -2458,13 +2452,6 @@ TEXT = dict([
        'Agudos · detalle y brillo', 'Alti · dettaglio e brillantezza', 'เสียงแหลม · รายละเอียดและประกาย', 'Wysokie tony · szczegół i blask', 'Высокие · детали и блеск', 'Високі · деталі й блиск'),
     _t('Air · openness', '空气感 · 开阔', '空氣感 · 開闊', 'エア · 開放感', '공기감 · 개방감', 'Air · ouverture', 'Luft · Offenheit',
        'Aire · amplitud', 'Aria · apertura', 'อากาศ · ความโปร่ง', 'Powietrze · otwartość', 'Воздух · открытость', 'Повітря · відкритість'),
-    _t('Download headphone presets in Presets, or copy APO .txt files into EQ on the card.',
-       '在“预设”中下载耳机预设，或将 APO 的 .txt 文件复制到存储卡的 EQ 文件夹。', '在「預設」中下載耳機預設，或將 APO 的 .txt 檔案複製到記憶卡的 EQ 資料夾。',
-       '「プリセット」でヘッドホン用プリセットをダウンロードするか、APO の .txt ファイルをカードの EQ フォルダにコピーしてください。', '프리셋에서 헤드폰 프리셋을 다운로드하거나 APO .txt 파일을 카드의 EQ 폴더에 복사하세요.',
-       'Téléchargez des préréglages de casque dans Préréglages, ou copiez des fichiers .txt APO dans EQ sur la carte.', 'Lade Kopfhörer-Presets unter Voreinstellungen herunter oder kopiere APO-.txt-Dateien in EQ auf der Karte.',
-       'Descarga preajustes de auriculares en Preajustes o copia archivos .txt de APO en EQ de la tarjeta.', 'Scarica i preset per cuffie in Preset oppure copia file .txt APO in EQ sulla scheda.',
-       'ดาวน์โหลดพรีเซ็ตหูฟังใน พรีเซ็ต หรือคัดลอกไฟล์ .txt ของ APO ไปที่ EQ บนการ์ด', 'Pobierz presety słuchawek w Presety lub skopiuj pliki .txt APO do EQ na karcie.',
-       'Скачайте пресеты для наушников в разделе Пресеты или скопируйте файлы .txt APO в EQ на карте.', 'Завантажте пресети для навушників у розділі Пресети або скопіюйте файли .txt APO в EQ на картці.'),
     _t('EQ is not applied to DSD.', 'EQ 不作用于 DSD。', 'EQ 不會套用於 DSD。', 'EQ は DSD には適用されません。', 'EQ는 DSD에 적용되지 않습니다.',
        'L\'EQ ne s\'applique pas au DSD.', 'Der EQ wird nicht auf DSD angewendet.', 'El EQ no se aplica a DSD.', 'L\'EQ non viene applicato al DSD.',
        'อีคิวไม่ทำงานกับ DSD', 'EQ nie działa z DSD.', 'EQ не применяется к DSD.', 'EQ не застосовується до DSD.'),
@@ -2504,7 +2491,6 @@ TEXT = dict([
     # The Presets page (patch/peqlib.c, patch/peqpage.c, docs/modules/peq.md): its title and section headers, the grey line of a file on the card, the Preset page's delete row and its confirm, and the failed delete.
     _t('Presets', '预设', '預設', 'プリセット', '프리셋', 'Préréglages', 'Voreinstellungen', 'Preajustes', 'Preset', 'พรีเซ็ต', 'Presety', 'Пресеты', 'Пресети'),
     _t('AutoEq', 'AutoEq', 'AutoEq', 'AutoEq', 'AutoEq', 'AutoEq', 'AutoEq', 'AutoEq', 'AutoEq', 'AutoEq', 'AutoEq', 'AutoEq', 'AutoEq'),
-    _t('On Card', '在存储卡上', '在記憶卡上', 'カード内', '카드 내', 'Sur la carte', 'Auf Karte', 'En la tarjeta', 'Sulla scheda', 'ในการ์ด', 'Na karcie', 'На карте', 'На карті'),
     _t('On card', '在存储卡上', '在記憶卡上', 'カード内', '카드 내', 'Sur la carte', 'Auf Karte', 'En la tarjeta', 'Sulla scheda', 'ในการ์ด', 'Na karcie', 'На карте', 'На карті'),
     _t('Delete Preset', '删除预设', '刪除預設', 'プリセットを削除', '프리셋 삭제', 'Supprimer le préréglage', 'Preset löschen', 'Eliminar preajuste', 'Elimina preset', 'ลบพรีเซ็ต', 'Usuń ustawienie', 'Удалить пресет', 'Видалити пресет'),
     _t('Delete Preset?', '删除预设？', '刪除預設？', 'プリセットを削除しますか？', '프리셋을 삭제할까요?', 'Supprimer le préréglage ?', 'Preset löschen?', '¿Eliminar preajuste?', 'Eliminare il preset?', 'ลบพรีเซ็ตนี้ไหม?', 'Usunąć ustawienie?', 'Удалить пресет?', 'Видалити пресет?'),
@@ -2527,8 +2513,6 @@ TEXT = dict([
     _t('Save', '保存', '儲存', '保存', '저장', 'Enregistrer', 'Speichern', 'Guardar', 'Salva', 'บันทึก', 'Zapisz', 'Сохранить', 'Зберегти'),
     _t('Save Changes?', '要保存更改吗？', '要儲存更改嗎？', '変更を保存しますか？', '변경 사항을 저장할까요?', 'Enregistrer les modifications ?', 'Änderungen speichern?', '¿Guardar los cambios?', 'Salvare le modifiche?', 'บันทึกการเปลี่ยนแปลงไหม',
        'Zapisać zmiany?', 'Сохранить изменения?', 'Зберегти зміни?'),
-    _t('Save As New…', '另存为新预设…', '另存為新預設…', '新規として保存…', '새 프리셋으로 저장…', 'Enregistrer comme nouveau…', 'Als neu speichern…', 'Guardar como nuevo…', 'Salva come nuovo…', 'บันทึกเป็นรายการใหม่…',
-       'Zapisz jako nowe…', 'Сохранить как новый…', 'Зберегти як новий…'),
     _t("Don't Save", '不保存', '不儲存', '保存しない', '저장 안 함', 'Ne pas enregistrer', 'Nicht speichern', 'No guardar', 'Non salvare', 'ไม่บันทึก', 'Nie zapisuj', 'Не сохранять', 'Не зберігати'),
     _t('Rename Preset', '重命名预设', '重新命名預設', 'プリセット名を変更', '프리셋 이름 변경', 'Renommer le préréglage', 'Preset umbenennen', 'Renombrar preajuste', 'Rinomina preset', 'เปลี่ยนชื่อพรีเซ็ต',
        'Zmień nazwę ustawienia', 'Переименовать пресет', 'Перейменувати пресет'),
@@ -2618,7 +2602,7 @@ TEXT.update([
     _t('%dd ago', '%d天前', '%d天前', '%d日前', '%d일 전', 'il y a %d j', 'vor %d T.', 'hace %d d', '%d g fa', '%d วันที่แล้ว', '%d dn. temu', '%d дн. назад', '%d дн. тому'),
 ])
 DATE_KEYS = _MONTH_KEYS + LS_MONTH_KEYS + (', %d', '%dm ago', '%dh ago', '%dd ago', 'Refreshing %d/%d…', 'Part %d of %d', 'Exported %d show', 'Exported %d shows', 'Exported %d track', 'Exported %d tracks', 'Export %d track', 'Export %d tracks', 'Band %d', 'Updating library… %d/%d', 'Loading covers… %d/%d', 'Loading artist images… %d/%d', 'Scrobbles sent: %d', 'Card error, %d sent', 'Upload failed, %d sent')   # keys with a %d that do not start with it (the tables test, test/pod/i18n.py)
-# The Navidrome Server page (patch/ndserver.c, tools/pod_ndserver.py): the row labels (the keyboard's titles and placeholders too), the two confirmations and the toasts. "Navidrome" stays as it is.
+# The Navidrome Server page (patch/ndserver.c): the row labels (the keyboard's titles and placeholders too), the two confirmations and the toasts. "Navidrome" stays as it is.
 TEXT.update([
     _t('Server', '服务器', '伺服器', 'サーバー', '서버', 'Serveur', 'Server', 'Servidor', 'Server', 'เซิร์ฟเวอร์', 'Serwer', 'Сервер', 'Сервер'),
     _t('URL', '地址', '位址', 'URL', 'URL', 'URL', 'URL', 'URL', 'URL', 'URL', 'Adres', 'Адрес', 'Адреса'),   # the Server page's row and the Sign In placeholder: the page says Server already
@@ -2661,7 +2645,7 @@ TEXT.update([
     _t('Unexpected server response', '服务器响应异常', '伺服器回應異常', 'サーバーから予期しない応答がありました', '서버 응답이 올바르지 않습니다', 'Réponse inattendue du serveur', 'Unerwartete Serverantwort', 'Respuesta inesperada del servidor', 'Risposta imprevista dal server', 'เซิร์ฟเวอร์ตอบกลับผิดปกติ', 'Nieoczekiwana odpowiedź serwera', 'Неожиданный ответ сервера', 'Несподівана відповідь сервера'),
     _t('Download interrupted', '下载已中断', '下載已中斷', 'ダウンロードが中断されました', '다운로드가 중단되었습니다', 'Téléchargement interrompu', 'Download unterbrochen', 'Descarga interrumpida', 'Download interrotto', 'การดาวน์โหลดถูกขัดจังหวะ', 'Pobieranie przerwane', 'Загрузка прервана', 'Завантаження перервано'),
 ])
-# The Navidrome root page (patch/ndroot.c, tools/pod_nd.py): the Server row's state words, the footer and the empty state. "Navidrome" stays as it is.
+# The Navidrome root page (patch/ndroot.c): the Server row's state words, the footer and the empty state. "Navidrome" stays as it is.
 TEXT.update([
     _t('Not Connected', '未连接', '未連線', '未接続', '연결 안 됨', 'Non connecté', 'Nicht verbunden', 'No conectado', 'Non connesso', 'ไม่ได้เชื่อมต่อ', 'Brak połączenia', 'Не подключено', 'Не підключено'),
     _t('Syncing…', '正在同步…', '正在同步…', '同期中…', '동기화 중…', 'Synchro…', 'Sync läuft…', 'Sincronizando…', 'Sincronizzo…', 'กำลังซิงค์…', 'Synchronizacja…', 'Синхронизация…', 'Синхронізація…'),
@@ -2945,7 +2929,7 @@ def english(key):
 
 
 import pod_pages
-BRANDS = ('M1+ Music', 'Tidal', 'Pod', 'AirPlay', 'DLNA') + pod_pages.GUARD_FILES + (pod_pages.FOLDER_LABEL,) + pod_pages.SETTING_FILES + pod_pages.ASSEP_LABELS + pod_pages.pcregion.NAMES + pod_pages.GRAPH_TEXTS + pod_pages.HIST_AXIS + pod_pages.SLIDER_TEXTS + ('Q',) + tuple(f'{p}%' for p in pod_pages.CHGLIMIT_VALUES) + pod_pages.LIGHTTIME_VALUES[1:] + pod_pages.SHUTDOWN_VALUES[1:] + ('−',) + pod_pages.TZ_LABELS + pod_pages.DT_NUMBERS   # shown as they are, no key (the Settings Files labels are file names; the minus is the loudness pages' - button; the time zones' English names and the date pickers' numbers)
+BRANDS = ('M1+ Music', 'Tidal', 'Pod', 'AirPlay', 'DLNA') + pod_pages.GUARD_FILES + (pod_pages.FOLDER_LABEL,) + pod_pages.SETTING_FILES + pod_pages.ASSEP_LABELS + pod_pages.pcregion.NAMES + ('Q',) + tuple(f'{p}%' for p in pod_pages.CHGLIMIT_VALUES) + pod_pages.LIGHTTIME_VALUES[1:] + pod_pages.SHUTDOWN_VALUES[1:] + ('−',) + pod_pages.TZ_LABELS + pod_pages.DT_NUMBERS   # shown as they are, no key (the Settings Files labels are file names; the minus is the loudness pages' - button; the time zones' English names and the date pickers' numbers)
 
 
 def key_for(english):

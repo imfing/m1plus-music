@@ -17,10 +17,11 @@ import argparse, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PIL import Image, ImageDraw
-import paths, mod_font
+import cdefs, paths, mod_font
 from awtk_text import Ttf, StbText
 from stb_raster import StbFont
-from pod_ui import OFFSETS as O
+
+O = cdefs.defines(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'patch', 'offsets.inc'))
 
 W, ROW_W, VIEW_X, VIEW_Y = O['LY_W'], O['LY_ROW_W'], 28, 28
 VIEW_H, ANCHOR = O['LY_VIEW_H'], O['LY_ANCHOR']

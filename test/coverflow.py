@@ -6,17 +6,15 @@ The same patch/coverflow.c and patch/covercache.c that go into the payload are c
 compositing, the texture sampling, the grid's box-filter tile reduction and the cache key are tested without
 a device.
 
-  uv run python -I test/coverflow.py [--captures DIR] [--preview PNG]
+  uv run python -I test/coverflow.py [--captures DIR]
 
---captures writes the raw CF_VIEW_W x CF_VIEW_H frames at rest and part-way through a turn;
---preview composes the 320x480 page around one of them (approximate: PIL, not AWTK).
+--captures writes the raw CF_VIEW_W x CF_VIEW_H frames at rest and part-way through a turn.
 """
 import argparse, collections, ctypes, os, struct, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import cdefs  # noqa: E402
-import pod_ui  # noqa: E402  (the page layout: COVER_Y, ALBUM_Y, ARTIST_Y)
 SRC = [os.path.join(ROOT, 'patch', f) for f in ('coverflow.c', 'covercache.c')]
 INC = os.path.join(ROOT, 'patch', 'offsets.inc')
 
@@ -124,49 +122,9 @@ def landscape(lib, frac, texs):
     return img.transpose(Image.ROTATE_90)
 
 
-def layout():
-    """(frame y, album y, album h, artist y, artist h) of the page this shelf is on."""
-    return pod_ui.cover_layout()
-
-
-def preview(frame, path, album='Kind of Blue', artist='Miles Davis', title='Cover Flow'):
-    """The whole 320x480 page around a rendered frame: status bar gap, navbar, captions, laid out
-    as tools/pod_ui.py builds ui/m1plus_cover.bin (the window starts under the 30 px status bar,
-    drawn here as black). Approximate."""
-    from PIL import Image, ImageDraw, ImageFont
-    page = Image.new('RGB', (320, 480), (0, 0, 0))
-    covers = Image.new('RGB', (W, H))
-    covers.putdata([(frame[i] & 255, frame[i] >> 8 & 255, frame[i] >> 16 & 255) for i in range(W * H)])
-    top = 480 - pod_ui.CLIENT_H      # the window under the status bar
-    fy, ay, _, ry, _ = layout()
-    page.paste(covers, (0, top + fy))
-    d = ImageDraw.Draw(page)
-
-    def font(size):
-        for p in ('/System/Library/Fonts/Helvetica.ttc', '/Library/Fonts/Arial.ttf'):
-            if os.path.exists(p):
-                try: return ImageFont.truetype(p, size)
-                except OSError: pass
-        return ImageFont.load_default()
-
-    def centred(text, y, size, colour):
-        f = font(size)
-        w = d.textbbox((0, 0), text, font=f)[2]
-        d.text(((320 - w) // 2, y), text, font=f, fill=colour)
-
-    d.rectangle([0, top, 319, top + 49], fill=(0, 0, 0))
-    d.line([(0, top + 49), (319, top + 49)], fill=(30, 30, 30))
-    d.polygon([(28, top + 25), (40, top + 17), (40, top + 33)], fill=(220, 220, 220))   # Back chevron
-    d.ellipse([272, top + 13, 296, top + 37], outline=(220, 220, 220))                  # Now Playing
-    centred(title, top + 14, 20, (255, 255, 255))
-    centred(album, top + ay + 5, 22, (255, 255, 255))
-    centred(artist, top + ry + 4, 18, (170, 170, 170))
-    page.save(path)
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--captures'); ap.add_argument('--preview')
+    ap.add_argument('--captures')
     a = ap.parse_args()
     ok = fail = 0
 
@@ -242,15 +200,12 @@ def main():
         expect(alone[(y0 + 5) * W + x0 + 5] == texs[REACH][5 * ART + 5], 'a one-album library draws')
 
         # 8b. Every shelf: the side covers still show either side of the centre cover, and nothing
-        #     is drawn below the reflections, where the captions lie (the page's layout).
+        #     is drawn below the reflections, where the captions lie.
         side = [x for x in range(0, CX - ART // 2) if any(rest[y * W + x] & 0xffffff for y in range(0, H, 2))]
         expect(len(side) >= 40, f'the left side covers show beside the centre cover ({len(side)} columns)')
-        fy, ay, _, ry, rh = layout()
         below = range(TOP + ART + REFLECT, H)
         expect(all(rest[y * W + x] & 0xffffff == 0 for y in below for x in range(0, W, 3)),
                'nothing is drawn under the reflections')
-        expect(fy + TOP + ART + REFLECT <= ay and ry + rh <= pod_ui.CLIENT_H,
-               f'the captions sit under the reflections, inside the 450 px window ({ay}, {ry + rh})')
 
         # 8c. Landscape: the same renderer into a window-sized bitmap turned a quarter (the logical x
         #     along the 450 px side, logical (x, y) at physical (CFL_H - 1 - y, x)).
@@ -723,9 +678,6 @@ def main():
                 save(render(lib, frac, texs), os.path.join(a.captures, f'coverflow-{name}.png'))
             landscape(lib, ONE // 5, texs).save(os.path.join(a.captures, 'coverflow-landscape.png'))
             print(f'captures in {a.captures}')
-        if a.preview:
-            preview(render(lib, ONE // 6, texs), a.preview)
-            print(f'preview {a.preview}')
 
     print(f'{ok} passed, {fail} failed')
     sys.exit(1 if fail else 0)

@@ -35,10 +35,7 @@ def entry_tests(ctx):
            and P.parse_menu_full(b'123456q\n') == (P.DEFAULT_MENU, []),
            'no Home menu item or Extras row opens the page (the Listening Stats card does); a saved "q" makes the whole list invalid, so the default menu shows')
     K = P.LSRANK_PAGE
-    expect(K.title == 'Most Played' and not K.rows and [type(x).__name__ for x in K.layout] == ['LkHead', 'Note', 'Note', 'LkList'] and [x.text for x in K.layout[1:3]] == ['No listening this week', 'No listening this month']
-           and all(getattr(x, 'start_hidden', False) for x in K.layout[1:3]) and not getattr(K.layout[3], 'start_hidden', False), 'the ranking page: "Most Played", the head, the two empty notes (hidden in the asset), the rows')
-    expect(not S.rows and [type(x).__name__ for x in S.layout] == ['BigTitle', 'LsHead', 'LsChart', 'Note', 'Note', 'Hdr', 'LsRow', 'LsRow', 'LsRow'] and all(getattr(x, 'start_hidden', False) for x in S.layout[3:])
-           and not any(getattr(x, 'start_hidden', False) for x in S.layout[:3]), 'the page holds stats only: the large title, the head, the chart, the two empty notes, Most Played and its rows (hidden in the asset); no switch, no note')
+    expect((S.title, K.title) == ('Listening Stats', 'Most Played') and not S.rows and not K.rows, 'the page and its ranking have their titles and no rows of the Settings tables')
 
 
 def format_tests(ctx):
@@ -147,12 +144,6 @@ def home_tests(ctx):
     expect(home_tick(m) == O['RET_OK'] and ('free', job) in m.calls, 'the timer takes the result and lets the job go')
     expect(home_model(m) == (1, 'Stats', 'Last 7 Days', M.dur(t, want['secs']), list(want['day_secs'])),
            f'lshome_home populates the model: {home_model(m)}')
-    # lspage_model.home_card sanity (normal, pressed, accent)
-    card_norm = M.home_card(want['day_secs'])
-    card_down = M.home_card(want['day_secs'], down=True)
-    card_teal = M.home_card(want['day_secs'], M.hot_rgb('teal'))
-    expect((len(card_norm[0]), len(card_norm)) == (O['BHC_W'], O['LHC_H']) and card_down != card_norm and card_teal != card_norm,
-           'lspage_model.home_card produces BHC_W x LHC_H pixels for rest, pressed, and accented states')
 
     # background + foreground with nothing written: no load
     home_ev(m, 'EVT_WINDOW_TO_BG')

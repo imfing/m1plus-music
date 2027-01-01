@@ -1,35 +1,11 @@
-"""Built assets: the M1+ Music pages are dark with light text and inside the window, the default wallpaper, the icon set and the battery art."""
+"""Built assets: the images our ui files name, the default wallpaper, the icon set and the battery art."""
 import hashlib, os, re, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
-DARK = ('#000000', '#1C1C1E', '#2A2A2A', '#00000000')
-
-def is_dark(c): return c in DARK or (len(c) >= 7 and int(c[1:3], 16) < 0x40 and int(c[3:5], 16) < 0x40 and int(c[5:7], 16) < 0x40)
-def is_light(c): return len(c) >= 7 and min(int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)) >= 0xa0
 
 def run(ctx):
     expect = ctx.expect
     ui_dir = os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui')
-
-    # 25. Contrast in the built assets: every button we style inline has a dark background and
-    #     light text in every widget state (theme-styled navbar buttons excepted).
-    for asset_name in [a for a in ('m1plus_menu.bin', 'm1plus_cover.bin', 'm1plus_artists.bin', 'm1plus_shuffle.bin', 'm1plus_settings.bin', 'm1plus_library.bin', 'm1plus_homeset.bin') if a[:-4] in pod_ui.EMIT_ASSETS]:
-        tree = awtk_ui.parse(open(os.path.join(ui_dir, asset_name), 'rb').read())
-        for w in tree.walk():
-            if w.type == 'list_item':   # rows: stock's widget and theme styles, as sysset's rows
-                labs = [c for c in w.children if c.type == 'hscroll_label']
-                expect(w.get('style') == 'list_item_style' and labs
-                       and labs[0].get('style') == 'srlabel_leftwhite21_style',
-                       f'{asset_name}:{w.name} is a stock-styled row')
-            if w.type != 'button' or w.get('style'): continue
-            if w.name.startswith('vs_item'): continue   # the "..." card's rows press as a translucent white over the card's glass (test/pod/albums.py card_asset_tests)
-            if w.name.startswith('rm_item'): continue   # the Home pins' long press sheet (a menu asset's rm_card): the rows menu's rows press as a translucent white over its glass (test/pod/rowmenu.py)
-            bad = [st for st in STATES if not is_dark(w.get(f'style:{st}:bg_color', ''))
-                   or not is_light(w.get(f'style:{st}:text_color', ''))]
-            expect(not bad, f'{asset_name}:{w.name} is dark with light text in every state ({bad})')
-        for w in tree.children:   # the window's own children (scroll content may extend below)
-            expect(w.y + w.h <= CLIENT_H,
-                   f'{asset_name}:{w.name or w.type} ends inside the 450 px window ({w.y}+{w.h})')
 
     # 25b. Every image a UI file names exists: a widget's image / icon / bg_image / fg_image (also in a style state) is a file of the built tree (a removed or renamed image shows nothing on the device).
     have = {os.path.splitext(f)[0] for _, _, fs in os.walk(os.path.join(WORK, 'rootfs', 'release/assets')) for f in fs}
@@ -104,23 +80,7 @@ def run(ctx):
     expect(not [n for n in mod_icons.PREVIEW_ONLY if os.path.exists(os.path.join(img_dir, n + '.png'))], 'the images only the previews draw are not in the package')
     expect(all(open(os.path.join(img_dir, n + '.png'), 'rb').read() == open(os.path.join(mod_icons.PNG, n + '.png'), 'rb').read() for n in added),
            f'the {len(added)} M1+ Music row icons are added from the committed PNGs')
-    used = set()
-    for key in [k for k in mod_icons.POD_UI if k in pod_ui.EMIT_ASSETS]:
-        tree = awtk_ui.parse(open(os.path.join(ui_dir, key + '.bin'), 'rb').read())
-        for row in [w for w in tree.walk() if w.type == 'list_item']:
-            ic = [c for c in row.children if c.name == 'pod_icon']
-            expect(len(ic) == 1 and ic[0].get('image') in added and ic[0].get('sensitive') == 'false',
-                   f'{key}:{row.name} has one insensitive icon image from the added set')
-            used.update(c.get('image') for c in ic)
-            lab = next(c for c in row.children if c.type == 'hscroll_label'); hair = [c for c in row.children if c.name == 'pod_hair']
-            sh = mod_icons.EDIT_SHIFT if row.find(f'pod_mark{row.name[7:]}') is not None else 0   # the Main Menu and Settings > Extras rows: an Edit look, the glyph and the text after the mark (tools/pod_ui.py edit_rows)
-            expect((ic[0].x, ic[0].w, ic[0].h) == (16 + sh, 24, 24) and ic[0].y == (row.h - 24) // 2 and lab.x == 56 + sh
-                   and len(hair) == 1 and (hair[0].x, hair[0].y, hair[0].w, hair[0].h) == (56 + sh, row.h - 1, min(row.w, 310) - 56 - sh, 1) and hair[0].get('sensitive') == 'false'
-                   and all(hair[0].get(f'style:{st}:bg_color') == '#222222' for st in mod_icons.ROW_STATES)
-                   and all(row.get(f'style:{st}:border_width') == '0' for st in mod_icons.ROW_STATES) and row.get('style') == 'list_item_style',
-                   f'{key}:{row.name}: bare 24 px glyph at x 16, title at x 56, the #222222 hairline inset to the title (the theme\'s full-width one off), pressed band is the stock style\'s')
-    expect(used <= set(mod_icons.pod_row_names()) and set(mod_icons.pod_row_names()) <= set(added),
-           f'every row icon in pod_row_names is added ({len(used)} used in emitted POD_UI assets)')
+    expect(set(mod_icons.pod_row_names()) <= set(added), 'every row icon in pod_row_names is added')
     # the Home grid icon (patch/home.c builds the widget): its two 66x66 images and the style that names them
     import awtk_style
     for n in mod_icons.POD_HOME:
@@ -180,7 +140,7 @@ def run(ctx):
     expect(len(ink) > 60 and mark.size == (24, 24) and bb[2] - bb[0] == 24 and all(p[:3] == (255, 255, 255) for p in ink),
            f'the mark is white ink 24 px wide, thickened to about 2 px strokes ({len(ink)} solid px, box {bb})')
     expect(mod_icons.POD_ROWS['Settings'][1] == 'sliders-horizontal' and not {'Play Settings', 'Start in: M1+ Music', 'Start in M1+ Music', 'Cover Flow landscape', 'Customize'} & set(mod_icons.POD_ROWS)
-           and not any(k.startswith('pod_nav_rotate') for k in mod_icons.NAV_VIEW) and 'm1plus_settings' not in mod_icons.POD_UI,
+           and not any(k.startswith('pod_nav_rotate') for k in mod_icons.NAV_VIEW),
            'the menu item Settings has the sliders glyph; the Settings pages are cards with their own glyphs (CARD_GLYPHS), not POD_ROWS rows')
     expect(mod_icons.POD_ROWS['Cover Flow'][1] == '+coverflow' and mod_icons.NAV_VIEW['pod_nav_coverflow'] == '+coverflow',
            'the custom Cover Flow glyph on the menu row and the navbar button')
@@ -192,7 +152,7 @@ def run(ctx):
     for page in pod_pages.PAGES:   # every Settings row but the pickers' has a glyph, drawn at 20 px in a 24 px image
         if page.kind == 'cards':
             for r in page.rows:
-                if pod_pages.row_kind(r) not in ('check', 'info', 'delete', 'plain') and r.action not in (pod_pages.ACT_CCLIST, pod_pages.ACT_SFOLD, pod_pages.ACT_REGION, pod_pages.ACT_PCDIR, pod_pages.ACT_LEDFOLLOW, *pod_pages.ASSEP_ACTIONS, *pod_pages.GSSEP_ACTIONS, *pod_pages.NOGLYPH_ACTIONS): expect(r.label in cg, f'{page.key}: {r.label} has a card glyph')
+                if pod_pages.row_kind(r) not in ('check', 'info') and r.action not in (pod_pages.ACT_CCLIST, pod_pages.ACT_SFOLD, pod_pages.ACT_REGION, pod_pages.ACT_PCDIR, pod_pages.ACT_LEDFOLLOW, *pod_pages.ASSEP_ACTIONS, *pod_pages.GSSEP_ACTIONS, *pod_pages.NOGLYPH_ACTIONS): expect(r.label in cg, f'{page.key}: {r.label} has a card glyph')
     for n in mod_icons.CARD_IMAGES:
         im = Image.open(os.path.join(mod_icons.PNG, n + '.png')).convert('RGBA')
         expect(im.size == {'pod_chev': (mod_icons.CARD_CHEVRON[1], mod_icons.CARD_CHEVRON[2]), 'pod_check': (20, 20), mod_icons.SLIDER_THUMB[0]: mod_icons.SLIDER_THUMB[3:], mod_icons.XF_DOTS[0]: mod_icons.XF_DOTS[1:3], **{p: (320, 52) for p in mod_icons.CARD_PIECE_IMAGES}, **{p: (320, mod_icons.CARD_TALL) for p in mod_icons.CARD_TALL_IMAGES}}.get(n, (24, 24)) and im.getchannel('A').getbbox(), f'{n} is a drawn image of its size')

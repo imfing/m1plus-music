@@ -9,7 +9,6 @@ the timer's life (only with a page and a job, nothing but the poll with the scre
 import os
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 import pod_pages as P, pod_i18n, mod_icons
-import pod_settings as ST
 
 SU = sibling('scrobup')   # noqa: F821
 EVT_DESTROY, EVT_CLICK, EVT_FG = O['EVT_DESTROY'], O['EVT_CLICK'], O['EVT_WINDOW_TO_FG']   # noqa: F821
@@ -169,18 +168,18 @@ def pages_tests(ctx):
     lay = [x.label if isinstance(x, P.Row) else x.text if isinstance(x, P.Note) else x for x in L.layout]
     expect(lay[-2:] == ['Podcasts', 'Scrobbling'],
            f'the Library page ends with a card of two rows, Podcasts and Scrobbling ({lay[-2:]})')
-    expect([(r.label, r.action, r.arg, P.row_kind(r)) for r in L.rows[-1:]] == [('Scrobbling', P.ACT_SCROBPAGE, P.SCROBBLING_PAGE_INDEX, 'value')] and P.ACT_SCROBPAGE in P.VALUE_ACTIONS and P.VALUE_INIT[P.ACT_SCROBPAGE] == 'Off'
-           and not {P.ACT_SCROBBLE, P.ACT_LB, P.ACT_LF, P.ACT_LBAUTO, P.ACT_SCROBUP} & {r.action for r in L.rows} and ST.pieces(L.layout)[-2:] == ['top', 'bot'],
+    expect([(r.label, r.action, r.arg, P.row_kind(r)) for r in L.rows[-1:]] == [('Scrobbling', P.ACT_SCROBPAGE, P.SCROBBLING_PAGE_INDEX, 'value')] and P.ACT_SCROBPAGE in P.VALUE_ACTIONS
+           and not {P.ACT_SCROBBLE, P.ACT_LB, P.ACT_LF, P.ACT_LBAUTO, P.ACT_SCROBUP} & {r.action for r in L.rows},
            'a value row (Off at rest) opening the Scrobbling page, the last row (under Podcasts); no account, upload or switch rows left on the Library page')
     slay = [x.label if isinstance(x, P.Row) else x.text if isinstance(x, P.Note) else x for x in S.layout]
-    expect(slay == ['Scrobbling', 'Saved to .scrobbler.log on the card.', 'ListenBrainz', 'Last.fm', P.GAP, 'Auto Upload', 'Upload Scrobbles', P.LB_AUTO_NOTE] and ST.pieces(S.layout) == ['single', 'top', 'bot', 'top', 'bot'],
+    expect(slay == ['Scrobbling', 'Saved to .scrobbler.log on the card.', 'ListenBrainz', 'Last.fm', P.GAP, 'Auto Upload', 'Upload Scrobbles', P.LB_AUTO_NOTE],
            f'the Scrobbling page: the switch and its note, the two accounts, Auto Upload and Upload Scrobbles with their note ({slay})')
     expect([(r.label, r.action, r.arg, P.row_kind(r)) for r in S.rows] == [('Scrobbling', P.ACT_SCROBBLE, 0, 'switch'), ('ListenBrainz', P.ACT_LB, P.LB_PAGE_INDEX, 'value'), ('Last.fm', P.ACT_LF, P.LF_PAGE_INDEX, 'value'),
                                                                            ('Auto Upload', P.ACT_LBAUTO, 0, 'switch'), ('Upload Scrobbles', P.ACT_SCROBUP, 0, 'action')] and LIB_ROWS == 5,
            'a switch, two value rows opening their pages, a switch, an action row; five rows')
-    for G, info, note, lines in ((B, P.INFO_LBACCT, P.LB_NOTE, 3), (F, P.INFO_LFACCT, P.LF_NOTE, 5)):
+    for G, info, note in ((B, P.INFO_LBACCT, P.LB_NOTE), (F, P.INFO_LFACCT, P.LF_NOTE)):
         expect([(r.label, r.action, r.arg, P.row_kind(r)) for r in G.rows] == [('Account', P.ACT_INFO, info, 'info')] and [type(x) for x in G.layout] == [P.Row, P.Note]
-               and G.layout[1].text == note and G.layout[1].lines == lines and G.wrap_notes() == 1 and ST.pieces(G.layout) == ['single'],
+               and G.layout[1].text == note,
                f'the {G.title} page: one card of one row, Account (no Token row, no Sign Out: the account is the card\'s file), and the wrapping note under it')
     expect(P.LB_AUTO_NOTE == 'Uploads when Wi-Fi is connected.' and P.ACT_LBAUTO in P.SWITCH_ACTIONS and P.ACT_SCROBBLE in P.SWITCH_ACTIONS, 'both switches are switch rows')
     expect([mod_icons.CARD_GLYPHS[k] for k in ('Scrobbling', 'ListenBrainz', 'Last.fm', 'Upload Scrobbles', 'Auto Upload')] == ['list-music', '+musicbrainz:filled', '+lastdotfm:filled', 'upload', 'clock'], 'the glyphs: list-music, the MusicBrainz and Last.fm marks (filled, one colour), upload and clock')
@@ -700,7 +699,6 @@ def last_tests(ctx):
     def rec(when='2027-01-16T09:32:05Z', res='ok', lb=12, lf=12, mode='auto', rej=0):
         return f'{when} {mode} {res}' + (f' listenbrainz={lb}' if lb is not None else '') + (f' lastfm={lf}' if lf is not None else '') + f' rejected={rej}\n'
     m = library(); expect(note(m) == BASE, f'no record: only the note ({note(m)!r})')
-    expect(P.SCROBBLING_PAGE.layout[-1].lines == 3, 'the note is a wrapping label of three lines')
     for what, line_, want in (
             ('today, both services', rec(), 'Today 09:32 \xb7 12 sent to ListenBrainz and Last.fm'),
             ('yesterday, a failure with some sent', rec('2027-01-15T09:10:00Z', 'fail', 3, None), 'Yesterday 09:10 \xb7 Failed, 3 sent to ListenBrainz'),

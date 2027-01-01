@@ -136,7 +136,6 @@ def songs_machine(songs, sort=0, albums=(), cached=True, window=0x20001000, big=
     """The page's widgets as widget structs (window > list_view > scroll_view > view_grid, and the rail, for demo's own widget_to_local), the library's songs
     [(title, artist, album, initial)], and a cover file for every album (those in cover_missing excepted)."""
     m = SongsMachine()
-    m.nav_asset = ui_asset('m1plus_songs')
     m.fs[AZRAIL_FILE] = b'1\n'   # Index Rail on: the rail tests below (the switch defaults on)
     m.window = window
     m.load_image = 0

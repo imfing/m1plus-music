@@ -107,7 +107,6 @@ def machine(ring=None, cardf=None, site=None, books=0):
         for i in range(books): m.put(f'{BR}/x{i:02d}.mp3', b'x')
         if cardf: cardf(m)
     m = PCP.page_machine(card, LVK)
-    for n in BKP.WIDGETS: m.widget(n)
     m.widgets['books_scrollview'] = m.sv
     m.px_of = {}
     m.dirs.update({BR, '/mnt/mmc/.m1plus'})

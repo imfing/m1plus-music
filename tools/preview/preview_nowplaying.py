@@ -232,14 +232,13 @@ class Painter:
     def notes_page(self, win):
         """The proposed episode notes page (the lyrics page's place while an episode plays): the info page's scrim and header (cover, title up to two lines, show, date · length), one hairline, then the notes
         wrapped by tools/pod_wrap.py (kinsoku, CJK anywhere) in the scroll area; no notes: the hint in grey."""
-        import pod_show, pod_wrap
+        import pod_wrap
         N = self.notes
         win.alpha_composite(MN.scrim_image().convert('RGBA'), MN.SCRIM[:2])   # (np_scrim.png as the build makes it)
         adv = lambda t, px: self.stb(px).layout(t)[1] if t else 0
-        font = pod_show.Font(self.font_path)
         tl, cut = MN.title_wrap(N['title'], MN.I_TEXT_W, lambda t: adv(t, MN.I_TITLE_PX))
         sh = MN.I_TITLE_LH if len(tl) > 1 else 0
-        hair, body, bottom = MN.notes_layout(N['text'], lambda par: pod_wrap.wrap_font(font, par, MN.N_PX, MN.I_W, 320), sh)
+        hair, body, bottom = MN.notes_layout(N['text'], lambda par: pod_wrap.wrap(par, [adv(c, MN.N_PX) for c in par], MN.I_W, 320, adv(pod_wrap.ELLIPSIS, MN.N_PX)), sh)
         if not body: body = [(NOTES_HINT, hair + MN.N_GAP)]      # no text: the hint, one grey line
         cv = Image.new('RGBA', (W, max(H, bottom + 12)))
         def put(x, y, t, px, rgb):

@@ -22,7 +22,6 @@ import paths  # noqa: E402
 import pod  # noqa: E402
 import pod_i18n  # noqa: E402
 import pod_pages  # noqa: E402
-import pod_ui  # noqa: E402
 import awtk_ui  # noqa: E402
 
 WORK = DEMO = BUILD = MANIFEST = PSYMS = None   # set by init()
@@ -204,9 +203,19 @@ class Ctx:
         else: self.failed += 1; print('  FAIL:', msg)
 
 
+@functools.cache
+def _tree_font():
+    from awtk_text import Ttf
+    return Ttf(os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw', 'fonts', 'default.ttf'))
+
+
+def font_width(text, px):
+    """The width of text at px in the built tree's font, as AWTK and our LVGL labels measure it."""
+    from awtk_text import awtk_width
+    return round(awtk_width(_tree_font(), text, px)) if text else 0
+
+
 O = cdefs.defines(os.path.join(ROOT, 'patch', 'offsets.inc'))   # the constants the payload is built with, so the mocks cannot drift from it
-# Cover Flow's page layout as tools/pod_ui.py builds ui/m1plus_cover.bin
-CF_FRAME_Y, CF_ALBUM_Y, CF_ALBUM_H, CF_ARTIST_Y, CF_ARTIST_H = pod_ui.cover_layout()
 
 
 def art_file(key):
@@ -2432,7 +2441,6 @@ class Machine:
     confirm_answer = None     # what the stock confirm dialog returns when a test wants a value other than Yes / No (the Songs delete's 0x14)
     mem_geometry = False      # widget_move / widget_resize also write the widget_t (stock widget_to_local reads it)
     COUNT = False             # count from the start (count()); otherwise call() has no step limit
-    nav_asset = None          # a page's built ui/*.bin: every call() then ends with its navbar's glass capsule whole (capsule_breaks)
 
     def call(self, addr, a0=0, a1=0, count=20000, a2=0, a3=0):
         self.calls = []
@@ -2446,9 +2454,6 @@ class Machine:
         self.limit = count   # enforced by _block: emu_start's own count hooks every instruction (~10x slower)
         self.u.emu_start(addr, RET)   # uncounted: no step limit; a runaway is check.py's per-test timeout
         assert self.u.reg_read(UC_MIPS_REG_PC) == RET, 'did not return to sentinel'
-        if self.nav_asset:
-            broken = capsule_breaks(self, self.nav_asset)
-            assert not broken, f'a glass capsule piece with a cut side and no piece beside it (a "|)" pill): {broken}'
         return self.u.reg_read(UC_MIPS_REG_V0)
 
     FIRE_WIN = None   # fire()'s default widget (None: the machine's window)
@@ -2805,152 +2810,12 @@ def _fsname(self, p):
 Machine.fsname = _fsname
 
 
-def live_tree(m, asset):
-    """The built page (the path of its ui/*.bin) as the window manager sees it now: every named widget with the place (widget_move / widget_resize) and the visibility / sensitivity the payload's calls left.
-    For stock_target: where does a touch go on the page as it stands?"""
-    root = asset_tree(asset)
-    def sync(n):
-        h = m.widgets.get(n.name)
-        if h is not None:
-            n.x, n.y, n.w, n.h = (m.props.get((h, k), v) for k, v in zip('xywh', (n.x, n.y, n.w, n.h)))
-            for key, bit in (('visible', F_VISIBLE), ('sensitive', F_SENSITIVE)):
-                if (h, key) in m.props: n.flags = n.flags & ~bit | (bit if m.props[(h, key)] else 0)
-        for c in n.children: sync(c)
-    for c in root.children: sync(c)
-    return root
-
-
-def touch(m, root, x, y):
-    """The name of the widget a touch at the window point (x, y) is delivered to (demo's own hit test on a live_tree)."""
-    return stock_target(m, root, x, y)[-1]
-
-
-def touch_misses(m, asset, names):
-    """[(name, what took the touch)] for the controls of `names` whose centre does not reach them on the page as it stands (live_tree): a control drawn where another widget takes the touch,
-    or inside an insensitive parent, is a button that does nothing on the device."""
-    root = live_tree(m, asset)
-    def find(n, ox, oy):
-        for c in n.children:
-            if c.name in want: where[c.name] = (ox + c.x + c.w // 2, oy + c.y + c.h // 2)
-            find(c, ox + c.x, oy + c.y)
-    want, where = set(names), {}
-    find(root, 0, 0)
-    out = [(n, None) for n in names if n not in where]
-    for n in names:
-        if n in where:
-            path = stock_target(m, root, *where[n])
-            if n not in path: out.append((n, path[-1]))
-    return out
-
-
-# The glass navbar pieces (tools/mod_icons.py, docs/modules/navbar.md) by image: which sides are cut (a slice of one capsule) and need a piece beside them.
-# A lone disc (ah_nav_np, ah_nav_back, ...) has none and is not listed.
-CAPSULE_CUT = {'left': (False, True), 'middle': (True, True), 'right': (True, False)}
-
-
-@functools.lru_cache(maxsize=None)
-def _navbar_buttons(path):
-    import mod_icons
-    pos = {**mod_icons.NAV_VIEW_POS, mod_icons.AH_NAV_RIGHT: 'right'}
-    nb = awtk_ui.parse(open(path, 'rb').read()).find('navigationbar_view')
-    return pos, tuple((c.name, c.x, c.w, c.get('visible') != 'false', c.get('style:normal:icon')) for c in (nb.children if nb else ()) if c.name)
-
-
-def ui_asset(name):
-    """The built ui/<name>.bin path, for Machine.nav_asset (None before init())."""
-    return os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui', name + '.bin') if WORK else None
-
-
-def capsule_breaks(m, asset):
-    """[(button, icon, side)] for the visible navbar buttons of the page (its built ui/*.bin) whose glass piece is cut on `side` with no visible piece flush against it that is cut
-    on the facing side: a capsule shown in part (a lone right cap is a "|)" pill). Placement, visibility and icon are the payload's (widget_move, widget_set_visible, grid_icons)."""
-    if not asset or not os.path.exists(asset): return []
-    pos, buttons = _navbar_buttons(asset)
-    shown = []
-    for name, x, w, vis, icon in buttons:
-        h = m.widgets.get(name)
-        if h is not None:
-            x, w = m.props.get((h, 'x'), x), m.props.get((h, 'w'), w)
-            vis, icon = bool(m.props.get((h, 'visible'), vis)), m.props.get((h, 'style:normal:icon'), icon)
-        if vis and icon in pos: shown.append((name, icon, x, w, CAPSULE_CUT[pos[icon]]))
-    out = []
-    for name, icon, x, w, (cut_l, cut_r) in shown:
-        if cut_l and not any(o[2] + o[3] == x and o[4][1] for o in shown): out.append((name, icon, 'left'))
-        if cut_r and not any(o[2] == x + w and o[4][0] for o in shown): out.append((name, icon, 'right'))
-    return out
-
-
-def cover_page_tree(m, asset, runtime=True):
-    """The Cover Flow page as the window manager sees it: the built asset, the runtime
-    slide_menu and touch layer in view_covers, and every visibility/sensitivity the payload set."""
-    root = asset_tree(asset)
-    for n in COVER_WIDGETS:
-        nd, h = node(root, n), m.widgets.get(n)
-        if not nd or h is None: continue
-        if (h, 'visible') in m.props:
-            nd.flags = nd.flags & ~F_VISIBLE | (F_VISIBLE if m.props[(h, 'visible')] else 0)
-        if (h, 'sensitive') in m.props:
-            nd.flags = nd.flags & ~F_SENSITIVE | (F_SENSITIVE if m.props[(h, 'sensitive')] else 0)
-    if runtime:   # and the geometry the payload's widget_move / widget_resize calls left
-        covers = node(root, 'view_covers')
-        def geo(h, d): return tuple(m.props.get((h, k), v) for k, v in zip('xywh', d)) if h else d
-        covers.x, covers.y, covers.w, covers.h = geo(m.widgets.get('view_covers'), (covers.x, covers.y, covers.w, covers.h))
-        slide = m.widgets.get('slide_menu')
-        sf = F_ENABLE | F_VISIBLE | F_SENSITIVE
-        if slide and m.props.get((slide, 'sensitive')) == 0: sf &= ~F_SENSITIVE
-        covers.children.append(Node('slide_menu', *geo(slide, (0, 0, 320, O['CF_VIEW_H'])), sf))
-        if m.widgets.get('view'):
-            covers.children.append(Node('touch_layer', *geo(m.widgets['view'], (0, 0, 320, O['CF_VIEW_H']))))
-    return root
-
-
-# Repaint, as AWTK does it: only the dirty rectangles are painted, the canvas clipped to them (canvas_begin_frame
-# 0x6489b4 -> canvas_set_clip_rect). widget_invalidate 0x66cf9c with no rectangle marks the widget's own 0, 0, w, h,
-# which widget_invalidate_default 0x678b20 carries up to the window by the widgets' x, y, unclipped by the parents.
-# The stock slide_menu marks its own rectangle when its xoffset changes (slide_menu_set_prop 0x617e94 -> 0x617dec)
-# and when its value does (slide_menu_set_value 0x617b9c, tail call at 0x617c1c). Rectangles are (x, y, w, h) in the
-# window, from the props the payload's calls left (view_covers: the asset's place unless moved, see cover_rects).
-def abs_rect(m, w):
-    x, y = m.props.get((w, 'x'), 0), m.props.get((w, 'y'), 0)
-    p = m.parent.get(w)
-    while p and p != m.window:
-        x, y = x + m.props.get((p, 'x'), 0), y + m.props.get((p, 'y'), 0)
-        p = m.parent.get(p)
-    return x, y, m.props.get((w, 'w'), 0), m.props.get((w, 'h'), 0)
-
-
-def cover_rects(m):
-    """Give view_covers its asset rectangle and the window as its parent, so abs_rect works on the page."""
-    cv = m.widgets['view_covers']
-    for k, v in zip('xywh', (0, pod_ui.COVER_Y, 320, pod_ui.COVER_FRAME_H)): m.props.setdefault((cv, k), v)
-    m.parent[cv] = m.window
-    for k, v in zip('xywh', (0, 0, 320, CLIENT_H)): m.props[(m.window, k)] = v
-
-
-def dirty_rects(m):
-    """The window rectangles the calls of the last m.call marked for repaint."""
-    slide, out = m.widgets.get('slide_menu'), []
-    for c in m.calls:
-        if c[0] == 'widget_invalidate_force': out.append(abs_rect(m, c[1]))
-        elif slide and (c[0] == 'slide_menu_set_value' or (c[0] == 'widget_set_prop_int' and c[1] == slide and c[2] == 'xoffset')):
-            out.append(abs_rect(m, slide))
-    return out
-
-
-def covered(rects, r, step=2):
-    """Whether the union of rects covers the rectangle r (sampled every step px, and its last row and column)."""
-    x0, y0, w, h = r
-    xs = sorted(set(range(x0, x0 + w, step)) | {x0 + w - 1})
-    ys = sorted(set(range(y0, y0 + h, step)) | {y0 + h - 1})
-    return all(any(a <= x < a + c and b <= y < b + d for a, b, c, d in rects) for y in ys for x in xs)
-
-
 COVER_WIDGETS = ['btn_return', 'btn_backtoplayer', 'btn_cancel', 'navigationbar_view', 'view_covers',
                  'label_album', 'label_artist', 'label_status', 'label_title', 'btn_songs']
 
 
 SORT_FILE, SORT_TMP = '/mnt/data/m1plus/albums-sort', '/mnt/data/m1plus/albums-sort.tmp'   # patch/home.h; the album order (0 Title, 1 Artist, 2 Recently Added, 3 Year)
-AZRAIL_FILE, AZHEAD_FILE = '/mnt/data/m1plus/appearance-index-rail', '/mnt/data/m1plus/appearance-headers'   # patch/home.h: the Index Rail and Section Headers switches (both on by default)
+AZRAIL_FILE = '/mnt/data/m1plus/appearance-index-rail'   # patch/home.h: the Index Rail switch (on by default)
 OLD_ORDER_FILE, OLD_ORDER_TMP = '/mnt/data/m1plus/album-order', '/mnt/data/m1plus/album-order.tmp'   # the retired Album Order setting (patch/covercache.c migrates and deletes it)
 
 
@@ -3101,16 +2966,6 @@ def artists_machine(artists=('Miles Davis', 'Nina Simone', 'Unknown Artist'), co
     m.showlist = library
     return m
 
-
-def _pos(field):
-    """The address of Cover Flow's cfpos.value (0) or cfpos.off (1); clang may split the struct (cfpos.0, cfpos.1)."""
-    return PSYMS['cfpos'] + 4 * field if 'cfpos' in PSYMS else PSYMS[f'cfpos.{field}']
-
-
-def shelf_value(m): return struct.unpack('<i', struct.pack('<I', m.word(_pos(0))))[0]
-def shelf_off(m): return struct.unpack('<i', struct.pack('<I', m.word(_pos(1))))[0]
-def put_value(m, v): m.setword(_pos(0), v)
-def put_off(m, v): m.setword(_pos(1), v)
 
 
 @functools.cache

@@ -128,15 +128,6 @@ def tone_cache_tests(expect):
     expect(len(range(n)) * 12 <= 768, 'a tone entry is 12 bytes: 768 bytes of .scratch')
 
 
-def cover_flow_tests(expect):
-    path = os.path.join(WORK, 'rootfs', 'release/assets/default/raw/ui/m1plus_cover.bin')
-    expect(not os.path.exists(path), 'm1plus_cover.bin is no longer emitted (LVGL Cover Flow)')
-    tree = pod_ui.build_page(pod_pages.COVER)
-    expect('view_tracks' not in [x.name for x in tree.walk()], 'the Cover Flow asset has no track list view any more')
-
-
-
 def run(ctx):
     stack_tests(ctx.expect)
     tone_cache_tests(ctx.expect)
-    cover_flow_tests(ctx.expect)

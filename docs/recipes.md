@@ -6,7 +6,7 @@ Every touchpoint of the common changes. Copy the precedent; read only the featur
 
 | What | Where |
 |---|---|
-| Page registry: `Page`, `Row`, `PAGE_ORDER`, `*_PAGE_INDEX`, `ACT_*`, `*_ACTIONS`, `VALUE_INIT`, `SETTING_FILES`, `INFO_*` | `tools/pod_pages.py` |
+| Page registry: `Page`, `Row`, `PAGE_ORDER`, `*_PAGE_INDEX`, `ACT_*`, `*_ACTIONS`, `SETTING_FILES`, `INFO_*` | `tools/pod_pages.py` |
 | Settings cards: generated table, values and taps, drawing | `POD_LVSET_PAGES` in `tools/pod.py`; `patch/lvset.c`; `patch/lvgl/lvcard.c` |
 | Payload build: `SOURCES`, `FUNCTIONS`, `DATA`, `POD_<X>_PAGE` (`gen_stock_h`), `--undefined=`, hooks & `check_pins` (`patch_demo`), `hook_*` | `tools/pod.py` |
 | Pinned sites and words (`<X>_SITE`, `<X>_PINS`) | `tools/pod_pins.py` |
@@ -40,15 +40,15 @@ Precedent: Buttons & Power > the swipe up to Home (`git show 97e39839`; skip its
    feature's `.c` file with `home_write_atomic` or `home_set_digit` (temp file, then rename).
 4. `patch/setfiles.c`: add `{<X>_FILE, K_CHAR}` and bump the count in the comment.
 5. `tools/pod_i18n.py`: `_t(...)` for the label and any note; `tools/mod_icons.py`: the row icon.
-6. Tests: the feature's module test, `settings/layout_tests`, `i18n`.
+6. Tests: the feature's module test, `settings/pages_tests`, `i18n`.
 7. Docs: [settings files](modules/settings-files.md), the module doc, the manual's chapter (`docs/manual/chapters/`).
 
 ## Value row and picker page
 
 Precedent: Lyrics Text Size (`ACT_LYRSIZE`, `ACT_LYRSIZESET`).
 
-- The value row's `ACT_` goes into `VALUE_ACTIONS` and `VALUE_INIT`; the picker's rows use a second
-  `ACT_..SET` in `CHECK_ACTIONS`. The picker is its own `Page` (next recipe).
+- The value row's `ACT_` goes into `VALUE_ACTIONS`; the picker's rows use a second `ACT_..SET` in
+  `CHECK_ACTIONS`. The picker is its own `Page` (next recipe).
 - `patch/m1plus.c`: add the pick definition that `pick_set_of` finds, and the value text.
 
 ## Settings page
@@ -61,11 +61,11 @@ Precedent: Lyrics Text Size (`ACT_LYRSIZE`, `ACT_LYRSIZESET`).
    - `<X>_PAGE_INDEX = page_index('m1plus_<x>')` and the parent row `Row('<Title>', ACT_PAGE, <X>_PAGE_INDEX)`.
 2. For `POD_<X>_PAGE`, add `'<X>'` to the macro tuple in `gen_stock_h`. For external callers add
    `pod_open_<x>` in `patch/m1plus.c` and `patch/home.h`.
-3. New card type: class in `tools/pod_pages.py`, height in `tools/pod_settings.py` (`item_h`), `LVP_*` branch
-   in `tools/pod.py` (`POD_LVSET_PAGES`), item in `patch/lvset.c`, drawing in `patch/lvgl/lvcard.c`.
+3. New card type: class in `tools/pod_pages.py`, `LVP_*` branch in `tools/pod.py` (`POD_LVSET_PAGES`), item
+   in `patch/lvset.c`, drawing in `patch/lvgl/lvcard.c`.
 4. Register link icons in `tools/mod_icons.py` (`CARD_GLYPHS`), strings in `tools/pod_i18n.py` and
    untranslated terms in `SAME_AS_ENGLISH` (`test/pod/i18n.py`).
-5. Update page keys in `test/pod/settings.py`. Run `lvset`, `settings/layout_tests`, `i18n`, `assets`.
+5. Update page keys in `test/pod/settings.py`. Run `lvset`, `settings/pages_tests`, `i18n`, `assets`.
 6. Preview (below). Update the module doc, [settings](modules/settings.md) "Page tree" and the manual chapter.
 
 ## LVGL page
@@ -89,7 +89,6 @@ uv run python -I tools/preview/preview_manual.py --tree work/check/release/work/
 
 `NAME` is a `SHOTS` entry in `tools/preview/manual_shots_*.py`. A new page or state gets a function under
 `@live` there (`manual_frames.settings` opens a Settings page by its key). Crop with `tools/peek.py`.
-Several older `tools/preview/preview_*.py` painters need page files that no longer exist and fail.
 
 ## Call-site hook (stock calls ours instead of a stock function)
 

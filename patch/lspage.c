@@ -163,7 +163,7 @@ int lsp_art(void *win, const struct ls_rank *r, int k, const char *path, unsigne
     return 0;
 }
 
-/* The Listening Stats card on Home (docs/modules/listens.md "Home card"): a section of the menu's Home instance (tools/pod_ui.py lsweek: pod_lsweek, by default after the Recently Played shelf (Settings > Home Screen > Sections orders it), hidden and insensitive),
+/* The Listening Stats card on Home (docs/modules/listens.md "Home card"): a section of the menu's Home instance (pod_lsweek, by default after the Recently Played shelf (Settings > Home Screen > Sections orders it), hidden and insensitive),
  * "Last 7 Days" (pod_lw_cap) over the last seven days' total (pod_lw_total, bold), seven day bars and the chevron, one BHC_W x LHC_H card bitmap (tools/lspage_model.py home_card) and the shared chevron blitted in the section's
  * EVT_BEFORE_PAINT. A tap on the card opens the Listening Stats page (on Week, this week). Shown while Settings > Home Screen > Sections > Listening Stats (LSHOME_FILE) is on and the history has a listen, whether recording is on or off.
  *

@@ -678,7 +678,6 @@ def spoken_and_settings_tests(ctx):
            'Settings > Now Playing has Status Bar switch, listed in SETTING_FILES')
     expect(('Center Info', pod_pages.ACT_NPPOS, pod_pages.NPPOS_PAGE_INDEX) in [(r.label, r.action, r.arg) for r in N.rows]
            and pod_pages.ACT_NPPOS in pod_pages.VALUE_ACTIONS
-           and pod_pages.VALUE_INIT[pod_pages.ACT_NPPOS] == 'Off'
            and [(r.label, r.action, r.arg) for r in C.rows] == [(v, pod_pages.ACT_NPPOSSET, k) for k, v in enumerate(pod_pages.NPPOS_VALUES)]
            and pod_pages.NPPOS_VALUES == ('Off', 'Track Position', 'Audio Quality')
            and pod_pages.ACT_NPPOSSET in pod_pages.CHECK_ACTIONS

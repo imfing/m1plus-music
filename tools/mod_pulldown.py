@@ -19,8 +19,8 @@ pgbar_battery shows no number there (show_text false, stock), the slider and the
 The caption boxes are 71 px wide (stock 57) around the new tile's centre (the tiles are 74 px apart, so
 3 px stay between neighbours): "Bluetooth" is 60 px at 16, so in 57 AWTK broke it as "Bluetoot/h".
   view_backlight the brightness card: a flat #1C1C1E card, radius 26, 300 x 52 at (10, 265) (stock: a 300 x 50 black pill image at y 266), holding stock's own
-                 widgets by stock's names (image0, image1, slider_backlight) laid out as the Display page's brightness card (pod_ui.bright_control): the
-                 slider's absolute y 266 .. 316 is stock's, only its x (58 .. 258) and look change
+                 widgets by stock's names (image0, image1, slider_backlight): a small sun, the slider, a large sun; the slider's absolute y 266 .. 316 is stock's,
+                 only its x (58 .. 258) and look change: a 6 px track and fill (drop_bg, drop_fg) under a white capsule thumb (pod_sl_thumb)
 The tool measures what it
 sets with the shared text model (awtk_text.StbText: truncated advances + 1 px per glyph) in the
 tree's own font, so it must run after the font step:
@@ -51,14 +51,15 @@ TILE = {18: CAPTION_PX, 16: CAPTION_PX}
 CAPTION_RGB, CAPTION_DIS_RGB = SUB_RGB, '#555555'     # secondary text; a disabled tile's caption
 PANEL_RGB, PANEL_ALPHA = '#000000', 0.92                # the dialog's background: black at this opacity (stock #141414); the cards and discs are opaque
 PANEL_BG = f'{PANEL_RGB}{round(255 * PANEL_ALPHA):02X}'
-CARD_X = 10                                             # the brightness card's x
+CARD_X, CARD_W, CARD_H = 10, 300, 52                    # the brightness card: its x and size
+SUN_PX, SUN_X, SLIDER_X, SLIDER_Y = 20, (14, 266), 48, 1   # in it: the suns, 14 px from its edges, and the slider (stock's 200 x 50)
 TILE_PX = 56                                            # the tile images: stock 50 x 50, grown round the same centres
 COLS_X, ROWS_Y = (21, 95, 169, 243), (11, 111)          # the 56 px tiles' x (stock 24 + 74 k, minus 3) and y in view_switchs (stock rows 14 and 114, 100 apart as now)
 CAP_DX, CAP_DY, CAP_H = -7, TILE_PX + 5, 36             # a caption box from its tile: 71 wide centred on it, 5 px under the disc, two rows of 16 px (CAP_MT + 16 + CAP_SPACER + 16)
 # AWTK's wrapped label (tools/mod_nowplaying.py, before LYR_DEFAULT_MARGIN) wraps to the box less margin_left / margin_right and draws a row only while it ends inside the box less
 # margin_bottom; rows are font + spacer apart (default 2, tools/pod_pins.py). Every margin defaults to 2: the captions set left, right and bottom to 0 and keep the top 2.
 CAP_MT, CAP_SPACER, CAP_MARGINS = 2, 2, ('margin_left', 'margin_right', 'margin_bottom')
-BL_Y, BL_R = 265, 26                                    # the brightness card's y in the dialog (the slider inside keeps stock's screen y 266 .. 316) and radius; it is ROW_H high, CARD_W wide, at CARD_X
+BL_Y, BL_R = 265, 26                                    # the brightness card's y in the dialog (the slider inside keeps stock's screen y 266 .. 316) and radius
 STOCK_BL = ((10, 266, 300, 50), (20, 15, 20, 20), (260, 15, 20, 20), (50, 0, 200, 50))   # stock's view_backlight and its image0, image1, slider_backlight (pinned)
 IMGS = ('img_wifiswitch', 'img_btswitch', 'img_keylockswitch', 'img_gainswitch', 'img_usbmode', 'img_outputswitch', 'img_playset', 'img_sysset')   # TILES' images, in the same order
 STOCK_X, STOCK_Y = (24, 98, 172, 246), (14, 114)        # where the stock tiles are (pinned)
@@ -154,19 +155,23 @@ def add_cards(root):
 
 def restyle_backlight(root):
     """view_backlight becomes the brightness card: stock's pill image and corner styles go, the fill is SURFACE_RGB, and the three children (kept by name, with stock's range and value) are laid out
-    by the Display page's own code (pod_ui.bright_control), so the two cannot drift."""
-    import pod_ui, pod_settings as ST
+    again."""
     bl = root.find('view_backlight')
-    kids = [bl.find(n) for n in ('image0', 'image1', 'slider_backlight')]
-    check(all(kids) and bl.children == kids and kids[2].type == 'slider', 'view_backlight is not stock\'s (image0, image1, slider_backlight)')
+    lo, hi, slider = kids = [bl.find(n) for n in ('image0', 'image1', 'slider_backlight')]
+    check(all(kids) and bl.children == kids and slider.type == 'slider', 'view_backlight is not stock\'s (image0, image1, slider_backlight)')
     check(tuple((w.x, w.y, w.w, w.h) for w in [bl] + kids) == STOCK_BL, f'view_backlight\'s stock places are not the pinned ones: {[(w.x, w.y, w.w, w.h) for w in [bl] + kids]}')
-    check(bl.get('style:normal:bg_image') == 'backlight_bg' and kids[2].get('max') in (None, '100'), 'view_backlight: unexpected stock look or slider range')
-    check((CARD_X, ST.CARD_W, ST.ROW_H) == (10, 300, 52) and BL_Y + pod_ui.BRIGHT_SLIDER_Y == STOCK_BL[0][1], 'the brightness card is not where this step puts it')
+    check(bl.get('style:normal:bg_image') == 'backlight_bg' and slider.get('max') in (None, '100'), 'view_backlight: unexpected stock look or slider range')
+    check(BL_Y + SLIDER_Y == STOCK_BL[0][1], 'the slider is not at stock\'s y')
     for key in [k for k, _ in bl.props if k.startswith('style:')]: bl.remove(key)
     for st in STATES:
         bl.set(f'style:{st}:bg_color', SURFACE_RGB); bl.set(f'style:{st}:border_width', '0'); bl.set(f'style:{st}:round_radius', str(BL_R))
-    bl.x, bl.y, bl.w, bl.h = CARD_X, BL_Y, ST.CARD_W, ST.ROW_H
-    pod_ui.bright_control(kids[0], kids[2], kids[1], 0)
+    bl.x, bl.y, bl.w, bl.h = CARD_X, BL_Y, CARD_W, CARD_H
+    for sun, x in ((lo, SUN_X[0]), (hi, SUN_X[1])): sun.x, sun.y = x, (CARD_H - SUN_PX) // 2
+    slider.x, slider.y = SLIDER_X, SLIDER_Y
+    for k, val in (('slide_with_bar', 'true'), ('bar_size', '6'), ('dragger_size', '50'), ('dragger_adapt_to_icon', 'true')): slider.set(k, val)
+    for st in ('normal', 'pressed', 'over', 'disable', 'focused'):
+        for prop, val in (('bg_color', '#00000000'), ('fg_color', '#00000000'), ('icon', 'pod_sl_thumb'), ('bg_image', 'drop_bg'), ('fg_image', 'drop_fg')): slider.set(f'style:{st}:{prop}', val)
+    slider.set('style:normal:round_radius', '6')
 
 
 def edit(root, ttf, texts, report):

@@ -1,7 +1,7 @@
 """The Podcasts episode page and its long descriptions (patch/pcnotes.c, patch/pcfeed.c, patch/podcasts.c, docs/modules/podcasts.md "Pages and controls", "The notes file").
 Parser: an item's long plain text (up to 4 KB: HTML to paragraphs, entities, CDATA, the cut on a UTF-8 boundary, the element preferred) against an independent oracle on synthetic feeds and the real
 fixtures. The notes file: its format, the atomic write, only the kept items, old notes dropped, the bounded read of one episode. The page: opened from a subscribed show, a local show and a search preview,
-its layout against tools/pod_show.py, the pill and the sheet working on it, Back keeping the list's place, the strings' widths and kinsoku, and the screen-off rule. The compiled payload runs under Unicorn."""
+the pill and the sheet working on it, Back keeping the list's place, the strings' widths and kinsoku, and the screen-off rule. The compiled payload runs under Unicorn."""
 import os, re, sys
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
@@ -10,10 +10,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'tools')
 
 
 PF, PCP = sibling('pcfeed'), sibling('podcasts')
-import pod_show, pod_i18n   # noqa: E402
+import pod_i18n   # noqa: E402
 
 NOTE_MAX = 4096
-PD = pod_show.PD
+PD = cdefs.defines(os.path.join(ROOT, 'patch', 'pcdetail.h'), known=O)
 BOUNDARY_NOT_TD = PF.BOUNDARY - {'td'}
 
 
@@ -266,14 +266,13 @@ def notes_file_tests(ctx):
 def width_tests(ctx):
     """The date line (the longest date and a year, after both badges) and the hint in the 13 languages, in the real font: one line each."""
     expect = ctx.expect
-    fnt = pod_show.Font(pod_show.font_path(WORK))
     worst = {}
     months = ('Jan %d', 'Feb %d', 'Mar %d', 'Apr %d', 'May %d', 'Jun %d', 'Jul %d', 'Aug %d', 'Sep %d', 'Oct %d', 'Nov %d', 'Dec %d')
     for loc in pod_i18n.LOCALES:
         t = pod_i18n.table_for(loc)
         tr = lambda key, *n, t=t: _fmt(pod_i18n.TEXT[key][t], n)
         dates = [tr(k, 30) + tr(', %d', 2025) for k in months] + [tr('Just now')] + [tr(k, 59) for k in ('%dm ago', '%dh ago', '%dd ago')]
-        worst[loc] = dict(date=max(fnt.width(x, 15) for x in dates), hint=fnt.width(tr('No description'), 15))
+        worst[loc] = dict(date=max(font_width(x, 15) for x in dates), hint=font_width(tr('No description'), 15))
     print('  widest per language (px):', {k: max(v[k] for v in worst.values()) for k in worst['en_US']}, 'in', {k: max(worst, key=lambda loc: worst[loc][k]) for k in worst['en_US']})
     bad = lambda k, room: [(loc, w[k]) for loc, w in worst.items() if w[k] > room]
     room = PD['PD_W'] - O['PS_BADGE_CHECK_W'] - O['PS_BADGE_DISC_W']

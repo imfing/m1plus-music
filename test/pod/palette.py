@@ -868,9 +868,9 @@ def roles_tests(ctx):
             if f.endswith(('.c', '.h', '.inc', '.py')) and not f.startswith('preview'): srcs[f'{d}/{f}'] = open(os.path.join(ROOT, d, f)).read()
     pats = {'row': (r'0x[0-9a-fA-F]{2}343333u?\b', r'#333334'), 'progress': (r'0x[0-9a-fA-F]{2}feffffu?\b', r'#FFFFFE')}
     hits = {k: [(f, m.group(0)) for f, s in srcs.items() for p in v for m in re.finditer(p, s, re.I)] for k, v in pats.items()}
-    allowed_row = {'patch/offsets.inc', 'tools/mod_theme.py', 'tools/pod_search.py', 'tools/palette.py', 'patch/palette.c'}
+    allowed_row = {'patch/offsets.inc', 'tools/mod_theme.py', 'tools/palette.py', 'patch/palette.c'}
     allowed_prog = {'tools/mod_nowplaying.py', 'tools/palette.py', 'patch/palette.c'}
-    for k, p, allowed in (('pill', r'0x[0-9a-fA-F]{2}353333u?\b|#333335', {'patch/offsets.inc', 'tools/pod_ui.py', 'tools/palette.py'}), ('qpill', r'0x[0-9a-fA-F]{2}3d3a3au?\b|#3A3A3D', {'patch/offsets.inc', 'tools/pod_ui.py', 'tools/palette.py'})):
+    for k, p, allowed in (('pill', r'0x[0-9a-fA-F]{2}353333u?\b|#333335', {'patch/offsets.inc', 'tools/palette.py'}), ('qpill', r'0x[0-9a-fA-F]{2}3d3a3au?\b|#3A3A3D', {'patch/offsets.inc', 'tools/palette.py'})):
         h = sorted({f for f, s in srcs.items() for _ in re.finditer(p, s, re.I)})
         expect(set(h) <= allowed, f'in the sources the {k} role colour is only where it is defined ({h})')
     expect({f for f, _ in hits['row']} <= allowed_row and {f for f, _ in hits['progress']} <= allowed_prog, f'in the sources the role colours are only where they are defined ({hits})')
@@ -1332,7 +1332,7 @@ def own_roles_tests(ctx):
     expect({n for n, _, _ in hits['EBEBEC']} <= {'pod_cache_fill'}, f'#EBEBEC is only an emitted own progress fill ({sorted(hits["EBEBEC"])})')
     expect(all(st == 'pressed' and a == '10' for _, st, a in hits['FFFFFD']), 'the sheet press (#FFFFFD10), when emitted, is only a pressed background')
     srcs = {f'{d}/{f}': open(os.path.join(ROOT, d, f)).read() for d in ('patch', 'tools') for f in sorted(os.listdir(os.path.join(ROOT, d))) if f.endswith(('.c', '.h', '.inc', '.py')) and not f.startswith('preview')}
-    for k, pat, allowed in (('fill', r'0x[0-9a-fA-F]{2}ecebebu?\b|#EBEBEC', {'patch/offsets.inc', 'tools/pod_ui.py', 'tools/palette.py', 'patch/palette.c'}), ('sheet', r'#FFFFFD|0x[0-9a-fA-F]{2}fdffffu?\b', {'patch/offsets.inc', 'tools/pod_ui.py', 'tools/mod_lists.py', 'tools/palette.py', 'patch/palette.c'})):
+    for k, pat, allowed in (('fill', r'0x[0-9a-fA-F]{2}ecebebu?\b|#EBEBEC', {'patch/offsets.inc', 'tools/palette.py', 'patch/palette.c'}), ('sheet', r'#FFFFFD|0x[0-9a-fA-F]{2}fdffffu?\b', {'patch/offsets.inc', 'tools/mod_lists.py', 'tools/palette.py', 'patch/palette.c'})):
         h = sorted({f for f, s in srcs.items() if re.search(pat, s, re.I)})
         expect(set(h) <= allowed, f'in the sources the {k} role colour is only where it is defined ({h})')
 

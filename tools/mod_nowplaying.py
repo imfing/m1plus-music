@@ -243,9 +243,8 @@ SHADOW_PAD, SHADOW_SIGMA, SHADOW_DY, SHADOW_ALPHA = 24, 7.0, 4, 140
 SHADOW_SIZE = ART + 2 * SHADOW_PAD
 SLIDE_H = 378                    # slide pages 0..378 hold art, title, artist, star and More; lyrics and info end at 336
 DOTS = (145, 384, 30, 4)         # 3 dots of size 4, 10 apart, centred in the window and on the times' digits (ink 382..391), where label_index sits: patch/nowplaying.c np_dots_* swaps the two
-TITLE_Y, TITLE_H, ARTIST_Y, ARTIST_H, TEXT_W = 305, 24, 329, 22, 182   # the 46 px block is centred on the star / More discs (y 310..346, centre 328)
-BTN, FAV_X, MORE_X, BTN_Y = 44, 210, 254, 306       # star and More: 44 px targets right of the text, 32 px discs in the PNGs; the More disc ends at W - M (292), as the text starts at M
-RETURN = (100, 0, 120, 44)       # the grabber pill is drawn in the button (np_grabber), over the art's top 16 px
+TEXT_W = 182
+BTN, FAV_X, MORE_X = 44, 210, 254       # star and More: 44 px targets right of the text, 32 px discs in the PNGs; the More disc ends at W - M (292), as the text starts at M
 # The close tip (patch/nowplaying.c np_tip_poll; docs/modules/lvgl-player.md "Close tip"): np_tip, a window-sized button, hidden and insensitive, sits under btn_return (the grabber stays tappable) and is
 # shown once by the payload. np_tip.png: PL_DIM black (alpha TIP_DIM, patch/common.h M1_SCRIM_COLOR) over the window but a capsule TIP_HOLE (clear) round the grabber pill, a TIP_RING
 # white ring on the capsule's edge, a light card with an up tail that points at the pill. np_tip_text is a 18 px black label in the card (the payload sets its text and the wrap).
@@ -263,7 +262,7 @@ TIP_LINES = 2                                         # a long translation takes
 # their label's top; the glyphs are centred in the row (ROW_Y + ROW_H / 2 = 421, the glyphs' centre).
 SLIDER = (M, 348, W - 2 * M, 30)  # stock 30 px target; bar_size 6 centred at y 363
 BAR = 6   # patch/offsets.inc NP_BAR; NP_BAR_SCRUB while a finger is on it (patch/nowplaying.c np_on_scrub)
-TIMES_Y, TIMES_H, TIMES_W = 379, 18, 72   # 14 px: "-0:00:00" is 8 characters (test/pod/nowplaying.py measures it)
+TIMES_Y, TIMES_H = 379, 18
 ROW_Y = 392                      # transport row 392..450, glyphs centred on 421
 ROW_H = H - ROW_Y
 SVV_H = TIMES_Y + TIMES_H        # slide_view_view ends under the times, which it parents (the row overlaps its last 5 px, on top)
@@ -485,10 +484,6 @@ def each(w, states, prop, value):
 
 def text_style(w, px, rgb, align):
     each(w, STATES, 'font_size', str(px)); each(w, STATES, 'text_color', rgb); each(w, STATES, 'text_align_h', align)
-
-def img_button(w, normal, pressed):
-    w.set('style', 'img_btn_style')
-    for st in BTN_STATES: w.set(f'style:{st}:bg_image', pressed if st == 'pressed' else normal)
 
 # main
 

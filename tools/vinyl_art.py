@@ -54,7 +54,7 @@ TAP_PX = 14                                  # a touch that travels less than th
 KEY_CELLS = {('play', 0): 0, ('play', 1): 46, ('play', 2): 92, ('play', 3): 138, ('prev', 2): 184, ('next', 2): 237}
 KEY_SHEET = (286, BAND_Y[1] - BAND_Y[0])
 
-# the text: AWTK labels of the page (tools/pod_ui.py build_vinyl_page): x, the line's vertical middle, px, colour, the label's width
+# the text: AWTK labels of the page: x, the line's vertical middle, px, colour, the label's width
 TEXT = {
     'title':  dict(x=16, y=392, px=22, rgb=(0xF4, 0xF4, 0xF6), w=280),
     'artist': dict(x=16, y=416, px=15, rgb=(0xC8, 0xC8, 0xCE), w=280),
@@ -832,12 +832,6 @@ NAMES = tuple(tname(n, t) for t in THEME_NAMES for n in THEMED) + GRAINED + SHAR
 def text_rgb(field, theme='graphite'):
     """The colour of the page's text labels (title, artist, times, status) under a theme."""
     return THEMES[theme].get('text', {}).get(field, TEXT[field]['rgb'])
-
-
-def window_bg(theme='graphite'):
-    """The window's own background (the view hides it): the theme's plinth middle."""
-    th = dict(GRAPHITE, **THEMES[theme])
-    return (0x46, 0x46, 0x48) if theme == 'graphite' else th['grad'][2]   # (Graphite's is the page asset V2.1qD installed)
 
 
 def images():

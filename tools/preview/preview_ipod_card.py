@@ -11,10 +11,10 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'test'))
 from PIL import Image, ImageDraw
-import build, preview_icons as PI, pod_ui, preview_ipod as P
+import build, preview_icons as PI, preview_ipod as P
 import coverflow as host   # test/coverflow.py: the host build and its cfg_t
 
-O = pod_ui.OFFSETS
+O = P.OFFSETS
 W, SH = 320, 240
 CX, CY, CW, CH, HDR, ROWS = (O[k] for k in ('IPCF_CARD_X', 'IPCF_CARD_Y', 'IPCF_CARD_W', 'IPCF_CARD_H', 'IPCF_CARD_HDR', 'IPCF_CARD_ROWS'))
 FY, FH = O['IPCF_FRAME_Y'], O['IPCF_FRAME_H']

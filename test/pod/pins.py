@@ -149,14 +149,9 @@ def constants_and_asset_tests(ctx):
     expect([O[k] for k in names] == [310, 3, 12, 8, 90, 8, 6, 6, 20, 15, 10, 126, 8, 6, 2], f'the tiles: 3 columns of 90 px covers (x 12, 8 apart), 8 px corners, 6 px on top, name line 20 px 6 px under, rows 126 apart ({[O[k] for k in names]})')
     expect(O['PIN_COVER'] == (O['PIN_W'] - 2 * O['PIN_MARGIN'] - (O['PIN_COLS'] - 1) * O['PIN_GAP']) // O['PIN_COLS'] and O['PIN_PITCH'] == O['PIN_COVER'] + O['PIN_TGAP'] + O['PIN_TH'] + O['PIN_ROW_GAP']
            and O['PIN_MAX'] == O['PIN_COLS'] * O['PIN_ROWS'] and O['PIN_W'] == O['SH_W'], 'the cover is what the 310 px list leaves for three columns; the pitch is cover + 6 + 20 + 10; six pins fill two rows')
-    heights = [pod_ui.PIN_H(n) for n in (1, 2)]
-    expect(heights == [130, 256] and pod_ui.PIN_HMAX == 256 and O['PIN_BOTTOM'] == 8, f'a section is 6 + rows of tiles (the last without its 10 px of row gap) + 8 px of air: 130 and 256 ({heights})')
     expect((O['PIN_STR'], O['PIN_PATH'], O['PIN_FILE_MAX']) == (H.STR, H.PATH, H.FILE_MAX) and O['PIN_MAX'] == H.MAX, 'the file model and the payload agree on the cap and the sizes')
     expect(O['PIN_FIRST_MS'] > 0 and O['PIN_TICK_MS'] > 0 and O['PIN_CHECK_MS'] == O['RC_RESOLVE_MS'], 'a one-shot before the first decode, a tick per cover, the library check after the same 5 s as Recently Played\'s resolve')
     expect(O['PIN_MARGIN'] + O['PIN_COLS'] * O['PIN_COVER'] + (O['PIN_COLS'] - 1) * O['PIN_GAP'] + O['PIN_MARGIN'] == 310, 'the margins are equal on both sides')
-
-    others = [p.key for p in pod_ui._emit_pages(pod_pages.PAGES) if any(w.name in pod_ui.PIN_NAMES for w in awtk_ui.parse(open(os.path.join(raw, 'ui', p.key + '.bin'), 'rb').read()).walk())]
-    expect(not others, f'no emitted AWTK page carries the old pins section ({others})')
 
     expect(mod_icons.RM_PIN_ICONS == (('rm_ic_pplay', 'play'), ('rm_ic_pshuffle', 'shuffle'), ('rm_ic_unpin', 'pin-off'))
            , 'the sheet\'s glyphs are Lucide play, shuffle and pin-off')
@@ -395,9 +390,6 @@ def section_tests(ctx):
         got_n, got_names, _ = home_model(m)
         expect(got_n == n and got_names == [e[3] for e in ENTRIES[:n]] and [home_kind(m, i) for i in range(n)] == [e[0] for e in ENTRIES[:n]],
                f'{n} pins: pins_home reports {n} pins with names and kinds ({got_n}, {got_names})')
-    # tile x in Python layout model: 1 or 2 pins centred, 3 or more left-aligned
-    for n, xs in ((1, [110]), (2, [61, 159]), (3, [12, 110, 208]), (4, [12, 110, 208, 12]), (5, [12, 110, 208, 12, 110]), (6, [12, 110, 208, 12, 110, 208])):
-        expect([pod_ui.pin_x(i, n) for i in range(n)] == xs, f'{n} pins: tile x {xs}')
     # a pin of stock's first playlist (id 0) is a pin like any other
     m = PH(entries=[playlist(0, 'First', (11,))]); m.begin()
     expect(home_model(m)[:2] == (1, ['First']) and home_kind(m, 0) == 'p', 'a file whose playlist pin has id 0 shows its pin')

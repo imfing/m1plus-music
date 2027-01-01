@@ -1,21 +1,23 @@
-"""The mini player pill as the payload draws it, shared by the Home bar preview (tools/preview/preview.py minibar_page) and the lock screen's mini layout
-(tools/preview/preview_lockscreen.py): the backdrop blur (the bit-exact model tools/pod_blur.py) of what is under the pill, the translucent glass image, the 36 px cover with
-rounded corners, title and artist cut to their boxes, the white play / pause and next glyphs. tools/pod_ui.py's numbers (patch/offsets.inc MB_*). Approximate, not AWTK.
+"""The mini player pill as the payload draws it, for the lock screen's mini layout (tools/preview/preview_lockscreen.py): the backdrop blur (the bit-exact model tools/pod_blur.py) of what is under the pill, the translucent glass image, the 36 px cover with
+rounded corners, title and artist cut to their boxes, the white play / pause and next glyphs. The numbers are patch/offsets.inc MB_*. Approximate, not AWTK.
 """
 import os, sys
 from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import pod_ui as U, pod_blur
+import cdefs, pod_blur
+
+O = cdefs.defines(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'patch', 'offsets.inc'))
+TITLE_PX, ARTIST_PX, ARTIST_RGB = 17, 16, (0xD0, 0xD0, 0xD0)
 
 
 def rounded_cover(art):
     """art (MB_ART px RGBA) with its MB_ART_R px corners rounded (drawn 4x and reduced)."""
     k = 4
-    mask = Image.new('L', (U.MB_ART * k, U.MB_ART * k), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, U.MB_ART * k - 1, U.MB_ART * k - 1), radius=U.MB_ART_R * k, fill=255)
+    mask = Image.new('L', (O['MB_ART'] * k, O['MB_ART'] * k), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, O['MB_ART'] * k - 1, O['MB_ART'] * k - 1), radius=O['MB_ART_R'] * k, fill=255)
     art = art.copy()
-    art.putalpha(mask.resize((U.MB_ART, U.MB_ART), Image.LANCZOS))
+    art.putalpha(mask.resize((O['MB_ART'], O['MB_ART']), Image.LANCZOS))
     return art
 
 
@@ -35,12 +37,12 @@ def draw(im, ox, oy, img, text, clip, title, artist, art, playing=True, blur=Tru
     string cut to the box; art: the cover (MB_ART px RGBA, not yet rounded)."""
     if blur: blur_under(im, ox, oy)
     im.alpha_composite(img('mb_glass'), (ox, oy))
-    im.alpha_composite(rounded_cover(art), (ox + U.MB_ART_X, oy + U.MB_ART_Y))
-    x = ox + U.MB_TEXT_X
-    text(im, x, oy + U.MB_TITLE_Y + U.MB_TITLE_H / 2, clip(title, U.MB_TITLE_PX, U.MB_TEXT_W), U.MB_TITLE_PX, None)
-    text(im, x, oy + U.MB_ARTIST_Y + U.MB_ARTIST_H / 2, clip(artist, U.MB_ARTIST_PX, U.MB_TEXT_W), U.MB_ARTIST_PX, tuple(int(U.MB_ARTIST_RGB[i:i + 2], 16) for i in (1, 3, 5)))
+    im.alpha_composite(rounded_cover(art), (ox + O['MB_ART_X'], oy + O['MB_ART_Y']))
+    x = ox + O['MB_TEXT_X']
+    text(im, x, oy + O['MB_TITLE_Y'] + O['MB_TITLE_H'] / 2, clip(title, TITLE_PX, O['MB_TEXT_W']), TITLE_PX, None)
+    text(im, x, oy + O['MB_ARTIST_Y'] + O['MB_ARTIST_H'] / 2, clip(artist, ARTIST_PX, O['MB_TEXT_W']), ARTIST_PX, ARTIST_RGB)
     play_ic = ('mb_stop' if radio else 'mb_pause') if playing else 'mb_play'
     next_ic = 'mb_next_off' if radio else 'mb_next'
-    for name, bx in ((play_ic, U.MB_PLAY_X), (next_ic, U.MB_NEXT_X)):
+    for name, bx in ((play_ic, O['MB_PLAY_X']), (next_ic, O['MB_NEXT_X'])):
         g = img(name)
-        im.alpha_composite(g, (ox + bx + (U.MB_BTN_W - g.width) // 2, oy + (U.MB_H - g.height) // 2))
+        im.alpha_composite(g, (ox + bx + (O['MB_BTN_W'] - g.width) // 2, oy + (O['MB_H'] - g.height) // 2))

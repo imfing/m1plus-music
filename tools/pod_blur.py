@@ -11,9 +11,10 @@ Usage: pod_blur.blur(get) -> {(x, y): pixel} where get(x, y) is the RGB565 pixel
 """
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import pod_ui
+import cdefs
 
-W, H, R = pod_ui.MB_W, pod_ui.MB_H, pod_ui.MB_R
+_O = cdefs.defines(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'patch', 'offsets.inc'), ['MB_W', 'MB_H', 'MB_R'])
+W, H, R = _O['MB_W'], _O['MB_H'], _O['MB_R']
 HW, HH = W // 2, H // 2
 MASK = 0x0FF3FCFF          # three 8-bit fields at 0, 10, 20
 DARK = 0x01F07C1F           # three 5-bit fields: w >> 3 of the 8-bit fields

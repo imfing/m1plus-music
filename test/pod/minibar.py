@@ -189,13 +189,6 @@ def run(ctx):
     expect = ctx.expect
     raw = os.path.join(WORK, 'rootfs', 'release/assets/default/raw')
 
-    # constants: patch/offsets.inc and tools/pod_ui.py agree
-    pairs = {'MB_X': pod_ui.MB_X, 'MB_Y': pod_ui.MB_Y, 'MB_W': pod_ui.MB_W, 'MB_H': pod_ui.MB_H, 'MB_R': pod_ui.MB_R, 'MB_GAP': pod_ui.MB_GAP,
-             'MB_PAD': pod_ui.MB_PAD, 'MB_ART': pod_ui.MB_ART, 'MB_ART_X': pod_ui.MB_ART_X, 'MB_ART_Y': pod_ui.MB_ART_Y,
-             'MB_ART_R': pod_ui.MB_ART_R, 'MB_TEXT_X': pod_ui.MB_TEXT_X, 'MB_TEXT_W': pod_ui.MB_TEXT_W, 'MB_TITLE_Y': pod_ui.MB_TITLE_Y,
-             'MB_TITLE_H': pod_ui.MB_TITLE_H, 'MB_ARTIST_Y': pod_ui.MB_ARTIST_Y, 'MB_ARTIST_H': pod_ui.MB_ARTIST_H,
-             'MB_PLAY_X': pod_ui.MB_PLAY_X, 'MB_NEXT_X': pod_ui.MB_NEXT_X, 'MB_BTN_W': pod_ui.MB_BTN_W}
-    expect(all(O[k] == v for k, v in pairs.items()), f'patch/offsets.inc MB_* equal tools/pod_ui.py ({[k for k, v in pairs.items() if O[k] != v]})')
     expect(O['MB_PLAYING'] == 2 and O['MB_TICK_MS'] == 500, 'status 2 = playing, a 500 ms tick')
     expect(O['MB_PAD'] == O['WIN_H'] - O['HOME_PAD'] - (O['MB_Y'] - O['MB_GAP']) == 64,
            'the list (to y 440) scrolled to its end, with MB_PAD of padding, has its last row end MB_GAP above the pill')
@@ -213,7 +206,7 @@ def run(ctx):
 
     # glass & glyph images
     from PIL import Image
-    dim = lambda c: tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+    artist_rgb = (0xd0,) * 3   # patch/lvgl/lvhom.c draws the artist in it
     gl = {n: Image.open(os.path.join(raw, 'images/xx', n + '.png')).convert('RGBA') for n in ('mb_glass', 'mb_glass_down')}
     kb = sum(os.path.getsize(os.path.join(raw, 'images/xx', n + '.png')) for n in gl)
     expect(all(im.size == (O['MB_W'], O['MB_H']) for im in gl.values()) and kb < 8192, f'the glass images are MB_W x MB_H, {kb} bytes together')
@@ -235,10 +228,10 @@ def run(ctx):
         for y in range(7, 49):
             for x in range(O['MB_TEXT_X'], O['MB_TEXT_X'] + O['MB_TEXT_W'], 3):
                 bg = over(im, x, y, 255)
-                worst_w, worst_a = min(worst_w, contrast((255, 255, 255), bg)), min(worst_a, contrast(dim(pod_ui.MB_ARTIST_RGB), bg))
+                worst_w, worst_a = min(worst_w, contrast((255, 255, 255), bg)), min(worst_a, contrast(artist_rgb, bg))
     print(f'  minibar glass over white: title >= {worst_w:.2f}:1, artist >= {worst_a:.2f}:1')
     expect(worst_w >= 7 and worst_a >= 4.5, f'over the worst case behind the glass (white): the white title {worst_w:.2f}:1 (>= 7), the artist {worst_a:.2f}:1 (>= 4.5)')
-    over_black = [contrast(dim(pod_ui.MB_ARTIST_RGB), over(n_, x, 28, 0)) for x in range(60, 190, 10)]
+    over_black = [contrast(artist_rgb, over(n_, x, 28, 0)) for x in range(60, 190, 10)]
     expect(min(over_black) > 9, f'and on black the artist has {min(over_black):.1f}:1')
     for icon in ('mb_play', 'mb_pause', 'mb_next'):
         expect(all(os.path.exists(os.path.join(raw, 'images/xx', n + '.png')) for n in (icon, icon + '_down')),

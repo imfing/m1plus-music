@@ -1,19 +1,16 @@
 """Search engine (patch/search.c, docs/modules/search.md): folding (case, Latin diacritics, hiragana / katakana, half and full width, NFD),
 matching (every term, any order, any field, qualities, incremental filter, Pinyin initials, Split Artists), chips and Top Results ranking/caps,
 recent search history, source search queries, favourites star and sheet actions, title matcher (search_titles_*), and LVGL entry delegation.
-The LVGL Search page itself is tested in test/pod/lvsearch.py. Helpers (RAW, ASSET, D, SC_YOFF, LIST_Y0, PY_DICT_PATH, PINYIN, search_widgets,
+The LVGL Search page itself is tested in test/pod/lvsearch.py. Helpers (RAW, D, SC_YOFF, LIST_Y0, PY_DICT_PATH, PINYIN, search_widgets,
 page_machine) are also imported by test/pod/autoeq.py, test/pod/pcfind.py and test/pod/lvsearch.py."""
-import os, re, struct
+import os, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
-import awtk_ui
 import mod_icons
-import pod_search as PS
 from awtk_text import Ttf, StbText
 
 RAW = os.path.join(WORK, 'rootfs', 'release', 'assets', 'default', 'raw')
-ASSET = os.path.join(RAW, 'ui', 'm1plus_search.bin')
 FONT = Ttf(os.path.join(RAW, 'fonts', 'default.ttf'))
-D = PS.D
+D = cdefs.defines(os.path.join(ROOT, 'patch', 'search.h'), known=O)
 ALL, ARTISTS, ALBUMS, PLAYLISTS = O['CLASS_ALL_SONGS'], O['CLASS_ARTISTS'], O['CLASS_ALBUMS'], O['CLASS_PLAYLISTS']
 SHOWLIST = pod.DATA['PDEQ_SHOWLIST'][0]
 SC_YOFF = O['SC_YOFF']
@@ -44,31 +41,20 @@ def big_record(m, album, artist, path, title, name, rid):
 def width(t, px=18): return StbText(FONT, px).layout(t)[1]
 
 
-def search_widgets(m, window=0x20003000, asset=ASSET, key='m1plus_search', list_y=None):
-    """The Search-shaped page's widgets on machine m (shared by test/pod/autoeq.py for m1plus_autoeq)."""
-    px = {}
-    page = next(p for p in pod_pages.PAGES if p.key == key)
-    for w in (awtk_ui.parse(open(asset, 'rb').read()) if os.path.exists(asset) else pod_ui.build_page(page)).walk():
-        if not w.name: continue
-        h = m.widget(w.name)
-        px[h] = int(w.get('style:normal:font_size') or 18)
-        if w.name not in ('kb_pad', 'kb_strip', 'kb_cands', 'se_scrollview'):
-            m.rect(h, w.x, w.y, w.w, w.h)
-        m.props[(h, 'visible')] = 0 if w.get('visible') == 'false' else 1
-        m.props[(h, 'sensitive')] = 0 if w.get('sensitive') == 'false' else 1
-    m.measure_w = lambda h, t: width(t, px.get(h, 18))
+def search_widgets(m, window=0x20003000):
+    """The page's window, list and content view on machine m."""
+    for n in ('se_listview', 'view_grid'): m.widget(n)
     win, lv, sv, view = m.alloc(0x80), m.widgets['se_listview'], m.alloc(0x180), m.widgets['view_grid']
     for w in (lv, view): m.u.mem_write(w, bytes(0x80))
     m.u.mem_write(sv, bytes(0x180))
-    LY = D['SE_LIST_Y'] if list_y is None else list_y
-    for w, y, h, parent in ((win, 30, 450, 0), (lv, LY, LIST_H, win), (sv, 0, LIST_H, lv), (view, 0, LIST_H, sv)):
+    for w, y, h, parent in ((win, 30, 450, 0), (lv, D['SE_LIST_Y'], LIST_H, win), (sv, 0, LIST_H, lv), (view, 0, LIST_H, sv)):
         for off, v in ((4, y), (8, 320), (0xc, h), (0x44, parent)): m.setword(w + off, v)
     m.setword(sv + 8, 310)
     m.widgets['se_scrollview'] = sv
     m.mem_geometry, m.live_scroll = True, frozenset({sv})
     m.sv, m.view, m.lv = sv, view, lv
     m.canvas = m.alloc(0x80); m.oy_canvas = m.canvas
-    m.window = window; m.windows[key] = window; m.top_main = window
+    m.window = window; m.windows['m1plus_search'] = window; m.top_main = window
     m.load_image = 0
     m.images['p_default'] = (24, 24, bytes((0x40, 0x40, 0x40, 255)) * (24 * 24))
     m.strings['album'] = 'Album'
@@ -801,9 +787,6 @@ def entry_tests(ctx):
            and pod_i18n.key_for('Search') == 'Search' and all(pod_i18n.TEXT['Search'][pod_i18n.table_for(loc)] for loc in pod_i18n.LOCALES)
            and os.path.isfile(os.path.join(mod_icons.PNG, 'pod_ic_search.png')) and mod_icons.POD_ROWS['Search'][0] == 'pod_ic_search',
            'Search is item 21 ("m"), in Extras Library group, translated with its icon')
-    src = open(os.path.join(ROOT, 'patch', 'search.h')).read()
-    expect(all(re.search(rf'#define {k}(?: \\\n\s*|\s+){re.escape(str(v))}\b', src) for k, v in D.items()),
-           'tools/pod_search.py and patch/search.h share one set of SE_* constants')
     for k in ('Top Results', 'No Results', 'Search', 'Artists', 'Albums', 'Songs', 'Playlists', 'Artist', 'Song', 'Playlist'):
         expect(k in pod_i18n.TEXT and set(pod_i18n.TEXT[k]) == set(pod_i18n.LOCALES), f'{k} translated in 13 languages')
     # Entry points delegate directly to lvsearch_open with no AWTK fallback

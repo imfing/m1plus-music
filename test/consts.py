@@ -27,8 +27,6 @@ for _h in MORE: C_ALL.update(cdefs.defines(_h, known=O))
 PA = ('PA_SIZE', 'PA_RING_N', 'PA_RING_PX', 'PA_RING_COLS', 'PA_G_Y', 'PA_G_PX', 'PA_DOTS_Y', 'PA_DOTS_PX', 'PA_BADGE_X',
       'PA_BADGE_PX', 'PA_PILL_Y', 'PA_PILLF_X', 'PA_PILLO_X', 'PA_PILLW_X', 'PA_PILLR_X', 'PA_PILL_PX', 'PA_PILLW_PX',
       'PA_FILL_A', 'PA_RING_A', 'PA_CHEV', 'PA_TILE_PX', 'PA_DL_X', 'PA_DL_Y', 'PA_DL_PX', 'PA_DL_N', 'PA_DL_COLS', 'PA_DL_ARROW', 'PA_DL_STOP')
-MB = ('MB_TITLE_Y', 'MB_TITLE_H', 'MB_ART', 'MB_ART_X', 'MB_ART_Y', 'MB_ART_R', 'MB_TEXT_X', 'MB_TEXT_W', 'MB_ARTIST_Y',
-      'MB_ARTIST_H', 'MB_PLAY_X', 'MB_NEXT_X', 'MB_BTN_W')
 DP = ('DP_TITLE_Y', 'DP_SUB_Y', 'DP_UPD_Y', 'DP_BTN_Y', 'DP_DESC_Y')
 
 ROWS = (
@@ -66,19 +64,11 @@ ROWS = (
     ('mod_nowplaying', 'NP_V_MAX', 'NP_V_MAX'),
     ('mod_nowplaying', 'NP_SAT_NUM', 'NP_SAT_NUM'),
     ('mod_nowplaying', 'NP_SAT_DEN', 'NP_SAT_DEN'),
-    # tools/pod_ui.py: navbar, list chevron, grid, mini bar titles and art
-    ('pod_ui', 'NAV_VIEW_X', 'NAV_VIEW_X'),
-    ('pod_ui', 'NAV_VIEW_W', 'NAV_VIEW_W'),
-    ('pod_ui', 'NAV_CF_W', 'NAV_CF_W'),
-    ('pod_ui', 'NAV_CF_X', 'NAV_CF_X'),
-    ('pod_ui', 'CHEV_X', 'LIST_CHEV_X'),
-    ('pod_ui', 'GRID_VIEW_H', 'GRID_VIEW_H'),
-    *[('pod_ui', n, n) for n in MB],
+    # tools/pod_ui.py: the window
+    ('pod_ui', 'SCREEN_W', 'SCREEN_W'),
+    ('pod_ui', 'WIN_H', 'WIN_H'),
     # tools/pod_dailymix.py: the detail page's vertical numbers
     *[('pod_dailymix', n, n) for n in DP],
-    # tools/pod_search.py: the rows' hairline and press colours
-    ('pod_search', 'HAIR_RGB', 'LIST_HAIR', 'rgb'),
-    ('pod_search', 'PRESS_RGB', 'LIST_PRESS', 'rgb'),
     # tools/pod_recent.py
     ('pod_recent', 'MAX', 'RC_MAX'),
     # tools/tape_art.py: the Now Playing tape picture (framebuffer px)
@@ -178,10 +168,6 @@ ROWS = (
     )],
     # tools/pod_mix.py: the hash seed
     ('pod_mix', 'FNV_SEED', 'FNV_SEED'),
-    # tools/pod_ui.py: more of the navbar, mini bar, grid (patch/grid.h) and shelf
-    *[('pod_ui', n, n) for n in (
-        'NAV_TITLE_X', 'MB_PAD', 'GRID_CELL_H', 'GRID_PITCH', 'SH_TILES', 'SH_TOP', 'SH_BOTTOM'
-    )],
 )
 
 # Known MISMATCHes (none at the time of writing): key (module, python, C) -> reason. Left unfixed on purpose.
@@ -196,11 +182,9 @@ SKIPPED = (
     ('mod_icons', 'NAV_PX = 24, SYNC_DM_PX, SWATCH_PX', 'no C define'),
     ('mod_icons', 'AH_TINT[0], AH_TINT[1], AH_TINT[3]', 'alpha rows and window height: no C define'),
     ('mod_icons', 'PA_TRACK_A, PA_TILE_R, PA_TILE_GLYPH, PA_DL_TRACK, PA_DL_STROKE, PA_DL_STOP_PX', 'no C define (the stop square\'s size is in the atlas cell)'),
-    ('mod_icons', 'CARD_PIECE (ROW_W, ROW_H, CARD_X, CARD_W, CARD_R)', 'no C define (tools/pod_settings.py geometry)'),
+    ('mod_icons', 'CARD_PIECE (ROW_W, ROW_H, CARD_X, CARD_W, CARD_R)', 'no C define'),
     ('mod_nowplaying', 'TITLE_PX, META_PX, TIMES_PX', 'font sizes, no C define'),
     ('mod_ipodrows', 'TITLE_PX, ARTIST_PX, META_PX = 22, 18, 15', 'font sizes; the offsets.inc AH_TITLE_H (22) is a height'),
-    ('pod_ui', 'CHEV_TEXT_END = 278', 'no C define'),
-    ('pod_ui', 'LIST_TITLE_PX, LIST_SUB_PX, MB_TITLE_PX, MB_ARTIST_PX', 'font sizes, no C define'),
     ('mod_battery', 'ICON_W = 22', 'the battery glyph\'s canvas; offsets.inc ICON_W (154) is a Home grid icon\'s cell'),
     ('mod_ipodrows', 'NAV_H = 44', 'the navbar builder\'s button height; offsets.inc NAV_H (50) is our navbar'),
     ('tape_art', 'SCREW_AT, PLAY_AT, REPEAT_AT', 'centres of the mark or screw; TP_SCREW_X/Y, TP_PLAY_X/Y, TP_REPEAT_X/Y are top-left corners'),
@@ -242,15 +226,15 @@ def rgb(v):
 
 
 def enum_rows():
-    """The payload's switch table (sw_tab in patch/m1plus.c) is pod_pages.SWITCH_ACTIONS but the Equalizer's switch, which its own page
+    """The payload's switch table (sw_tab in patch/m1plus.c) is pod_pages.SWITCH_ACTIONS but the playlist cover's Name on Cover, which its own page
     binds. (The ids themselves are generated into acts.h from pod_pages, so they cannot drift.) Returns (passed, [failure text])."""
     import pod_pages
     src = os.path.join(ROOT, 'patch', 'm1plus.c')
     tab = re.search(r'sw_tab\[\] = \{(.*?)\n\};', open(src, encoding='utf-8').read(), re.S)
     c_sw = sorted(getattr(pod_pages, n) for n in re.findall(r'\{(ACT_\w+),', tab.group(1))) if tab else None
-    p_sw = sorted(a for a in pod_pages.SWITCH_ACTIONS if a not in (pod_pages.ACT_PEQ_SWITCH, pod_pages.ACT_COVNAME))
+    p_sw = sorted(a for a in pod_pages.SWITCH_ACTIONS if a != pod_pages.ACT_COVNAME)
     if c_sw == p_sw: return 1, []
-    return 0, [f'switch rows: patch/m1plus.c sw_tab {c_sw} vs tools/pod_pages.py SWITCH_ACTIONS (less ACT_PEQ_SWITCH, ACT_COVNAME) {p_sw}']
+    return 0, [f'switch rows: patch/m1plus.c sw_tab {c_sw} vs tools/pod_pages.py SWITCH_ACTIONS (less ACT_COVNAME) {p_sw}']
 
 
 def main():

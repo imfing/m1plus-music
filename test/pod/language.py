@@ -112,7 +112,7 @@ def settings_tests(ctx):
            and labels[li - 1] == 'Keyboards' and labels[li + 1:] == [] and (L.key, L.title) == ('m1plus_language', 'Language') and V.layout.index(V.rows[li]) == V.layout.index(V.rows[li - 1]) + 1,
            'Settings > General > Language: a value row after Keyboards, opening our picker')
     expect([(str(r.label), r.action, r.arg) for r in L.rows] == [(n, P.ACT_LANGSET, i) for i, n in enumerate(P.LANGUAGE_NAMES)] and all(P.row_kind(r) == 'check' for r in L.rows) and len(L.rows) == 13
-           and not any(not isinstance(x, P.Row) for x in L.layout) and (P.ACT_LANG, P.ACT_LANGSET) == (150, 151) and P.ACT_LANG in P.VALUE_ACTIONS and P.ACT_LANGSET in P.CHECK_ACTIONS and P.VALUE_INIT[P.ACT_LANG] == '',
+           and not any(not isinstance(x, P.Row) for x in L.layout) and (P.ACT_LANG, P.ACT_LANGSET) == (150, 151) and P.ACT_LANG in P.VALUE_ACTIONS and P.ACT_LANGSET in P.CHECK_ACTIONS,
            'the picker: one card of 13 check rows by stock\'s word, the actions 150 and 151')
     expect(not any(r.action == P.ACT_STOCK for r in L.rows) and not any(n.split('/')[-1] == 'language_page' for n, *_ in P.STOCK_PAGES), 'no row opens a stock page')
     # the names are stock's own text, the same in every table; the keys are the page's and the English is not our own "English"
