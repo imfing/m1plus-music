@@ -32,9 +32,13 @@ Both hooks resume stock through PIC-prologue trampolines.
 - A tap starts the player first and then opens the page, so the music does not wait for the animation. If nothing
   starts, no page opens. `start_player` returns before the player moves, so the page shows the asked track for up
   to `IP_NP_PEND_MS`.
-- **Cover:** the small cover stays until stock has written the track's cover file (`np_cover_file`). Until
-  `savecover_path` names this track (`np_cover_parsed`) that file is the last track's; after `LVP_STALE_MS` it is
-  taken anyway, and `LVP_NONE_MS` decides "no cover". `np_cover_file` handles server, `/tmp` and audiobook covers.
+- **Cover:** on opening, the small cover stays until stock has written the track's cover file (`np_cover_file`). On a
+  local track change to another album while stock is still parsing (`COVER_SRC_BUSY` or `savecover_path` not yet on
+  this track), `lvp_preview` decodes that album's 168 px cache file (`cc_url`, falling back to `cc_album_rep_key`)
+  with Catmull-Rom upscaling so the cover turn and ambient fade start at once; when stock's file lands it replaces
+  the preview in place without a second turn. Same-album skips keep the already-shown sharper cover. After
+  `LVP_STALE_MS` the file is taken anyway, and `LVP_NONE_MS` decides "no cover". `np_cover_file` handles server,
+  `/tmp` and audiobook covers.
 - **Sharper cover:** where the page shows a local cover larger than stock's file (Status Bar off, Idle Display's Album
   Cover), `lvp_hi_poll` extracts one as wide as the screen from the track's own source (`LVP_HI_TMP`) on the shared
   [worker](covercache.md) and swaps it in place. Tracks with the same cover share it, or share that the source has
