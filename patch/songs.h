@@ -21,13 +21,17 @@ const char *songs_name(void *rec); /* the title, or the file name */
 /* The row's grey line in class cls; buf: room for one that is made. */
 const char *songs_sub(void *rec, int cls, char *buf, unsigned size);
 unsigned char songs_rank(void *rec, int flipped); /* the section rank in Title order */
+unsigned char songs_title_rank(void *rec, int flipped); /* the section rank in Title order with Use Sort Tags */
 void songs_reverse(void *list); /* Z-A */
 void songs_reverse_from(void *list, unsigned from); /* reverse [from .. n-1] in place */
 /* The orders of a genre's songs and Hi-Res. By artist and by album, an album's songs stay in disc and track order.
  * SONGS_BY_YEAR is used by playlist sort too; SONGS_BY_CREATED by a server's songs. */
 enum { SONGS_BY_TITLE, SONGS_BY_ARTIST, SONGS_BY_ALBUM, SONGS_ORDERS, SONGS_BY_YEAR = SONGS_ORDERS, SONGS_BY_CREATED };
-int songs_sort(void *list, int by, int rev); /* the stock list in place; 1 when complete, 0 when degraded / OOM */
-int songs_sort_from(void *list, unsigned from, int by, int rev); /* [from .. n-1] in place */
+int songs_sort(void *list, int by, int rev); /* the stock list in place (with Use Sort Tags); 1 when complete */
+int songs_sort_src(void *list, int by,
+                   int rev); /* a library source's list in place (no local sort tags); 1 when complete */
+int songs_sort_src_from(void *list, unsigned from, int by,
+                        int rev); /* [from .. n-1] in place (no local sort tags); 1 when complete */
 /* Local playlist sort: resolves real disc numbers from songtable (playlist rows store pl_id in REC_DISC). 1 when complete. */
 int songs_sort_playlist(void *list, int by, int rev, int pl_id);
 /* Song `at` (-1: a random one) and the list as the queue, then `open`; 0 when it started. */

@@ -46,6 +46,12 @@ unsigned char songs_rank(void *rec, int flipped) {
     return (unsigned char)k;
 }
 
+unsigned char songs_title_rank(void *rec, int flipped) {
+    int k = az_rank_of(cc_name_initial(st_title(sg_name(rec))));
+    if (flipped) k = az_flip_rank(k);
+    return (unsigned char)k;
+}
+
 /* The stock list in the other order, in place: the records (REC_SIZE bytes, as the queue reversal of so_play_dir and the shuffle's swaps) are exchanged. */
 void songs_reverse_from(void *list, unsigned from) {
     unsigned n = list ? deque_size(list) : 0, i;
@@ -67,6 +73,7 @@ static int *sg_disc __attribute__((section(".scratch")));
 static unsigned sg_n __attribute__((section(".scratch")));
 static int sg_asc __attribute__((section(".scratch")));
 static int sg_by __attribute__((section(".scratch"))), sg_rev __attribute__((section(".scratch")));
+static int sg_tags __attribute__((section(".scratch")));
 
 static int sg_disc_row(void *arg, int argc, char **argv, char **names) {
     int id, disc;
@@ -126,8 +133,18 @@ static void sg_load_discs(int pl_id, unsigned n) {
 
 static const char *sg_text(const void *ctx, unsigned i) {
     void *const *rec = (void *const *)ctx;
-    if (sg_by == SONGS_BY_TITLE) return sg_name(rec[i]);
-    return i & 1 ? st_album(cc_str(rec[i / 2], REC_ALBUM)) : st_person(cc_str(rec[i / 2], REC_ARTIST));
+    if (sg_by == SONGS_BY_TITLE) {
+        const char *t = sg_name(rec[i]);
+        return sg_tags ? st_title(t) : t;
+    }
+    if (i & 1) {
+        const char *al = cc_str(rec[i / 2], REC_ALBUM);
+        return sg_tags ? st_album(al) : al;
+    }
+    {
+        const char *ar = cc_str(rec[i / 2], REC_ARTIST);
+        return sg_tags ? st_person(ar) : ar;
+    }
 }
 
 /* Names a and b by their keys, one that is not there last in either direction. */
@@ -173,7 +190,7 @@ static int sg_cmp(unsigned a, unsigned b) {
     return d ? d : a < b ? -1 : a > b;
 }
 
-static int sg_sort(void *list, unsigned from, int by, int rev, int pl_id) {
+static int sg_sort(void *list, unsigned from, int by, int rev, int pl_id, int tags) {
     unsigned total = list ? deque_size(list) : 0, n = from < total ? total - from : 0, i, *v;
     char tmp[REC_SIZE];
     int need_keys = by != SONGS_BY_YEAR && by != SONGS_BY_CREATED;
@@ -184,11 +201,11 @@ static int sg_sort(void *list, unsigned from, int by, int rev, int pl_id) {
     sg_rec = calloc(n, sizeof *sg_rec);
     sg_key = (const char **)0;
     sg_disc = (int *)0;
-    sg_by = by, sg_rev = rev;
+    sg_by = by, sg_rev = rev, sg_tags = tags;
     if (v && sg_rec) {
         for (i = 0; i < n; ++i) v[i] = i, sg_rec[i] = deque_at(list, from + i);
         if (need_keys) {
-            if (by != SONGS_BY_TITLE) st_ok = st_begin();
+            if (tags) st_ok = st_begin();
             sg_key = cc_name_keys(by == SONGS_BY_TITLE ? n : 2 * n, sg_text, sg_rec);
         }
         if (need_discs && (!need_keys || sg_key)) sg_load_discs(pl_id, n);
@@ -218,9 +235,10 @@ static int sg_sort(void *list, unsigned from, int by, int rev, int pl_id) {
     return ok;
 }
 
-int songs_sort(void *list, int by, int rev) { return sg_sort(list, 0, by, rev, -1); }
-int songs_sort_from(void *list, unsigned from, int by, int rev) { return sg_sort(list, from, by, rev, -1); }
-int songs_sort_playlist(void *list, int by, int rev, int pl_id) { return sg_sort(list, 0, by, rev, pl_id); }
+int songs_sort(void *list, int by, int rev) { return sg_sort(list, 0, by, rev, -1, 1); }
+int songs_sort_src(void *list, int by, int rev) { return sg_sort(list, 0, by, rev, -1, 0); }
+int songs_sort_src_from(void *list, unsigned from, int by, int rev) { return sg_sort(list, from, by, rev, -1, 0); }
+int songs_sort_playlist(void *list, int by, int rev, int pl_id) { return sg_sort(list, 0, by, rev, pl_id, 1); }
 
 /* What a genre's stock row tap leaves in the browsing record (@0x53784c): classinfo[0] = 0xff09, the name (0x80 bytes, cut as snprintf cuts it) at + 0x30d, the byte + 0xc. */
 static void sg_genre_info(const char *name, int unknown) { songs_genre_record(name, unknown); }

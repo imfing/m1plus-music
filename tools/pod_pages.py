@@ -1056,7 +1056,7 @@ EXTRASCFG_PAGE = Page('m1plus_extrascfg', 'm1plus_extrascfg_page', 'Extras', kin
 # Settings > Library: one card of Update Library (our page, as the Update Library item), Rebuild Covers (the stock confirm dialog, then Home's cover build extracts every
 # cover again), then the List Navigation card (Index Rail and Section Headers, the A-Z lists of patch/azlist.c), Cover Flow's Landscape switch (the album order is the Albums "..." card's),
 # and the last card of two rows: Podcasts (opens the Podcasts page) and Scrobbling (On or Off), which opens the Scrobbling page.
-SORTTAGS_NOTE = 'Orders artists and albums by their sort tags. Run Update Now once to read them.'
+SORTTAGS_NOTE = 'Orders artists, albums and songs by their sort tags. Run Update Now once to read them.'
 LIBRARY_PAGE = Page('m1plus_library', 'm1plus_library_page', 'Library', layout=[
     Row('Update Library', ACT_PAGE, LIBUPDATE_PAGE_INDEX),
     Row('Rebuild Covers', ACT_REBUILD),

@@ -133,13 +133,13 @@ Enable **Settings → Library → Split Genres** to list multi-genre tags such a
 
 ## Sort tags
 
-Artists and albums written in Chinese characters are filed by their Chinese reading, so 米津玄師 is under M. If your files carry sort tags, turn on **Settings → Library → Use Sort Tags** (off by default) to order them by those tags instead.
+Artists, albums and song titles written in Chinese characters are filed by their Chinese reading, so 米津玄師 is under M. If your files carry sort tags, turn on **Settings → Library → Use Sort Tags** (off by default) to order them by those tags instead.
 
 1. Run **Extras → Update Library → Update Now** once, so the player reads the tags.
 2. Turn on **Use Sort Tags** and reopen the page: an artist tagged `Yonezu Kenshi` or `よねづけんし` moves to Y.
 
-- The tags are `ARTISTSORT`, `ALBUMARTISTSORT` and `ALBUMSORT` (`TSOP`, `TSO2` and `TSOA` in MP3 files). They set the order and section letters in Artists, Album Artists, Albums and Cover Flow; the names you see stay the same.
-- Names without a sort tag keep their place, and `Bowie, David` files under B. The Songs, Genres and Composers lists and Subsonic libraries do not use sort tags.
+- The tags are `ARTISTSORT`, `ALBUMARTISTSORT`, `ALBUMSORT` and `TITLESORT` (`TSOP`, `TSO2`, `TSOA` and `TSOT` in MP3 files). They set the order and section letters in Artists, Album Artists, Albums, Cover Flow and Songs, as well as songs inside a genre, Hi-Res and local playlists; the names you see stay the same.
+- Turning **Use Sort Tags** on also switches Songs' Title order to the same name order as Artists and Albums (ignoring a leading "The", filing Japanese kana under their romaji letters and sorting numbers by value), so untagged songs follow that order too. Names without a sort tag in Artists and Albums keep their place, and `Bowie, David` files under B. The Genres and Composers lists, Search and server libraries do not use sort tags.
 - After editing tags, run **Update Library** and reopen the page.
 
 ## Multi-select mode

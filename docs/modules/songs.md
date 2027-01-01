@@ -48,7 +48,9 @@ so stock and `config.ini` stay consistent.
 
 **Z-A is the stock list reversed in place** (`songs_reverse`), so rows, Select, Delete, Add and the row menu use
 the order shown. The play queue comes from `loadSongList` in stock order, so `so_play_dir` reverses it the same
-way. After a restart the memory-playback record resumes in stock order.
+way. With [Use Sort Tags](sorttags.md) on, Title order sorts the stock list in place (`songs_sort`, using our name order
+from [artists](artists.md), ignoring a leading "The"), plays as shown (`songs_list_t.own`), and takes its section
+letters from `songs_title_rank`. After a restart the memory-playback record resumes in stock order.
 
 ### Albums and Songs
 

@@ -1,8 +1,8 @@
 /* Sort tags (patch/sorttags.h, docs/modules/sorttags.md).
  *
  * Stock's scan keeps no sort names. Its insert path reads a file's tags with toolsGetMusicInfo, which opens the file with TagLib: st_scan_info stands in for that call and st_tag_close for the
- * taglib_file_free at its end, where the file is still open and the names are already in the caller's record. TagLib's property map gives one key per sort tag for every format (ID3v2 TSOP / TSO2 / TSOA,
- * MP4 soar / soaa / soal, Vorbis ARTISTSORT / ALBUMARTISTSORT / ALBUMSORT). Demo does not import the property calls: they are found from its bound slot of taglib_file_new, as patch/shuffle.c
+ * taglib_file_free at its end, where the file is still open and the names are already in the caller's record. TagLib's property map gives one key per sort tag for every format (ID3v2 TSOP / TSO2 / TSOA / TSOT,
+ * MP4 soar / soaa / soal / sonm, Vorbis ARTISTSORT / ALBUMARTISTSORT / ALBUMSORT / TITLESORT). Demo does not import the property calls: they are found from its bound slot of taglib_file_new, as patch/shuffle.c
  * cstl_pop_back finds deque_pop_back. toolsGetMusicInfo also runs for the player, on another thread: only a call below st_scan_info's own stack frame is the scan's.
  */
 #include "offsets.inc"
@@ -15,12 +15,13 @@
 
 #define ST_MAGIC 0x4e53314du /* "M1SN" */
 #define ST_HDR 16
-#define ST_MAX 32768u /* entries */
-#define ST_POOL (1024u * 1024u) /* bytes of sort names */
+#define ST_MAX 65536u /* entries */
+#define ST_POOL (2048u * 1024u) /* bytes of sort names */
 #define ST_NAME 96u /* a sort name is cut here (on a character) */
 #define ST_FRAME 0x400u /* toolsGetMusicInfo's frame (0x150) and st_tag_close's, with room */
 #define ST_PERSON 1u
 #define ST_ALBUM 2u
+#define ST_TITLE 3u
 
 typedef struct {
     unsigned h1, h2; /* two FNV-1a of the kind and the name, ASCII case folded (the library groups names NOCASE) */
@@ -136,6 +137,7 @@ static const char *st_name(unsigned kind, const char *name) {
 
 const char *st_person(const char *name) { return st_name(ST_PERSON, name); }
 const char *st_album(const char *name) { return st_name(ST_ALBUM, name); }
+const char *st_title(const char *name) { return st_name(ST_TITLE, name); }
 
 /* The scan: names in the order met, the first sort name of a name wins. slot is an open-addressed index of ent (entry + 1). */
 static struct {
@@ -270,26 +272,27 @@ static unsigned st_count(char **v) {
     return n;
 }
 
-/* The open file's sort tags. A file whose names are all known asks TagLib for nothing; one with no sort tag costs one property map. A field of several values (ARTIST twice, ARTISTSORT twice) also
+/* The open file's sort tags. A file whose artist, album and title are all already seen asks TagLib for nothing; otherwise one property map is read. A field of several values (ARTIST twice, ARTISTSORT twice) also
  * gives each name its own sort name, for Split Artists; the joined field sorts by the first. */
 static void st_tags(void *file) {
-    static const char *const tag[3] = {"ARTISTSORT", "ALBUMARTISTSORT", "ALBUMSORT"};
+    static const char *const tag[4] = {"ARTISTSORT", "ALBUMARTISTSORT", "ALBUMSORT", "TITLESORT"};
     static const char *const field[2] = {"ARTIST", "ALBUMARTIST"};
-    const char *name[3];
+    static const unsigned kind[4] = {ST_PERSON, ST_PERSON, ST_ALBUM, ST_TITLE};
+    const char *name[4];
     unsigned want = 0, have = 0, i, k, n;
     const st_prop_t *p;
     char **v, **names;
     name[0] = st_new.info + TAGINFO_ARTIST, name[1] = st_new.info + TAGINFO_ALBUM_ARTIST,
-    name[2] = st_new.info + TAGINFO_ALBUM;
+    name[2] = st_new.info + TAGINFO_ALBUM, name[3] = st_new.info + TAGINFO_TITLE;
     if (st_new.bad || !(p = st_props())) return;
-    for (k = 0; k < 3; ++k)
-        if (*name[k] && sc_want(k == 2 ? ST_ALBUM : ST_PERSON, name[k])) want |= 1u << k;
+    for (k = 0; k < 4; ++k)
+        if (*name[k] && sc_want(kind[k], name[k])) want |= 1u << k;
     if (!want || st_new.bad || !(v = p->keys(file))) return;
     for (i = 0; v[i]; ++i)
-        for (k = 0; k < 3; ++k)
+        for (k = 0; k < 4; ++k)
             if (!strcmp(v[i], tag[k])) have |= 1u << k;
     p->free(v);
-    for (k = 0; k < 3; ++k) {
+    for (k = 0; k < 4; ++k) {
         if (!(want & have & 1u << k) || !(v = p->get(file, tag[k]))) continue;
         n = st_count(v);
         if (k < 2 && n > 1 && (names = p->get(file, field[k]))) {
@@ -297,7 +300,7 @@ static void st_tags(void *file) {
                 for (i = 0; i < n; ++i) sc_name(ST_PERSON, names[i], v[i]);
             p->free(names);
         }
-        if (n) sc_name(k == 2 ? ST_ALBUM : ST_PERSON, name[k], v[0]);
+        if (n) sc_name(kind[k], name[k], v[0]);
         p->free(v);
     }
 }

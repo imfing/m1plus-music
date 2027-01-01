@@ -87,8 +87,8 @@ static struct {
     void *albums;
     unsigned db[PL_SIG]; /* the database as the albums were read, for a list with an albums view */
     unsigned ldb[LIB_DB_SIG]; /* database signature when the song list was last read */
-    unsigned st_sig[4]; /* sort-names header signature when a playlist was sorted by Artist/Album */
-    int ldb_ok;
+    unsigned st_sig[4]; /* sort-names header signature when a local list was sorted with Sort Tags */
+    int ldb_ok, st_ok, st_on;
     unsigned fav_epoch; /* fs_epoch() when the song list was last read */
     cc_recent_t covers;
     az_t az; /* its sections only: no widget of it exists here */
@@ -185,19 +185,25 @@ static int lsg_changes(void) {
            lsg.l.cls == CLASS_PLAYLIST_SONGS;
 }
 static int lsg_uses_sort_tags(void) {
-    return lsg_playlist() && !lsg.s.src && !lsg.adding && !lsg.editing &&
-           (lsg.pl_sort == PL_SORT_ARTIST || lsg.pl_sort == PL_SORT_ALBUM);
+    if (lsg.s.src || lsg.rv) return 0;
+    if (lsg_lib()) return lsg.sort == 0;
+    if (lsg_sorts()) return lsg.by == SONGS_BY_TITLE || lsg.by == SONGS_BY_ARTIST || lsg.by == SONGS_BY_ALBUM;
+    if (lsg_playlist() && !lsg.adding && !lsg.editing)
+        return lsg.pl_sort == PL_SORT_TITLE || lsg.pl_sort == PL_SORT_ARTIST || lsg.pl_sort == PL_SORT_ALBUM;
+    return 0;
+}
+static int lsg_st_moved(void) {
+    unsigned st[4];
+    if (!lsg_uses_sort_tags() || !lsg.count) return 0;
+    if (!lsg.st_ok || st_setting() != lsg.st_on) return 1;
+    st_sig(st);
+    return st[0] != lsg.st_sig[0] || st[1] != lsg.st_sig[1] || st[2] != lsg.st_sig[2] || st[3] != lsg.st_sig[3];
 }
 /* Whether a list whose table can change while covered (Favorites, Recently/Most Played, Playlist) needs a re-query. */
 static int lsg_list_moved(void) {
-    unsigned db[LIB_DB_SIG], st[4];
+    unsigned db[LIB_DB_SIG];
     if (!lsg_changes()) return 0;
     if (lsg.l.cls == CLASS_FAV && fs_epoch() != lsg.fav_epoch) return 1;
-    if (lsg_uses_sort_tags()) {
-        st_sig(st);
-        if (st[0] != lsg.st_sig[0] || st[1] != lsg.st_sig[1] || st[2] != lsg.st_sig[2] || st[3] != lsg.st_sig[3])
-            return 1;
-    }
     return !lsg.ldb_ok || !lib_db_sig(db) || !lib_db_same(db, lsg.ldb);
 }
 static int lsg_flipped(void) { return lsg_lib() && lsg.rev && lsg.sort < 3; }
@@ -822,7 +828,7 @@ static int lsg_read(void) {
     lsg.m.line = lsg.m.line_icon = (const char *)0, lsg.m.link = (const char *)0;
     lsg.az.nsec = lsg.az.years = lsg.az.nrail = 0;
     if (lsg.rv) {
-        lsg.ldb_ok = 0;
+        lsg.ldb_ok = lsg.st_ok = 0;
         if (lsg_src_dl()) lsrc_mark(&lsg.s), lsg.td_dlq = lsg_td_dl() ? tda_dl_queued() : sba_dl_pending();
         n = lsg_read_albums();
         nomem = !lsg_src_dl() && !lsg.valb;
@@ -830,7 +836,7 @@ static int lsg_read(void) {
     } else {
         const lib_src_t *src = lsg.s.src;
         unsigned ldb[LIB_DB_SIG], st_cur[4] = {0, 0, 0, 0};
-        int ldb_ok = 0, sort_ok = 1;
+        int ldb_ok = 0, sort_ok = 1, title_sorted = 0, st_on = 0;
         unsigned fe = fs_epoch();
         lsg_free_albums();
         if (src) { /* completeness is read before the list: one read after "complete" is the whole one */
@@ -850,11 +856,20 @@ static int lsg_read(void) {
         }
         if (list) n = deque_size(list);
         if (lsg.dlq < 0 || lsg.dlq > (int)n) lsg.dlq = 0;
-        if (list && lsg_flipped()) songs_reverse(list);
+        if (list && lsg_uses_sort_tags()) st_on = st_setting(), st_sig(st_cur);
+        if (list && lsg_lib() && lsg.sort == 0 && st_on) {
+            if (st_begin()) {
+                sort_ok = songs_sort(list, SONGS_BY_TITLE, lsg.rev);
+                title_sorted = sort_ok;
+            } else
+                sort_ok = 0;
+        }
+        if (list && lsg_flipped() && !title_sorted) songs_reverse(list);
         if (list && lsg_sorts()) {
             unsigned from = lsg_sb_dl() ? (unsigned)lsg.dlq : 0;
             if (lsg.by != LSG_BY_ADDED)
-                songs_sort_from(list, from, lsg.by, lsg.byrev);
+                sort_ok =
+                    src ? songs_sort_src_from(list, from, lsg.by, lsg.byrev) : songs_sort(list, lsg.by, lsg.byrev);
             else if (lsg_sb_dl() ? !lsg.byrev
                                  : lsg.byrev) /* TIDAL is newest first; Subsonic manifest is oldest first */
                 songs_reverse_from(list, from);
@@ -878,28 +893,26 @@ static int lsg_read(void) {
                     static const int pl_by[PL_SORT_COUNT] = {0, SONGS_BY_TITLE, SONGS_BY_ARTIST, SONGS_BY_ALBUM,
                                                              SONGS_BY_YEAR};
                     if (lsg.s.src)
-                        songs_sort(list, pl_by[lsg.pl_sort], lsg.pl_rev);
-                    else {
-                        if (lsg_uses_sort_tags()) st_sig(st_cur);
+                        songs_sort_src(list, pl_by[lsg.pl_sort], lsg.pl_rev);
+                    else
                         sort_ok = songs_sort_playlist(list, pl_by[lsg.pl_sort], lsg.pl_rev, lsg.l.pl_id);
-                    }
                 }
             }
         }
         if (lsg_src_songs() && list) {
             if (lsg.pl_sort == PL_SORT_ORDER) {
                 if (lsg_sb_songs())
-                    songs_sort(list, SONGS_BY_CREATED, lsg.pl_rev);
+                    songs_sort_src(list, SONGS_BY_CREATED, lsg.pl_rev);
                 else if (lsg.pl_rev)
                     songs_reverse(list);
             } else if (lsg.pl_sort == PL_SORT_TITLE)
-                songs_sort(list, SONGS_BY_TITLE, lsg.pl_rev);
+                songs_sort_src(list, SONGS_BY_TITLE, lsg.pl_rev);
             else if (lsg.pl_sort == PL_SORT_ARTIST)
-                songs_sort(list, SONGS_BY_ARTIST, lsg.pl_rev);
+                songs_sort_src(list, SONGS_BY_ARTIST, lsg.pl_rev);
             else if (lsg.pl_sort == PL_SORT_ALBUM)
-                songs_sort(list, SONGS_BY_ALBUM, lsg.pl_rev);
+                songs_sort_src(list, SONGS_BY_ALBUM, lsg.pl_rev);
         }
-        lsg.l.own = lsg_sorts() ||
+        lsg.l.own = title_sorted || lsg_sorts() ||
                     (lsg_playlist() && !lsg.s.src && !lsg.editing && (lsg.pl_sort != PL_SORT_ORDER || lsg.pl_rev));
         {
             int src_az = lsg_src_songs() && lsg.pl_sort == PL_SORT_TITLE;
@@ -909,16 +922,20 @@ static int lsg_read(void) {
         if (ranked) rank = calloc(n, 1);
         for (i = 0; i < n; ++i) {
             void *r = deque_at(list, i);
-            unsigned k = ranked ? songs_rank(r, az_flip) : 0, sk[2];
+            unsigned k = ranked ? (title_sorted ? songs_title_rank(r, az_flip) : songs_rank(r, az_flip)) : 0, sk[2];
             if (rank) rank[i] = (unsigned char)k;
             so_song_key(r, sk);
             sig = ((sig ^ cc_album_key(r)) * FNV_PRIME ^ k) * FNV_PRIME;
             sig = ((sig ^ sk[0]) * FNV_PRIME ^ sk[1]) * FNV_PRIME;
         }
         if (ranked && !rank) nomem = 1;
+        if (!src && list && !nomem && sort_ok) {
+            memcpy(lsg.st_sig, st_cur, sizeof lsg.st_sig);
+            lsg.st_on = st_on, lsg.st_ok = 1;
+        } else
+            lsg.st_ok = 0;
         if (!src && ldb_ok && list && !nomem && sort_ok) {
             memcpy(lsg.ldb, ldb, sizeof lsg.ldb);
-            memcpy(lsg.st_sig, st_cur, sizeof lsg.st_sig);
             lsg.ldb_ok = 1;
         } else
             lsg.ldb_ok = 0;
@@ -1833,7 +1850,7 @@ static void lsg_act(int what, int arg) {
             shuffle_play(0);
             if (!lsg_valid()) {
                 void *cur = *(void **)PDEQ_SHOWLIST;
-                if (!lsg_flipped() && cur && deque_size(cur) == lsg.count)
+                if (!lsg_flipped() && !lsg.l.own && cur && deque_size(cur) == lsg.count)
                     lsg.list = cur, lsg.first = lsg.count ? deque_at(cur, 0) : (void *)0, lsg.art.list = cur;
                 else if (!lsg_read())
                     lvs_empty(&lsg.art);
@@ -1989,7 +2006,7 @@ static void lsg_again(void) {
     if (lsg.s.src) {
         lsrc_front(&lsg.s, lsg.m.side ? &lsg.art : (lvs_t *)0);
         lvl_redraw();
-    } else if (lsg.dirty || lsg.renamed || lsg_list_moved() || sort != lsg.sort ||
+    } else if (lsg.dirty || lsg.renamed || lsg_list_moved() || lsg_st_moved() || sort != lsg.sort ||
                (lsg.rv ? !lsg.m.count || lsg_moved() /* (none: it may have been the memory) */
                        : lsg.count && !lsg_valid())) {
         lsg.dirty = 0;
