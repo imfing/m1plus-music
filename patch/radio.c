@@ -1181,6 +1181,7 @@ int rd_start_player(void) {
     }
     rd.owns = 0; /* local music takes the mini bar back */
     so_started(); /* a new song: a run of missing files that was over lets the idle pass go again (patch/songops.c) */
+    pc_speed_sync(); /* spoken-audio speed applied (or music speed restored) before hciplayer opens the track */
     if (td_start_player()) {
         sbc_left();
         return 1;

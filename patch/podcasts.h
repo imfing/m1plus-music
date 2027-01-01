@@ -146,7 +146,11 @@ int pc_speed_set(unsigned show, int mode);
 /* Per-show episode order: 0 newest first (the default), 1 oldest first (.m1plus/podcasts/order). pc_order_set saves at once (0 when it could not be written). */
 int pc_order_get(unsigned show);
 int pc_order_set(unsigned show, int order);
-void pc_speed_apply(unsigned show); /* before an episode starts: the show's mode into playspeed_mode and the player */
+void pc_speed_apply(unsigned show); /* the show's mode into playspeed_mode and the player */
+void pc_speed_sync(
+    void); /* Hook 16 (rd_start_player): apply spoken speed or restore music speed before hciplayer opens the track */
+int pc_speed_override(void); /* 1 while a spoken-audio speed override is active over the user's music speed */
+int pc_speed_differs(const char *path); /* 1 when path's target speed differs from playspeed_mode */
 unsigned pc_show_of(const char *path); /* pc_hash of the show folder name inside a podcast path, 0 for another path */
 /* An episode's show-folder picture as "file://<path>" in url (size), NULL for another path or a show with none usable (the Queue page's episode covers). */
 const char *pc_show_cover(const char *path, char *url, unsigned size);

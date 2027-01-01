@@ -98,11 +98,13 @@ def helpers_tests(ctx):
     # bk_speed_word and bk_speed_cycle
     key = pc_hash('audiobooks/Gamma')
     expect(u8(m.call(PSYMS['bk_speed_word'], a0=key, count=200000)) == '1×', 'default speed is 1×')
+    m.play([m.record(path='/mnt/mmc/Music/a.flac')], 0); m.speeds = []
     seen = []
     for _ in range(4):
         m.call(PSYMS['bk_speed_cycle'], a0=key, count=4000000)
         seen.append((u8(m.call(PSYMS['bk_speed_word'], a0=key, count=200000)), m.call(PSYMS['pc_speed_get'], a0=key, count=200000)))
     expect(seen == [('1.25×', 1), ('1.5×', 2), ('2×', 3), ('1×', 0)], f'bk_speed_cycle cycles 1.25× 1.5× 2× 1× ({seen})')
+    expect(m.speeds == [] and m.word(pod.DATA['PLAYSPEED_MODE'][0]) == 0, 'bk_speed_cycle while music plays does not touch player speed')
     expect(m.call(PSYMS['pc_speed_get'], a0=pc_hash('audiobooks/Alpha'), count=200000) == 0, 'another book keeps its own speed')
     # bk_dl_kind, bk_dl_sig, bk_book_playing
     expect(m.call(PSYMS['bk_dl_kind'], a0=key, count=200000) == 0 and m.call(PSYMS['bk_dl_sig'], count=200000) == 0, 'idle download state and sig')
@@ -110,6 +112,8 @@ def helpers_tests(ctx):
     expect(m.call(PSYMS['bk_book_playing'], a0=alpha, count=200000) == 0, 'nothing playing: bk_book_playing 0')
     m.track(part_path('Alpha', 'Part 2.mp3'))
     expect(m.call(PSYMS['bk_book_playing'], a0=alpha, count=200000) == 1 and m.call(PSYMS['bk_book_playing'], a0=key, count=200000) == 0, 'playing Alpha part: bk_book_playing matches Alpha only')
+    m.speeds = []; m.call(PSYMS['bk_speed_cycle'], a0=alpha, count=4000000)
+    expect(m.speeds == [1] and m.word(pod.DATA['PLAYSPEED_MODE'][0]) == 1, 'bk_speed_cycle while that book plays applies its new speed')
 
 
 def asset_tests(ctx):

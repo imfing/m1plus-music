@@ -18,6 +18,7 @@
 #include "i18n.h"
 #include "tdapi.h"
 #include "sbcache.h"
+#include "podcasts.h"
 
 #define S(p, off) (*(const char **)((const char *)(p) + (off)))
 #define XF_STOCK_LEFT_S 6 /* stock's own preload opens under this many seconds before the end (0x5d8aa8, 0x5d8ba8) */
@@ -34,6 +35,9 @@ static struct {
     int check_pos; /* the queue index + 1 the preload window was last looked at for (0 none) ... */
     unsigned check_at; /* ... and when (time_now_ms) */
     int check_keep; /* what that look found the coming join to be (transition_music) */
+    int spd_pos; /* the queue index + 1 block_speed_preload last looked at (0 none) ... */
+    unsigned spd_at; /* ... when (time_now_ms) ... */
+    int spd_diff; /* ... and whether the next track wanted a different playback speed */
 } xf __attribute__((section(".scratch")));
 
 static void xf_load(void) {
@@ -135,6 +139,7 @@ int xfade_out_rate(void) {
 
 void xfade_on_preload_cancel(void) {
     xf.forced_gapless = 0;
+    xf.spd_pos = 0;
     xf_write_runtime(0, 0);
 }
 
@@ -262,6 +267,41 @@ static void preload_streamed(void) {
     if (nxt && (td_is_path(S(nxt, REC_PATH)) || sbc_is_path(S(nxt, REC_PATH))) && !home_off()) preload(nxt);
 }
 
+/* When Gapless is on and the next queued track wants a different speed (podcast/book <-> music, or two shows at
+ * different speeds), decline stock's gapless preload (-1) in its 6 s window so the transition goes through
+ * mclStartPlayer -> pc_speed_sync and updates speed before hciplayer opens the track. For normal music with no
+ * override active (or a same-speed join): no play-time read and no file or kill-switch checks; queue reads are
+ * throttled to XF_CHECK_MS when Crossfade is off. */
+static void block_speed_preload(int got_time, int cur_s, int total_s) {
+    int pt, pos, i;
+    unsigned now;
+    void *q, *nxt;
+    const char *path;
+    if (!*(volatile unsigned char *)MCL_GAPLESS || *(volatile int *)MCL_PRELOAD != 0 ||
+        !*(volatile unsigned char *)HCI_RUNNING)
+        return;
+    if (got_time && (total_s <= 0 || total_s - cur_s > XF_STOCK_LEFT_S)) return;
+    pos = mclGetPlayPos();
+    now = (unsigned)time_now_ms();
+    if (!got_time && xf.spd_pos == pos + 1 && now - xf.spd_at < XF_CHECK_MS) {
+        if (!xf.spd_diff) return;
+    } else {
+        xf.spd_pos = pos + 1, xf.spd_at = now, xf.spd_diff = 0;
+        pt = mclGetPlayType();
+        if (pt == 2 || pt == 0xf0 || pt == 0xf1) return;
+        q = *(void **)PLAY_QUEUE;
+        i = q ? xfade_next_index(q, pos, mclGetPlayMode()) : -1;
+        nxt = i >= 0 ? deque_at(q, (unsigned)i) : (void *)0;
+        if (!nxt) return;
+        path = S(nxt, REC_PATH);
+        if (!pc_speed_override() && !pc_spoken_path(path)) return;
+        if (!pc_speed_differs(path)) return;
+        xf.spd_diff = 1;
+    }
+    if (!got_time && (!mclGetPlayTime(&cur_s, &total_s) || total_s <= 0 || total_s - cur_s > XF_STOCK_LEFT_S)) return;
+    if (!home_off()) *(volatile int *)MCL_PRELOAD = -1;
+}
+
 /* The playing track ended (running == 0) with a preload open (preload == 1). hciplayer swaps to the preloaded
  * track on its own, so demo has to take mclNextSong(1)'s handoff, whatever the Gapless setting is and whether or
  * not this file remembers opening the preload: with Gapless off stock would call mclStartPlayer, which mutes the
@@ -286,7 +326,7 @@ static int hand_off(void) {
  * Handles early preload (total - cur <= eff + 5), writes /tmp/m1plus-xfade, and bridges MCL_GAPLESS during
  * seamless handoff if the user had Gapless off. Always finishes by calling stock mclAutoChange(). */
 int xfade_auto_change(void) {
-    int sec, pos, mode, pt, cur_s = 0, total_s = 0, next_i, eff, preload_st, keep = 0;
+    int sec, pos, mode, pt, cur_s = 0, total_s = 0, got_time = 0, next_i, eff, preload_st, keep = 0;
     unsigned char running, saved_gap;
     void *q;
     sec = xfade_seconds();
@@ -294,6 +334,7 @@ int xfade_auto_change(void) {
         if (streamed_queue() && !*(volatile unsigned char *)HCI_RUNNING && *(volatile int *)MCL_PRELOAD == 1 &&
             !home_off())
             return hand_off();
+        block_speed_preload(0, 0, 0);
         preload_streamed();
         return mclAutoChange();
     }
@@ -313,7 +354,9 @@ int xfade_auto_change(void) {
      * stands. */
     if (sec > 0 && running && preload_st == 0 && mclGetPlayStatus() == 2) {
         unsigned now = (unsigned)time_now_ms();
-        int timed = mclGetPlayTime(&cur_s, &total_s) && total_s >= 10 && cur_s >= 0 && cur_s < total_s;
+        int timed;
+        got_time = mclGetPlayTime(&cur_s, &total_s) != 0;
+        timed = got_time && total_s >= 10 && cur_s >= 0 && cur_s < total_s;
         if (xf.check_pos != pos + 1 || now - xf.check_at >= XF_CHECK_MS || (timed && total_s - cur_s <= sec + 5)) {
             xf.check_pos = pos + 1, xf.check_at = now, xf.check_keep = 0;
             pt = mclGetPlayType();
@@ -347,6 +390,7 @@ int xfade_auto_change(void) {
      * The record still says whether the coming join is between two music tracks (keep). */
     if (preload_st == 0 && (running ? xf.last_rt != 0 || xf.last_keep != keep : xf.last_rt > 0 || xf.last_keep > 0))
         xf_write_runtime(0, keep);
+    block_speed_preload(got_time, cur_s, total_s);
     preload_streamed();
     return mclAutoChange();
 }

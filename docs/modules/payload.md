@@ -66,7 +66,7 @@ stock's own behaviour.
 | 13 | `mclSetPlayMode` | `sh_set_mode` | [shuffle](shuffle.md) | stock function (boot) |
 | 14 | `mclLoadPlayList` | `sh_load_playlist` | [shuffle](shuffle.md) | queue as loaded (boot) |
 | 15 | `dialog_dropdown_dialog_init` | `m1plus_pulldown_init` | [pulldown](pulldown.md) | stock runs first; stock tiles |
-| 16 | `mclStartPlayer` | `rd_start_player` | [radio](radio.md), [queue](queue.md) | one comparison and a store, then stock (boot) |
+| 16 | `mclStartPlayer` | `rd_start_player` | [radio](radio.md), [queue](queue.md), [podcasts](podcasts.md) | flag and prefix checks for music; spoken paths also read the speed table and send `mclSetPlaySpeed`, skipped on kill switch (boot) |
 | 17 | `on_backtoplayer_onclick` | `rn_backtoplayer` | [radio](radio.md), [lvgl-player](lvgl-player.md) | stock handler |
 | 18 | `save_stop_player` / `save_start_player` | `rd_save_stop`, `rd_save_start` | [radio](radio.md) | one comparison, then stock |
 | 19 | `toolsGetFileCreateTime` | `ft_created` | [songs](songs.md) | stock date (boot) |

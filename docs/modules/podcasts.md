@@ -182,9 +182,11 @@ first, at most 300).
   `PC_DONE`; the card is mounted; its metadata has an enclosure URL (copied files are kept); and it is not Saved.
   The played mark stays. `pn_files_changed` makes open levels read the card again. `pc_restart` clears the ring key,
   so a restart never deletes.
-- **Speeds** 1x, 1.25x, 1.5x, 2x per show change RAM and player state without writing stock's PLAYSPEED; music
-  restores the previous mode. A change applies at the next track open; Now Playing's speed button restarts the
-  player so it is heard at once ([Now Playing](lvgl-player.md)).
+- **Speeds** 1x, 1.25x, 1.5x, 2x per show change RAM and player state without writing stock's PLAYSPEED; `pc_speed_sync`
+  in the `mclStartPlayer` hook ([payload](payload.md)) applies the show's speed for spoken audio and restores the
+  previous mode before `hciplayer` opens music (and blocks gapless preload across a speed change). A sheet change
+  applies at the next track open without disturbing playing music; Now Playing's speed button restarts the player so it
+  is heard at once ([Now Playing](lvgl-player.md)).
 
 ## Pins
 

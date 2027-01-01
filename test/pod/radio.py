@@ -28,6 +28,7 @@ class RM(PCN.NM):
         self.ptype = 0              # mclGetPlayType (0 list, 1 folder; 2, 3, 0xf0, 0xf1 streams)
         self.proc = []              # ('start', url) and ('mclStop',) in order
         self.speeds = []            # mclSetPlaySpeed's arguments in order (not in proc or calls: they stay what the tests below compare)
+        self.speed_seq = []         # ('speed', mode) and ('start',) in order for mclStartPlayer speed-sync checks
         self.wifi = 3
         self.wall = 1_800_000_000
         self.status = 1             # nothing plays
@@ -61,7 +62,7 @@ class RM(PCN.NM):
         elif name == 'mclStop':
             self.proc.append(('mclStop',)); self.calls.append(('mclStop',)); ret = 0xffffffff if not self.run else 0
             self.run, self.ps, self.hs = 0, 1, 0
-        elif name == 'mclSetPlaySpeed': self.speeds.append(a0); ret = 1
+        elif name == 'mclSetPlaySpeed': self.speeds.append(a0); self.speed_seq.append(('speed', a0)); ret = 1
         elif name == 'mclGetPlayStatus': ret = self.ps
         elif name == 'mclGetHciplayerStatus': ret = self.hs
         elif name == 'mclGetPlayType': ret = self.ptype
@@ -74,7 +75,7 @@ class RM(PCN.NM):
         elif name == 'mclGetOutputWay': ret = self.out_way
         elif name == 'access' and self.read_cstr(a0) in self.dirs: ret = 0
         elif name == 'access' and self.read_cstr(a0) in self.fs: ret = 0
-        elif name == 'stock_start_player_trampoline': ret = 1
+        elif name == 'stock_start_player_trampoline': self.speed_seq.append(('start',)); ret = 1
         elif name == 'lvradio_open' or name == 'lvradio_open_at': ret = -1
         elif name == 'mclAutoChange': self.calls.append(('mclAutoChange',)); self.proc.append(('mclAutoChange',)); ret = 7
         elif name == 'stock_save_stop_trampoline': self.calls.append(('stock_save_stop',)); ret = 0
@@ -666,6 +667,36 @@ def stop_tests(ctx):
     expect(m.speeds == [1], 'Stop from Error sends nothing (the radio was not running)')
     m = machine(); m.setword(PLAYSPEED, 2); play(m, '#EXTINF:-1,Bad\nftp://x/a\n')
     expect(m.speeds == [], 'a refused address never touched the speed')
+    # ---- podcast speed sync at mclStartPlayer: music restores before hciplayer opens the track
+    sh = PCP.pc_hash('Alpha Show')
+    m = machine(); m.call(PSYMS['pc_speed_set'], a0=sh, a1=1, count=30000000)
+    m.track(f'{PCP.ROOT}/Alpha Show/ep1.mp3'); m.speed_seq = []; m.speeds = []
+    m.call(PSYMS['rd_start_player'], count=40000000)
+    expect(m.speed_seq == [('speed', 1), ('start',)] and m.word(PLAYSPEED) == 1,
+           f'podcast start applies show speed before stock mclStartPlayer ({m.speed_seq})')
+    m.play([m.record(path='/mnt/mmc/Music/song.flac')], 0); m.speed_seq = []; m.speeds = []
+    m.call(PSYMS['rd_start_player'], count=40000000)
+    expect(m.speed_seq == [('speed', 0), ('start',)] and m.word(PLAYSPEED) == 0,
+           f'music start after 1.25x podcast restores 1x before stock mclStartPlayer ({m.speed_seq})')
+    # user's non-1x stock speed (1) -> podcast (3) -> music restores 1 before open
+    m = machine(); m.setword(PLAYSPEED, 1); m.call(PSYMS['pc_speed_set'], a0=sh, a1=3, count=30000000)
+    m.track(f'{PCP.ROOT}/Alpha Show/ep1.mp3'); m.call(PSYMS['rd_start_player'], count=40000000)
+    m.play([m.record(path='/mnt/mmc/Music/song.flac')], 0); m.speed_seq = []; m.speeds = []
+    m.call(PSYMS['rd_start_player'], count=40000000)
+    expect(m.speed_seq == [('speed', 1), ('start',)] and m.word(PLAYSPEED) == 1,
+           f'music restores user stock speed (1) before open ({m.speed_seq})')
+    # podcast (1) -> Radio -> music restores 0 (not 1) before open
+    m = machine(); m.call(PSYMS['pc_speed_set'], a0=sh, a1=1, count=30000000)
+    m.track(f'{PCP.ROOT}/Alpha Show/ep1.mp3'); m.call(PSYMS['rd_start_player'], count=40000000)
+    up(m); m.play([m.record(path='/mnt/mmc/Music/song.flac')], 0); m.speed_seq = []; m.speeds = []
+    m.call(PSYMS['rd_start_player'], count=40000000)
+    expect(m.speed_seq[-2:] == [('speed', 0), ('start',)] and m.word(PLAYSPEED) == 0,
+           f'podcast -> radio -> music restores 1x before open ({m.speed_seq})')
+    # kill switch: rd_start_player does not touch speed
+    m = machine(); m.call(PSYMS['pc_speed_set'], a0=sh, a1=2, count=30000000)
+    m.fs[KILL] = b''; m.track(f'{PCP.ROOT}/Alpha Show/ep1.mp3'); m.speed_seq = []; m.speeds = []
+    m.call(PSYMS['rd_start_player'], count=40000000)
+    expect(m.speeds == [] and m.word(PLAYSPEED) == 0, 'kill switch: rd_start_player leaves speed untouched')
 
 def reroute_tests(ctx):
     """5b. The output changes under a station (docs/modules/radio.md "Output changes"): save_stop_player / save_start_player hooks."""

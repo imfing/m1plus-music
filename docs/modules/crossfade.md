@@ -80,6 +80,10 @@ do not prove concurrent decoding works for every format.
   `preload()` sends the track's file on the card instead. Without one it sets `MCL_PRELOAD` to -1, stock's own state for
   a track it does not preload (DSD), so the track starts through `mclStartPlayer`. With Crossfade off `preload_streamed()`
   does this just before stock's own window (6 s).
+- **Speed changes:** with Gapless on and the next queued track wanting a different playback speed (podcast or
+  audiobook to/from music, or another show's speed), `block_speed_preload()` sets `MCL_PRELOAD` to -1 in the last
+  6 s (skipped on kill switch) so stock does not preload at the old speed and starts the track through
+  `mclStartPlayer` (`pc_speed_sync`, [podcasts](podcasts.md)).
 - **Gapless-off bridge:** with the user's Gapless (`MCL_GAPLESS`, `0xa0f2fc`) off, it is set to 1 only across the
   preload call and restored. Turning Crossfade off while such a preload is open calls `mclSetGaplessMode(0)`.
 - **Handoff:** with a preload open (`MCL_PRELOAD == 1`) `hciplayer` swaps on its own, so when Track A ends

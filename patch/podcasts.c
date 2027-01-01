@@ -652,7 +652,6 @@ void *pg_episode_queue(const char *root, const pc_show_t *s, const pc_ep_t *eps,
         return (void *)0;
     }
     pc_restart(eps[at].hash);
-    pc_speed_apply(s->hash);
     pod_set_in_order_for_queue();
     *idx = start;
     return queue;
@@ -810,8 +809,13 @@ void pg_pin_toggle(const pc_show_t *s) {
 }
 
 int pg_speed_next(unsigned show) {
-    if (!pc_speed_set(show, (pc_speed_get(show) + 1) % PC_SPEEDS)) pod_toast(TR("Storage unavailable"));
-    pc_speed_apply(show);
+    void *t;
+    if (!pc_speed_set(show, (pc_speed_get(show) + 1) % PC_SPEEDS)) {
+        pod_toast(TR("Storage unavailable"));
+        return pc_speed_get(show);
+    }
+    t = cc_playing();
+    if (t && pc_show_of(cc_str(t, REC_PATH)) == show) pc_speed_apply(show);
     return pc_speed_get(show);
 }
 

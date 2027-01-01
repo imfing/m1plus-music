@@ -844,8 +844,8 @@ DATA.update({
 
 # Internet Radio (patch/radio.c, docs/modules/radio.md)
 # The stock calls the radio makes, from the UI thread on a tap (the same sequence stock's start_player and stop_player run) and its one hook: mclStartPlayer, which every local track's start
-# runs before hciplayer opens the PCM. rd_start_player stops the radio, then runs stock. Reachable at boot (Memory Playback's start_player), where
-# the radio is never running: it does one comparison there.
+# runs before hciplayer opens the PCM. rd_start_player stops the radio, syncs spoken-audio speed (pc_speed_sync), then runs stock. Reachable at boot (Memory Playback's start_player), where
+# the radio is never running: music does only flag/prefix checks; a resumed podcast or audiobook reads the small speed table and calls mclSetPlaySpeed (skipped on kill switch).
 START_PLAYER, START_PLAYER_PROLOGUE = 0x5d791c, (0x3c1c0043, 0x279c0c34, 0x0399e021)
 # Hook 18: save_stop_player / save_start_player, the pair every output change runs around set_outputchannel (check_otg_status, set_hs_po_output, set_hs_bal_output, switchBluetooth, the BT
 # link handlers, the DSD mode, into_standby): the stop is mclSetMute(1), 150 ms, mclStop (only when mclGetPlayStatus is not 1; it saves that status), the start calls mclStartPlayer when the saved

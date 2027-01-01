@@ -706,33 +706,41 @@ def speed_tests(ctx):
     expect(m.speeds == [2], 'again: nothing to change')
     m = PM(); m.call(PSYMS['pc_speed_apply'], a0=SH, count=3000000)
     expect(m.speeds == [] and m.word(PLAYSPEED_MODE) == 0, 'a show at 1x with the player at 1x: nothing is sent')
-    # pc_note: an episode starting takes its show's speed; music takes the old one back (after the page's grace)
+    # pc_note: an episode starting takes its show's speed; music takes the old one back right away
     m = PM(); m.call(PSYMS['pc_speed_set'], a0=SH, a1=3, count=30000000); m.setword(PLAYSPEED_MODE, 1); m.clock = 100000
     rec = m.track(ep); m.pt = (5, 3000, 1); m.note(rec)
     expect(m.speeds == [3] and m.word(PLAYSPEED_MODE) == 3, 'an episode of the show started by another page takes the show\'s speed (3 over the stock 1)')
     music = m.record(path='/mnt/mmc/Music/a.flac'); m.play([music], 0)
-    m.clock += 5000; m.note(music)
-    expect(m.speeds == [3], 'music right after (within 15 s of the speed being set): nothing yet, the episode may be about to start')
-    m.clock += 20000; m.note(music)
-    expect(m.speeds == [3, 1] and m.word(PLAYSPEED_MODE) == 1, 'music a while later: the speed of before is back (stock mode 1)')
+    m.clock += 1000; m.note(music)
+    expect(m.speeds == [3, 1] and m.word(PLAYSPEED_MODE) == 1, 'music right after: the speed of before is back immediately (stock mode 1)')
     m.note(music)
     expect(m.speeds == [3, 1], 'once')
-    # the page sets the speed before the episode: the music still playing is not taken for the end of it
+    # two episodes of one show, then another show, then music
     m = PM(); m.call(PSYMS['pc_speed_set'], a0=SH, a1=1, count=30000000); m.clock = 100000
-    music = m.record(path='/mnt/mmc/Music/a.flac'); m.play([music], 0)
-    m.call(PSYMS['pc_speed_apply'], a0=SH, count=3000000); m.note(music); m.clock += 2000; m.note(music)
-    expect(m.speeds == [1] and m.word(PLAYSPEED_MODE) == 1, 'the speed set by the page stays while the music of before is seen playing')
     rec = m.track(ep); m.pt = (5, 3000, 1); m.note(rec)
-    expect(m.speeds == [1], 'and the episode finds it set')
-    # two episodes of one show: no change between them
+    expect(m.speeds == [1] and m.word(PLAYSPEED_MODE) == 1, 'first episode takes its show\'s speed')
     rec2 = m.track(f'{ROOT}/Alpha Show/ep2.mp3'); m.note(rec2)
     expect(m.speeds == [1], 'the next episode of the show: the speed stays')
     # another show with another speed
     m.call(PSYMS['pc_speed_set'], a0=pc_hash('bravo'), a1=2, count=30000000)
     rec3 = m.track(f'{ROOT}/bravo/b1.mp3'); m.note(rec3)
     expect(m.speeds == [1, 2] and m.word(PLAYSPEED_MODE) == 2, 'an episode of another show: its own speed')
-    m.clock += 100000; m.note(m.record(path='/mnt/mmc/Music/a.flac'))
+    m.clock += 1000; m.note(m.record(path='/mnt/mmc/Music/a.flac'))
     expect(m.speeds == [1, 2, 0] and m.word(PLAYSPEED_MODE) == 0, 'and then music: back to the very first (1x), not to the first show\'s')
+    # pg_speed_next: saves without disturbing music; applies live only when that show is playing
+    m = PM(); music = m.record(path='/mnt/mmc/Music/a.flac'); m.play([music], 0)
+    r = m.call(PSYMS['pg_speed_next'], a0=SH, count=30000000)
+    expect(r == 1 and m.call(PSYMS['pc_speed_get'], a0=SH, count=2000000) == 1 and m.speeds == [] and m.word(PLAYSPEED_MODE) == 0,
+           'pg_speed_next while music plays: saves show speed without changing player speed')
+    m.track(ep)
+    r = m.call(PSYMS['pg_speed_next'], a0=SH, count=30000000)
+    expect(r == 2 and m.speeds == [2] and m.word(PLAYSPEED_MODE) == 2,
+           'pg_speed_next while that show plays: applies the new speed')
+    # pc_speed_sync on normal music with no override: zero file/access/speed calls
+    m = PM(); music = m.record(path='/mnt/mmc/Music/a.flac'); m.play([music], 0); m.calls = []; m.speeds = []
+    m.call(PSYMS['pc_speed_sync'], count=4000000)
+    expect(m.speeds == [] and not any(c[0] in ('access', 'open') for c in m.calls),
+           f'pc_speed_sync on normal music: no file or kill-switch checks ({m.calls})')
 
 
 def strip_tests(ctx):

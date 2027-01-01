@@ -501,8 +501,11 @@ const char *bk_speed_word(unsigned h) { return bk_speed_name[pc_speed_get(h)]; }
 
 void bk_speed_cycle(unsigned h) {
     int mode = (pc_speed_get(h) + 1) % PC_SPEEDS;
-    if (!pc_speed_set(h, mode)) pod_toast(TR("Storage unavailable"));
-    pc_speed_apply(h);
+    if (!pc_speed_set(h, mode)) {
+        pod_toast(TR("Storage unavailable"));
+        return;
+    }
+    if (bk_book_playing(h)) pc_speed_apply(h);
 }
 
 /* Whether the player is on a file of the book keyed h. */
@@ -653,7 +656,6 @@ void *bk_play_queue(const bk_t *bkm, int from, int again) {
         for (i = 0; i < bkm->nparts; ++i) pc_mark(bkm->parts[i].hash, 0);
     } else
         pc_restart(bkm->parts[from].hash);
-    pc_speed_apply(b->hash);
     pod_set_in_order();
     *(int *)G_CLASS_TYPE = CLASS_ALL_SONGS;
     return queue;

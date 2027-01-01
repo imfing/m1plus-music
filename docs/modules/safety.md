@@ -18,7 +18,9 @@ Adding a hook:
 - **Startup is critical.** Home init needs the crash marker. Hooks Memory Playback reaches at boot
   (tag reader, `mclStartPlayer`, library queries, player EQ filter) run stock's work first or pass
   through, and touch nothing else. EQ filter: one flash file read per track; passes DSD and kill
-  switch through. `mclStartPlayer` with no radio running: one comparison.
+  switch through. `mclStartPlayer` with no radio running: for music without an active speed override,
+  a prefix check and flag checks only; for a resumed podcast or audiobook (kill switch absent), one
+  bounded speed-table read and `mclSetPlaySpeed`.
 - **Keep each hook in scope:**
   - Tidal-icon recovery: only while `/mnt/data/m1plus-bad` exists.
   - Home ready path: changes the language's CJK cmap field and glyph-cache size, repeated by a timer

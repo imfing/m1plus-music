@@ -857,6 +857,10 @@ class XM(Machine):
             u.reg_write(UC_MIPS_REG_V0, self.play_type & 0xffffffff)
             u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
             return
+        if name == 'mclSetPlaySpeed':
+            u.reg_write(UC_MIPS_REG_V0, 1)
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+            return
         return super()._hook(u, address, size, d)
 
 
@@ -1084,6 +1088,51 @@ def demo_tests(ctx):
     # xfade_on_preload_cancel writes seconds=0
     call_c(m, 'xfade_on_preload_cancel')
     expect(read_rt(m)[1] == 0, 'xfade_on_preload_cancel clears runtime crossfade record to 0')
+
+    # Gapless ON + speed changes: decline preload (-1) in the last 6 s whenever the next track wants a different speed
+    sh1, sh2 = fnv_fold('Alpha Show') or 1, fnv_fold('Bravo Show') or 1
+    speed_tab = b'PCS1' + struct.pack('<5I', 2, sh1, 2, sh2, 3)   # Alpha Show: 1.5x (2), Bravo Show: 2x (3)
+
+    def speed_preload_case(p0, p1, cur_speed=0, override_show=0, play_time=(195, 200), pos=0, kill=False):
+        m = XM(); m.fs[SET_FILE] = b'E\n'; m.fs[AUTO_FILE] = b'1\n'
+        m.fs['/mnt/mmc/.m1plus/podcasts/speed'] = speed_tab
+        if kill: m.present.add(KILL)
+        m.setword(pod.DATA['PLAYSPEED_MODE'][0], cur_speed)
+        if override_show: m.call(PSYMS['pc_speed_apply'], a0=override_show, count=4000000)
+        recs = [m.record(album='A', path=p0)]
+        if p1: recs.append(m.record(album='B', path=p1))
+        m.setword(pod.DATA['PLAY_QUEUE'][0], m.new_deque(recs))
+        m.u.mem_write(pod.DATA['HCI_RUNNING'][0], b'\x01')
+        m.u.mem_write(pod.DATA['MCL_GAPLESS'][0], b'\x01')
+        m.setword(pod.DATA['MCL_PRELOAD'][0], 0)
+        m.play_pos = pos; m.play_status = 2; m.mode = 0; m.play_time = play_time
+        m.calls = []
+        call_c(m, 'xfade_auto_change')
+        return m
+
+    ep_a1, ep_a2 = '/mnt/mmc/Podcasts/Alpha Show/ep1.mp3', '/mnt/mmc/Podcasts/Alpha Show/ep2.mp3'
+    ep_b1, ep_c1 = '/mnt/mmc/Podcasts/Bravo Show/ep1.mp3', '/mnt/mmc/Podcasts/Gamma Show/ep1.mp3'
+    song = '/mnt/mmc/Music/song.flac'
+    m = speed_preload_case(ep_a1, song, override_show=sh1)
+    expect(m.s32(pod.DATA['MCL_PRELOAD'][0]) == -1,
+           '1.5x podcast -> music (last 6 s): declines preload (-1) so mclStartPlayer restores speed')
+    m = speed_preload_case(ep_a1, ep_a2, override_show=sh1)
+    expect(m.s32(pod.DATA['MCL_PRELOAD'][0]) == 0 and not any(c[0] in ('access', 'mclGetPlayTime') for c in m.calls),
+           '1.5x podcast -> same show: keeps gapless preload (0) with no access or play-time calls')
+    m = speed_preload_case(song, ep_a1)
+    expect(m.s32(pod.DATA['MCL_PRELOAD'][0]) == -1,
+           'music 1x -> 1.5x podcast (last 6 s): declines preload (-1) so mclStartPlayer applies show speed')
+    m = speed_preload_case(ep_c1, ep_b1)
+    expect(m.s32(pod.DATA['MCL_PRELOAD'][0]) == -1,
+           '1x podcast -> 2x other show (last 6 s): declines preload (-1) so mclStartPlayer applies new speed')
+    m = speed_preload_case(ep_a1, song, override_show=sh1, play_time=(100, 200))
+    expect(m.s32(pod.DATA['MCL_PRELOAD'][0]) == 0 and not any(c[0] == 'access' for c in m.calls),
+           '1.5x podcast -> music early in track (> 6 s left): does not check kill switch or lock preload')
+    m = speed_preload_case(ep_a1, None, override_show=sh1)
+    expect(m.s32(pod.DATA['MCL_PRELOAD'][0]) == 0 and not any(c[0] in ('access', 'mclGetPlayTime') for c in m.calls),
+           '1.5x podcast with no next track: no access or play-time calls on idle pass')
+    m = speed_preload_case(ep_a1, song, override_show=sh1, kill=True)
+    expect(m.s32(pod.DATA['MCL_PRELOAD'][0]) == 0, 'kill switch: leaves gapless preload untouched')
 
 
 def tidal_tests(ctx):

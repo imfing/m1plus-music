@@ -1231,8 +1231,6 @@ static struct {
     unsigned
         again_ms; /* until then the player's second may still be the one of before a restart of the same episode (pc_restart) */
     unsigned save_ms;
-    unsigned
-        apply_ms; /* when the page last set the speed for an episode about to start (the music of before is seen playing until it does) */
     int book; /* the episode in cur is an audiobook part */
     int speed_on, orig; /* we changed playspeed_mode; the mode it was */
 } pcs __attribute__((section(".scratch")));
@@ -1498,7 +1496,6 @@ void pc_speed_apply(unsigned show) {
         mclSetPlaySpeed(mode);
     }
     pcs.speed_on = mode != pcs.orig;
-    pcs.apply_ms = time_now_ms();
 }
 
 static void pm_speed_back(void) {
@@ -1506,6 +1503,32 @@ static void pm_speed_back(void) {
     pcs.speed_on = 0;
     *(volatile int *)PLAYSPEED_MODE = pcs.orig;
     mclSetPlaySpeed(pcs.orig);
+}
+
+/* Hook 16 (rd_start_player, right before hciplayer opens the track): match the player's speed to the track about to
+ * start. Spoken audio gets its show's or book's speed; music puts the saved mode back before the open so the new song
+ * never inherits a podcast's or book's speed. Music with no override active does only a prefix check and a flag read
+ * (no I/O, no kill-switch check). */
+void pc_speed_sync(void) {
+    void *t;
+    const char *path;
+    if (!*(void **)PLAY_QUEUE && !pcs.speed_on) return;
+    t = cc_playing();
+    path = t ? cc_str(t, REC_PATH) : "";
+    if (pc_spoken_path(path)) {
+        if (!home_off()) pc_speed_apply(bk_is_path(path) ? bk_book_of(path) : pc_show_of(path));
+    } else if (pcs.speed_on && !home_off()) {
+        pm_speed_back();
+    }
+}
+
+int pc_speed_override(void) { return pcs.speed_on; }
+
+int pc_speed_differs(const char *path) {
+    int cur = *(volatile int *)PLAYSPEED_MODE;
+    int want = pc_spoken_path(path) ? pc_speed_get(bk_is_path(path) ? bk_book_of(path) : pc_show_of(path))
+                                    : (pcs.speed_on ? pcs.orig : cur);
+    return want != cur;
 }
 
 /* Hook 42: save_memoryplay_info's mclGetPlayType (0x4e37b4). Spoken audio plays as the Songs class (0xf001, so the Queue page's Clear works), but boot's memeory_startplayer reloads
@@ -1617,8 +1640,8 @@ void pc_note(void *t) {
             if (pc_state(h, &p, &l) == PC_PROGRESS && p >= PC_EDGE_S) pcs.pend = 1, pcs.pend_pos = p, pcs.pend_ms = now;
         }
     }
-    if (!h) { /* music again: the speed we changed goes back, unless the page has just set one for an episode that has not started yet */
-        if (pcs.speed_on && now - pcs.apply_ms > PC_SEEK_WAIT_MS) pm_speed_back();
+    if (!h) {
+        if (pcs.speed_on) pm_speed_back();
         return;
     }
     if (get_playtimeandlength(&pos, &len) != 1 || len <= 0 || pos < 0) return;
