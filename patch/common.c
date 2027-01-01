@@ -252,7 +252,7 @@ int m1_card_id(unsigned out[3]) {
         out[0] = out[1] = out[2] = 0;
         return 0;
     }
-    out[0] = a[2], out[1] = a[8], out[2] = a[9];
+    out[0] = a[3], out[1] = a[8], out[2] = a[9];
     return 1;
 }
 

@@ -1,6 +1,7 @@
 # TIDAL
 
 **Sources:** `patch/tdapi.h`, `patch/tdnet.h`, `patch/tdparse.c`, `patch/tdnet.c`, `patch/tdapi.c`,
+`patch/acache.c` (the shared cache folder),
 `patch/tdsrc.h`, `patch/tdsrc.c`, `patch/tdauto.c`, `patch/lvtd.h`, `patch/lvtdshelf.c`, `patch/lvtdfeed.c`, `patch/lvtdhome.c`,
 `patch/lvtd.c`, `patch/lvtdpage.c`, `patch/lvtdartist.c`, `patch/lvtdauth.c`, `patch/lvgl/lvcard_tiles.c`, `patch/tidalgen.c`; `TIDAL_CRED_PINS` and `GENRES_PINS` in `tools/pod_pins.py`.
 
@@ -82,7 +83,7 @@ tdparse  ->  tdnet  ->  tdapi  ->  tdsrc (lib_td)  ->  LVGL pages (lib_src_t)
 - **Few requests:** a shelf whose heading opens the whole list holds only the first few (`LVTD_SHELF_FEW`) and asks for
   the covers in view. Of a Discover or genre list only the first page is read; the rest follows when the list is opened
   (`tda_explore_rest`).
-- **An artist (`lvtdartist.c`):** `albums_open_src` sends TIDAL's artists there: a card page with the photo over its blur
+- **An artist (`lvtdartist.c`):** `albums_open_src` sends TIDAL's artists there (and Subsonic's, each with its own `lvar_source` table): a card page with the photo over its blur
   (`lvc_model.photo`), Play (the top tracks, in order) and Info, the first top tracks, then the albums and the singles
   as a shelf each. A shelf's heading opens the whole list when there is more. What is under a list still
   loading waits for it, so nothing moves; the pills come with the songs, in the place
@@ -100,8 +101,8 @@ tdparse  ->  tdnet  ->  tdapi  ->  tdsrc (lib_td)  ->  LVGL pages (lib_src_t)
   - `col.idx` / `recent.idx` / `search-history`: synced collection snapshot, recent activity and dedicated search history.
   - `covers/`: 320×320 JPEGs (falls back to `/tmp/m1plus-td/covers/` without an SD card); greyscale covers are
     re-saved in colour (`pv_colour`) because stock's loader rejects single-channel images.
-  - `cache/`: abortable background shadow cache & next-track prefetch, the oldest files evicted past the size
-    chosen in Settings (`/mnt/data/m1plus/tidal-cache-size`, a digit: `tda_cache_mb`). A smaller size is applied at once
+  - `cache/`: abortable background shadow cache & next-track prefetch, the oldest files evicted (`patch/acache.c`, shared) past the size
+    chosen in Settings (`/mnt/data/m1plus/tidal-cache-size`, a digit: `ac_mb`). A smaller size is applied at once
     on a thread of its own: evicting gigabytes would hold up the UI, and TIDAL's worker takes no job without Wi-Fi.
   - `downloads/` + `dl.idx` + `lyrics/`: pinned offline downloads (never LRU-evicted, bundled with cover and
     `.lrc` lyrics, clearable in Settings). Downloads verify `Content-Length` and container headers (`.flac` STREAMINFO / `.m4a` `ftyp`)

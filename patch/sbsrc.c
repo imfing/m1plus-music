@@ -19,6 +19,9 @@
 #include "sbnet.h"
 #include "sbapi.h"
 #include "sbsrc.h"
+#include "sbcache.h"
+#include "sbauto.h"
+#include "entries.h" /* songs_open_src_in */
 #include "tdapi.h"
 #include "shot.h"
 #include "fnv.h"
@@ -37,6 +40,8 @@
 #define NL_FULL_MS 1500u /* a request the full queue refused is made again after this */
 #define NL_DL_STEP 16u /* tracks queued on the tap, and on each UI tick after it, so large playlists stay responsive */
 #define NL_DL_MS 20u /* pause between batch ticks */
+#define NL_PL_MS 250u /* how often a finished playlist edit is looked for */
+#define NL_TOAST_MS 2000u /* the toast window: the next outcome waits for it */
 #define NL_DL_SET (2 * SBA_DLMAX) /* slots of the set of a batch's ids: never more than half full */
 
 /* The tracks of an album's or a playlist's Download not queued yet (list NULL: no batch). */
@@ -60,6 +65,7 @@ static struct {
         sc_at; /* how long it has played, how long counts as a play (ms), when the last tick saw it playing */
     int sc_run, sc_sent; /* it was playing at the last tick; the play was reported */
     int dlq; /* the rows at the top of the last LS_DOWNLOADED list that are downloads still to come */
+    unsigned pl_timer, pl_quiet; /* the playlist edits' toasts: the timer, and when the next may show (0 now) */
     struct {
         unsigned key, at;
     } ring[NL_RING];
@@ -157,6 +163,10 @@ static void nl_ask(int kind, const char *tag, const char *id, int have) {
         rc = sba_fetch_artist(id);
     else if (kind == SBA_K_FOLDER)
         rc = sba_fetch_folder(id);
+    else if (kind == SBA_K_GENRE)
+        rc = sba_fetch_genre(id);
+    else if (kind == SBA_K_SIMILAR)
+        rc = sba_fetch_similar(id);
     else
         rc = sba_fetch_playlist(id);
     if (rc != SBA_OK && !have) nl_refused(tag, id, rc);
@@ -204,17 +214,20 @@ static int nl_push(void *q, const nl_rec_t *r) {
     return deque_size(q) > n;
 }
 
-static int nl_push_track(void *q, const sba_track_t *t) {
+/* place: the row's index in a playlist (a sort moves the row); -1 in every other list. */
+static int nl_push_track_at(void *q, const sba_track_t *t, int place) {
     char meta[NL_META];
     nl_rec_t r;
-    snprintf(meta, sizeof meta, "t\t%u\t%s\t%u\t%s\t%s", t->seconds, t->suffix, t->starred ? 1u : 0u, t->cover,
-             t->album_id);
+    snprintf(meta, sizeof meta, "t\t%u\t%s\t%u\t%s\t%s\t%d", t->seconds, t->suffix, t->starred ? 1u : 0u, t->cover,
+             t->album_id, place);
     memset(&r, 0, sizeof r);
     r.id = t->id, r.title = t->title, r.artist = t->artist, r.album = t->album, r.meta = meta;
     r.rid = nl_rid(t->id), r.type = 8;
     r.year = t->year, r.track = t->track, r.disc = t->disc, r.created = t->created;
     return nl_push(q, &r);
 }
+
+static int nl_push_track(void *q, const sba_track_t *t) { return nl_push_track_at(q, t, -1); }
 
 static int nl_push_album(void *q, const sba_album_t *a) {
     char meta[NL_META];
@@ -237,10 +250,13 @@ static int nl_push_artist(void *q, const sba_artist_t *a) {
     return nl_push(q, &r);
 }
 
+/* The owner against the user name as typed at Sign In: ASCII case does not matter. */
+static int nl_owned(const sba_playlist_t *p) { return !p->owner[0] || !cc_nocase(p->owner, sba_user()); }
+
 static int nl_push_playlist(void *q, const sba_playlist_t *p) {
     char meta[NL_META];
     nl_rec_t r;
-    snprintf(meta, sizeof meta, "p\t%s\t%u\t%u", p->cover, p->songs, p->seconds);
+    snprintf(meta, sizeof meta, "p\t%s\t%u\t%u\t%u", p->cover, p->songs, p->seconds, (unsigned)nl_owned(p));
     memset(&r, 0, sizeof r);
     r.id = p->id, r.title = p->name, r.meta = meta;
     r.rid = nl_rid(p->id), r.type = 4;
@@ -376,6 +392,33 @@ static void *nl_artists(void) {
     return nl_done(q);
 }
 
+void *sbs_album_row(const sba_album_t *a) {
+    void *q = nl_new();
+    if (q) nl_push_album(q, a);
+    return nl_done(q);
+}
+
+/* The scope of a genre's albums: a feed's row (ls_is_feed) named after the genre; "G" in its data. */
+void *sbs_genre_scope(const char *name) {
+    void *q = nl_new();
+    nl_rec_t r;
+    memset(&r, 0, sizeof r);
+    r.id = "genre", r.title = name, r.meta = "G", r.rid = LS_ID_FEED, r.type = 4;
+    if (q) nl_push(q, &r);
+    return nl_done(q);
+}
+
+static void *nl_genre(const char *name) {
+    sba_albums_t a;
+    void *q = nl_new();
+    int n = sba_genre_albums(name, &a), i;
+    nl_ask(SBA_K_GENRE, "ge", name, n > 0);
+    for (i = 0; q && i < a.n; ++i)
+        if (!nl_push_album(q, &a.v[i])) break;
+    sba_free_albums(&a);
+    return nl_done(q);
+}
+
 /* A Folders level (docs/modules/subsonic.md "Folders"): the cached rows in the server's order, directories and songs alike; the refresh is asked for once a run (nl_ask). */
 static void *nl_folder(const char *key) {
     sba_tracks_t t;
@@ -410,9 +453,11 @@ static void *nl_playlist_tracks(const char *id, int quiet) {
     void *q;
     int n = sba_playlist_tracks(id, &t);
     if (!(quiet && n > 0)) nl_ask(SBA_K_PLAYLIST, "pl", id, n > 0);
-    q = nl_tracks(t.v, t.n);
+    q = nl_new();
+    for (n = 0; q && n < t.n; ++n)
+        if (!nl_push_track_at(q, &t.v[n], n)) break;
     sba_free_tracks(&t);
-    return q;
+    return nl_done(q);
 }
 
 void *sbs_playlist_scan(const lib_src_t *s, void *rec) {
@@ -420,11 +465,73 @@ void *sbs_playlist_scan(const lib_src_t *s, void *rec) {
     return id[0] ? nl_playlist_tracks(id, 1) : (void *)0;
 }
 
+/* A Track Radio scope: a playlist row whose data is "R"; its REC_PATH holds the seed's id. */
+int sbs_is_radio_scope(void *scope) { return scope && nl_meta(scope)[0] == 'R'; }
+
+static void *nl_radio_tracks(const char *id) {
+    sba_tracks_t t;
+    void *q;
+    int n = sba_similar_tracks(id, &t);
+    nl_ask(SBA_K_SIMILAR, "sim", id, n > 0);
+    q = nl_tracks(t.v, t.n);
+    sba_free_tracks(&t);
+    return q;
+}
+
+static void nl_open_radio(const char *id, const char *title, const char *line) {
+    const char *label = title && title[0] ? title : TR("Radio");
+    nl_rec_t r;
+    void *q;
+    if (!id || !id[0]) {
+        pod_toast(TR("Not found"));
+        return;
+    }
+    if (!(q = nl_new())) {
+        pod_toast(TR("Not enough memory"));
+        return;
+    }
+    memset(&r, 0, sizeof r);
+    r.id = id, r.title = label, r.album = label, r.artist = line, r.meta = "R";
+    r.rid = nl_rid(id), r.type = 4;
+    if (nl_push(q, &r)) songs_open_src_in(&lib_nd, LS_PLAYLISTS, deque_at(q, 0), label);
+    deque_destroy(q);
+}
+
+void sbs_open_radio(const char *id, const char *title) { nl_open_radio(id, title, TR("Track Radio")); }
+
+void sbs_open_artist_radio(const char *id, const char *name) { nl_open_radio(id, name, TR("Artist Radio")); }
+
+/* An artist's top songs' scope: a row whose data is "T"; its REC_PATH holds the artist's id. The artist page asks for
+ * them (getTopSongs needs the name too). */
+static int nl_is_top(void *scope) { return nl_meta(scope)[0] == 'T'; }
+
+void *sbs_artist_top_scope(const char *id, const char *name) {
+    void *q = nl_new();
+    nl_rec_t r;
+    memset(&r, 0, sizeof r);
+    r.id = id, r.title = name, r.artist = name, r.meta = "T", r.rid = nl_rid(id), r.type = 4;
+    if (q) nl_push(q, &r);
+    return nl_done(q);
+}
+
+static void *nl_top_tracks(const char *id) {
+    sba_tracks_t t;
+    void *q;
+    sba_top_tracks(id, &t);
+    q = nl_tracks(t.v, t.n);
+    sba_free_tracks(&t);
+    return q;
+}
+
+void sbs_rec_cover_id(void *rec, char *out, unsigned cap) { nl_field(nl_meta(rec), 1, out, cap); }
+
 static void *nd_list(const lib_src_t *s, int which, void *scope) {
     const char *id = scope ? nd_rec_id(s, scope) : "";
     void *q = (void *)0;
     sba_tracks_t t;
+    sba_items_load();
     if (scope && !id[0]) return (void *)0;
+    if (ls_is_feed(scope)) return which == LS_ALBUMS ? nl_genre(cc_str(scope, REC_TITLE)) : (void *)0;
     switch (which) {
     case LS_ALBUMS:
         return nl_albums(scope ? id : (const char *)0, scope ? cc_str(scope, REC_TITLE) : "");
@@ -432,8 +539,10 @@ static void *nd_list(const lib_src_t *s, int which, void *scope) {
         return scope ? (void *)0 : nl_artists();
     case LS_SONGS:
         if (!scope) return nl_songs();
+        if (nl_is_top(scope)) return nl_top_tracks(id);
         return I(scope, REC_ID) == ID_ALL_SONGS ? nl_artist_tracks(id) : nl_album_tracks(id);
     case LS_PLAYLISTS:
+        if (sbs_is_radio_scope(scope)) return nl_radio_tracks(id);
         return scope ? nl_playlist_tracks(id, 0) : nl_playlists();
     case LS_FOLDERS:
         return nl_folder(scope ? id : SBA_FOLDER_ROOT);
@@ -599,16 +708,9 @@ int sbs_mosaic_keys(const lib_src_t *src, void *list, unsigned *key, int *miss) 
     return nk;
 }
 
-int sbs_playing_server(void) {
-    void *rec = cc_playing();
-    return rec && sba_rec_track(I(rec, REC_ID))[0] && sbn_http_url(P(rec, REC_PATH));
-}
-
-/* The player is on a stream address in a library queue: a Subsonic stream, told without the queue map (sba_queue_note builds the queue even when the map cannot be allocated, and the map is memory
- * only). A library play type (& 0xf000) never holds an address of stock's: Tidal, DLNA and the stock stream lists play under their own types (2, 3, 0xf0, 0xf1), which keep stock's behaviour. */
 int sbs_playing_stream(void) {
     void *rec = cc_playing();
-    return rec && sbn_http_url(P(rec, REC_PATH)) && (sba_rec_track(I(rec, REC_ID))[0] || (mclGetPlayType() & 0xf000));
+    return rec && sbc_is_path(P(rec, REC_PATH));
 }
 
 int sbs_playing_ours(void) {
@@ -617,12 +719,12 @@ int sbs_playing_ours(void) {
 }
 
 /* The hook (tools/pod.py PLAYREC_SITE, payload hook 28): stock's add_playrecord, called by on_wm_idle_status once per track start, writes the queue record of a list play into recentplay and oftenplay
- * (/mnt/data/database.db). A stream's record is an address with the login token: it is not written (no dead row in the card's Recently Played and Most Played, no token in the database). The test is
+ * (/mnt/data/database.db). A stream's record is not written (no dead row in the card's Recently Played and Most Played). The test is
  * the path alone, so it holds without the queue map; a downloaded file is a file and is written as any other. With the kill switch it is stock's call. */
 int sbs_play_record(void) {
     void *rec;
     if (access(KILL_SD, F_OK) != 0 && (rec = cc_playing()) &&
-        (sbn_http_url(P(rec, REC_PATH)) || td_is_path(P(rec, REC_PATH))))
+        (sbc_is_path(P(rec, REC_PATH)) || td_is_path(P(rec, REC_PATH))))
         return 0;
     return add_playrecord();
 }
@@ -784,7 +886,9 @@ static int nl_awake_tick(const void *timer) {
     int st = mclGetPlayStatus(), ours = rec && sba_rec_track(I(rec, REC_ID))[0];
     (void)timer;
     nl_scrobble(rec, st, ours);
-    if ((st == 2 && ours && sbn_http_url(P(rec, REC_PATH))) || sba_dl_busy()) {
+    if (st == 2 && ours) (void)sb_autoplay_tick(); /* before sbc_tick: an added song is the next one to fetch */
+    sbc_tick();
+    if ((st == 2 && ours && sbc_is_path(P(rec, REC_PATH))) || sba_dl_busy()) {
         reset_poweroptions_timer(1, 1,
                                  0); /* a stream plays or a download runs: stock standby would stop Wi-Fi and the CPU */
         return RET_REPEAT;
@@ -799,6 +903,8 @@ static void nl_awake_arm(void) {
     nl.awake_until = (unsigned)time_now_ms() + NL_AWAKE_GRACE_MS;
     if (!nl.awake) nl.awake = timer_add(nl_awake_tick, (void *)0, NL_AWAKE_MS);
 }
+
+void sbs_awake(void) { nl_awake_arm(); }
 
 void sbs_dl_resume(void) {
     if (sba_dl_resume() > 0) nl_awake_arm(); /* the tick holds the device awake while the files come */
@@ -829,7 +935,15 @@ static void nd_row(const lib_src_t *s, void *rec, ls_row_t *out) {
     sba_track_t q;
     int queued = 0;
     memset(out, 0, sizeof *out);
-    if (I(rec, REC_TYPE) != 8) return;
+    if (I(rec, REC_TYPE) != 8) {
+        if (m[0] == 'a')
+            out->fav = sba_item_starred(SBA_FAV_ALBUM, id, nl_num(m, 5) != 0);
+        else if (m[0] == 'r')
+            out->fav = sba_item_starred(SBA_FAV_ARTIST, id, 0);
+        else if (m[0] == 'p')
+            out->fav = -1; /* a playlist has no star on the server */
+        return;
+    }
     if (!id[0]) { /* a queue record (Now Playing's star): its state is the cache's, read from the files, so not for a page's paint */
         if (!sbs_track(rec, &q)) return;
         id = q.id, queued = 1;
@@ -852,7 +966,7 @@ static void nd_row(const lib_src_t *s, void *rec, ls_row_t *out) {
         out->dsd = sba_is_dsd(suffix);
         out->fav = nl_num(m, 3) != 0;
     }
-    out->offline = out->dl != LS_DL_DONE && get_wifisignal() <= 0;
+    out->offline = out->dl != LS_DL_DONE && get_wifisignal() <= 0 && !(m[0] == 't' && sbc_has(id));
 }
 
 /* The words for a failure code (status: the HTTP status of SBA_HTTP); nl_message's `download` tells a download's SBA_NET ("Download interrupted") from a request's. Already translated; valid until the next call. */
@@ -1115,6 +1229,12 @@ static int nd_act(const lib_src_t *s, void *rec, int what) {
         pod_toast(TR("Storage unavailable"));
         return -1;
     }
+    if ((what == LS_ACT_FAVORITE || what == LS_ACT_UNFAVORITE) && (nl_meta(rec)[0] == 'a' || nl_meta(rec)[0] == 'r')) {
+        const char *id = nd_rec_id(s, rec);
+        if (!id[0]) return -1;
+        return nl_why(
+            sba_star_item(nl_meta(rec)[0] == 'a' ? SBA_FAV_ALBUM : SBA_FAV_ARTIST, id, what == LS_ACT_FAVORITE));
+    }
     if (!sbs_track(rec, &t)) return -1;
     if (what == LS_ACT_DOWNLOAD) {
         int code = sba_dl_add(&t);
@@ -1137,6 +1257,7 @@ static unsigned nd_gen(const lib_src_t *s) {
     if ((code = sba_dl_failure(&status)) != 0 && code != SBA_CANCELLED)
         pod_toast(sbs_message(code, status)); /* a download failed while a Navidrome page was up to hear of it */
     if (nl.due && (int)((unsigned)time_now_ms() - nl.due) >= 0) nl.due = 0, ++nl.epoch;
+    sba_items_load(); /* here, so the repaint that follows reads memory */
     return sba_gen() + sba_dl_gen() + nl.epoch;
 }
 
@@ -1188,11 +1309,14 @@ static int nd_state(const lib_src_t *s, int which, void *rec) {
                                 !sba_sync_due()); /* (a recent sync that found none: final even in a new run) */
         return LS_ST_READY;
     }
+    if (ls_is_feed(rec)) return nd_ask_state(SBA_K_GENRE, cc_str(rec, REC_TITLE), 0);
     if (which != LS_SONGS && which != LS_PLAYLISTS && which != LS_ALBUMS) return LS_ST_READY;
     id = nd_rec_id(s, rec);
     if (!id[0]) return LS_ST_READY;
     if (which == LS_PLAYLISTS)
-        kind = SBA_K_PLAYLIST;
+        kind = sbs_is_radio_scope(rec) ? SBA_K_SIMILAR : SBA_K_PLAYLIST;
+    else if (nl_is_top(rec))
+        kind = SBA_K_TOP;
     else if (which == LS_ALBUMS || I(rec, REC_ID) == ID_ALL_SONGS)
         kind = SBA_K_ARTIST;
     else
@@ -1249,27 +1373,44 @@ static int nl_push_queue(void *q, const sba_track_t *t, int rid, const char *nam
     return deque_size(q) > n;
 }
 
-/* The queue record of one track: its local file when `local` is not empty, else the stream address (the file name is "<title>.<suffix>" so the stock player picks the decoder). 0 when the address could not be made. */
+/* The queue record of one track: its local file when `local` is not empty, else an ndq:// path (patch/sbcache.h; the file name is "<title>.<suffix>" so the stock player picks the decoder). 0 when one of them could not be made. */
 static int nl_push_item(void *q, const sba_track_t *t, int rid, const char *local) {
-    char name[SBA_TEXT + 16], url[SBA_URL];
+    char name[SBA_TEXT + 16], url[SBC_PATH];
     const char *where = local, *file;
     if (local[0]) {
         file = strrchr(where, '/');
         nl_copy(name, sizeof name, file ? file + 1 : where);
     } else {
-        if (sba_stream_url(url, sizeof url, t->id) || sba_track_filename(name, sizeof name, t) < 0) return 0;
+        if (!sbc_make_path(url, sizeof url, t->id) || sba_track_filename(name, sizeof name, t) < 0) return 0;
         where = url;
     }
     return nl_push_queue(q, t, rid, name, where);
 }
 
-/* 1 when the row can start now: a track that is on the card, or a streamable one with the Wi-Fi up. */
+int sbs_push_track(void *q, const sba_track_t *t) {
+    char local[NL_PATH];
+    int here = sba_dl_path(t->id, local, sizeof local), mark = sba_queue_mark(), rid;
+    if (!here && sba_is_dsd(t->suffix)) return 0;
+    rid = sba_queue_add(t);
+    if (rid && nl_push_item(q, t, rid, here ? local : "")) return 1;
+    sba_queue_cut(mark);
+    return 0;
+}
+
+/* A TIDAL record's synthetic id may be one of the map's, so its path rules it out. */
+const char *sbs_queue_id(void *rec) {
+    const char *path = cc_str(rec, REC_PATH);
+    if (sbc_is_path(path)) return sbc_path_id(path);
+    return td_is_path(path) ? "" : sba_rec_track(I(rec, REC_ID));
+}
+
+/* 1 when the row can start now: a track that is on the card (downloaded or cached), or a streamable one with the Wi-Fi up. */
 static int nl_playable(const lib_src_t *s, void *rec, int online) {
     char local[NL_PATH];
     const char *id = nd_rec_id(s, rec), *m;
     char suffix[SBA_SUFFIX];
     if (I(rec, REC_TYPE) != 8 || !id[0]) return 0;
-    if (sba_dl_path(id, local, sizeof local)) return 1;
+    if (sba_dl_path(id, local, sizeof local) || sbc_has(id)) return 1;
     m = nl_meta(rec);
     nl_field(m, 2, suffix, sizeof suffix);
     return online && !sba_is_dsd(suffix);
@@ -1347,7 +1488,7 @@ static int nd_play(const lib_src_t *s, void *list, int at, int how, void (*open)
         nl_queue_free((void *)0, t, local, ids);
         return -2;
     }
-    if (!here && !online) {
+    if (!here && !online && !sbc_has(t[0].id)) {
         nl_queue_free((void *)0, t, local, ids);
         pod_toast(TR("Connect to Wi-Fi first"));
         return -1;
@@ -1366,7 +1507,9 @@ static int nd_play(const lib_src_t *s, void *list, int at, int how, void (*open)
             nl_from_rec(rec, &t[n]);
             here = sba_dl_path(t[n].id, local[n], NL_PATH);
             dsd = sba_is_dsd(t[n].suffix);
-            if (here || (!dsd && online)) { /* DSD is never streamed; offline only the downloaded play */
+            if (here ||
+                (!dsd &&
+                 (online || sbc_has(t[n].id)))) { /* DSD is never streamed; offline only what the card has plays */
                 if (i == (unsigned)at) idx = n;
                 lone[n] = here;
                 ++n;
@@ -1404,22 +1547,22 @@ static int nd_play(const lib_src_t *s, void *list, int at, int how, void (*open)
     return 0;
 }
 
-/* Play Next / Play After: the row as a queue record (the stream address, or the local file when downloaded) in a deque of one, its synthetic id added to the queue map so the playing marker and Now Playing's cover know it. */
+/* Play Next / Play After: the row as a queue record (nl_push_item) in a deque of one, its synthetic id added to the queue map so the playing marker and Now Playing's cover know it. */
 static void *nd_queue_row(const lib_src_t *s, void *rec) {
     sba_track_t t;
     char local[NL_PATH];
     void *q;
-    int here, rid;
+    int here;
     if (!sbs_track(rec, &t)) return (void *)0;
     here = sba_dl_path(t.id, local, sizeof local);
     if (!here &&
-        (sba_is_dsd(t.suffix) || get_wifisignal() <= 0)) { /* DSD is never streamed; offline only the downloaded play */
+        (sba_is_dsd(t.suffix) ||
+         (get_wifisignal() <= 0 && !sbc_has(t.id)))) { /* DSD is never streamed; offline only what the card has plays */
         pod_toast(TR("Connect to Wi-Fi first"));
         return (void *)0;
     }
     q = nl_new();
-    rid = sba_queue_add(&t);
-    if (!q || !rid || !nl_push_item(q, &t, rid, here ? local : "") || deque_size(q) != 1) {
+    if (!q || !sbs_push_track(q, &t) || deque_size(q) != 1) {
         if (q)
             pod_toast(TR("Can't play"));
         else
@@ -1478,6 +1621,77 @@ int ls_dsd_confirm(const lib_src_t *src, void *list, int at) {
     return (int)n;
 }
 
+/* Playlists. */
+static int nl_pl_tick(const void *timer) {
+    unsigned now = (unsigned)time_now_ms();
+    int op, code, some, busy = sba_playlist_busy(); /* before the results: one that ends in between is told next time */
+    (void)timer;
+    if (nl.pl_quiet && (int)(now - nl.pl_quiet) < 0) return RET_REPEAT;
+    nl.pl_quiet = 0;
+    if (sba_playlist_result(&op, &code, &some)) {
+        static const char *const done[] = {"Playlist created", "Playlist renamed", "Playlist deleted",
+                                           "Added to Playlist", "Removed from Playlist"};
+        pod_toast(TR(!code                           ? done[op]
+                     : code == SBA_NOWIFI            ? "Connect to Wi-Fi first"
+                     : op == SBA_PL_ADD && some != 0 ? "Only some songs were added"
+                                                     : "Failed"));
+        nl.pl_quiet = (now + NL_TOAST_MS) | 1u;
+        return RET_REPEAT;
+    }
+    if (busy) return RET_REPEAT;
+    nl.pl_timer = 0;
+    return RET_OK;
+}
+
+static int nl_pl_edit(int op, const char *id, const char *text, const char *ids, int index) {
+    int code = sba_playlist_edit(op, id, text, ids, index);
+    if (code != SBA_OK) {
+        pod_toast(TR(code == SBA_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
+        return -1;
+    }
+    if (!nl.pl_timer) nl.pl_timer = timer_add(nl_pl_tick, (void *)0, NL_PL_MS);
+    return 0;
+}
+
+static int nl_pl_own(void *scope) {
+    const char *m = nl_meta(scope);
+    return m[0] == 'p' && nl_num(m, 4) != 0;
+}
+
+static int nl_pl_list(ls_plrow_t **out) {
+    sba_playlists_t p;
+    ls_plrow_t *v;
+    int i, n = 0;
+    sba_playlists(&p);
+    v = p.n ? calloc((unsigned)p.n, sizeof *v) : (ls_plrow_t *)0;
+    for (i = 0; v && i < p.n; ++i) {
+        if (!nl_owned(&p.v[i])) continue;
+        nl_copy(v[n].id, sizeof v[n].id, p.v[i].id);
+        nl_copy(v[n].name, sizeof v[n].name, p.v[i].name);
+        v[n++].songs = p.v[i].songs;
+    }
+    sba_free_playlists(&p);
+    *out = v;
+    return n;
+}
+
+static int nl_pl_create(const char *name, const char *ids) { return nl_pl_edit(SBA_PL_CREATE, "", name, ids, 0); }
+static int nl_pl_add(const char *id, const char *ids) { return nl_pl_edit(SBA_PL_ADD, id, "", ids, 0); }
+static int nl_pl_rename(const char *id, const char *name) { return nl_pl_edit(SBA_PL_RENAME, id, name, "", 0); }
+static int nl_pl_del(const char *id) { return nl_pl_edit(SBA_PL_DELETE, id, "", "", 0); }
+
+static int nl_pl_remove(void *scope, void *rec, unsigned ver) {
+    const char *pl = scope ? nd_rec_id((const lib_src_t *)0, scope) : "";
+    const char *track = rec ? nd_rec_id((const lib_src_t *)0, rec) : "";
+    char place[16];
+    (void)ver;
+    if (!pl[0] || !track[0] || !nl_field(nl_meta(rec), 6, place, sizeof place)) return -1;
+    /* The worker checks the place by the server's list. */
+    return nl_pl_edit(SBA_PL_REMOVE, pl, track, "", atoi(place));
+}
+
+const ls_pl_t sbs_pl = {nl_pl_own, nl_pl_list, nl_pl_create, nl_pl_add, nl_pl_rename, nl_pl_del, nl_pl_remove};
+
 const lib_src_t lib_nd = {"navidrome",
                           nd_list,
                           nd_rec_id,
@@ -1490,7 +1704,7 @@ const lib_src_t lib_nd = {"navidrome",
                           nd_complete,
                           nd_playing,
                           nd_queue_row,
-                          LS_CAP_SEARCH | LS_CAP_DOWNLOAD,
+                          LS_CAP_SEARCH | LS_CAP_DOWNLOAD | LS_CAP_FAV_ITEM,
                           nd_count,
                           nd_state,
                           nd_gen_rows,

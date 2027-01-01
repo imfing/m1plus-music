@@ -40,7 +40,17 @@ def radio_np(h):
 # ---- Subsonic
 @live
 def subsonic_root(h):
-    N = h.sibling('lvnd'); m = F.machine(N.LVND); m.thread = None; m.open_root(); N.flush(m, m.thread); return F.rest(m)
+    N = h.sibling('lvnd')
+    albums = [N.album(i, a[0], f'2026-01-{20 - i:02d}T00:00:00Z') | {'artist': a[1]} for i, a in enumerate(M.ALBUMS[:8])]
+
+    def covers(m):
+        for i, a in enumerate(M.ALBUMS[:8]):
+            path = '%s/%08x-168.jpg' % (N.SA.COVERS, N.SA.fnv(f'cv-{i:02d}'))
+            m.put(path, N.SA.JPEG)
+            F.picture(m, path, F.cover(a[0]), 168)
+
+    m = N.library(albums, albums[3:8], albums[1:6], make=lambda **kw: F.machine(N.LVND, **kw), before=covers)
+    return F.rest(m)
 
 
 @live

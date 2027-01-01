@@ -1,8 +1,9 @@
-/* The shelves of albums or playlists on TIDAL's home and Explore pages and each feed's first tracks (patch/lvtdshelf.c): the rows, their covers,
- * the card's data. */
+/* The shelves of albums or playlists on a service's card pages (TIDAL's home, Explore and feeds, the Subsonic root) and
+ * their first tracks (patch/lvtdshelf.c): the rows, their covers, the card's data. */
 #pragma once
 #include "libsrc.h"
 #include "tdapi.h"
+#include "sbapi.h"
 #include "lvpage.h"
 #include "lvsrc.h"
 #include "lvhost.h"
@@ -13,17 +14,33 @@ enum { LVTD_YEAR_NONE, LVTD_YEAR_UNDER, LVTD_YEAR_ONLY }; /* under an album's ar
 #define LVTD_BURST_MS 12u /* stationary visible-cover decode budget per tick */
 #define LVTD_BURST_MAX 6 /* cap per tick when stationary */
 
+/* A shelf's cell, wide enough for either service's ids and texts. */
+typedef struct {
+    char id[SBA_ID], title[SBA_TEXT], artist[SBA_TEXT], artist_id[SBA_ID], cover[SBA_ID];
+    unsigned tracks, seconds, created;
+    unsigned short year;
+    unsigned char hires, flags; /* flags: the service's own (TD_AF_*; Subsonic: 1 starred) */
+} lvtd_cell_t;
+_Static_assert(SBA_ID >= TD_ID && SBA_ID >= TD_COVER && SBA_TEXT >= TD_TEXT, "a cell holds TIDAL's");
+
+typedef struct {
+    int (*cover)(const char *cover, char *path, unsigned cap); /* as tda_cover_get and sba_cover_get */
+    void (*open)(const lvtd_cell_t *c, int kind); /* TD_REC_* */
+} lvtd_src_t;
+
 typedef struct {
     void *win;
+    const lvtd_src_t *src; /* NULL: TIDAL's; set after lvtd_shelf_begin */
     int max; /* cells shown, 0: LVC_SHELF_MAX */
     lvc_shelf_data data; /* LVC_CUST_SHELF's `extra`; data.n 0: nothing to show */
-    td_album_t album[LVC_SHELF_MAX]; /* lists: playlists, the artist being their count of tracks */
+    lvtd_cell_t *
+        album; /* LVC_SHELF_MAX of them, made with the first cells; lists: playlists, the artist being their count of tracks */
     unsigned char kind[LVC_SHELF_MAX]; /* TD_REC_* per cell */
     unsigned char art[LVC_SHELF_MAX]; /* a cover's state */
     const unsigned *px[LVC_SHELF_MAX]; /* it: one of the pictures all shelves share; NULL none, or taken away again */
     int place; /* the placeholder's cover_place_kind as the cells were last filled */
     ls_cpoll_t covers;
-    char over[TD_TEXT], over_cover[TD_COVER]; /* what the shelf goes on from; "" nothing */
+    char over[TD_TEXT], over_cover[SBA_ID]; /* what the shelf goes on from; "" nothing */
     unsigned *over_px;
     int over_art;
     int years; /* LVTD_YEAR_* */
@@ -35,17 +52,23 @@ typedef struct {
     lvc_songs_data data; /* LVC_CUST_SONGS's `extra`; data.n 0: nothing to show */
     void *list; /* all the songs, a deque: a tap plays from there */
     int max; /* rows shown, 0: LVC_SONGS_MAX */
-    lsrc_t s;
+    lsrc_t s; /* s.src: whose songs, TIDAL's from lvtd_songs_begin */
     unsigned char art[LVC_SONGS_MAX];
     unsigned *px; /* LVC_SONGS_MAX covers, then the placeholder; NULL without memory */
     int place;
 } lvtd_songs;
+
+/* A Subsonic shelf's `src` and its cells (patch/lvnd.c). */
+extern const lvtd_src_t lvnd_shelf_src;
+void lvnd_cell(lvtd_cell_t *c, const sba_album_t *a);
 
 void lvtd_shelf_begin(lvtd_shelf *s, void *win);
 /* The line over the heading, before lvtd_shelf_set*: how the shelf comes from what the heading names, whose cover is cover. */
 void lvtd_shelf_over(lvtd_shelf *s, const char *how, const char *cover);
 /* The newest first. An album still there keeps its cover. */
 void lvtd_shelf_set(lvtd_shelf *s, const char *head, const td_album_t *fresh, int n);
+/* The same for any service's cells; kinds NULL: all albums. */
+void lvtd_shelf_set_cells(lvtd_shelf *s, const char *head, const lvtd_cell_t *fresh, const unsigned char *kinds, int n);
 /* kind is TD_REC_PLAYLIST or TD_REC_MIX. */
 void lvtd_shelf_set_lists(lvtd_shelf *s, const char *head, const td_playlist_t *fresh, int n, int kind);
 /* Mixed Recent Activity (albums, playlists, mixes, circular artists). */

@@ -106,7 +106,7 @@ struct lib_src {
     /* 1 when list(which, NULL) holds every row, 0 while it is a part that grows (Navidrome's paged Songs: the page shows no A-Z rail and re-reads as gen moves). NULL = always complete (the stock source). */
     int (*complete)(const lib_src_t *s, int which);
     /* 1 when the page's row `rec` is the track the player is on (the playing marker: the wave in place of the number). NULL = the stock test (is_playing on the record's path, as the page
-     * always did); a source's queue records carry stream addresses, never the page's nd:// ones, so such a source answers itself (Navidrome: sbs_playing(rec_id)). Appended last. */
+     * always did); a source's queue records carry other paths (ndq://<id>, patch/sbcache.h), never the page's nd:// ones, so such a source answers itself (Navidrome: sbs_playing(rec_id)). Appended last. */
     int (*playing)(const lib_src_t *s, void *rec);
     /* Play Next / Play After for a source: the row's stock queue record (the same kind a play builds: REC_PATH the stream address or the local file, REC_ID the source's synthetic id) as a deque of one the caller
      * destroys, to hand to upnext_add. NULL when it cannot be queued now, the reason shown by the source (offline and not downloaded: "Connect to Wi-Fi first"; an undownloaded DSD row too, but the caller asks
@@ -172,6 +172,27 @@ int ls_rec_server(void *rec);
 /* The controls the source may show: LS_CAP_ALL for the stock library (src NULL or &lib_stock), else src->caps. */
 unsigned ls_gen_rows(const lib_src_t *src); /* src->gen_rows, or src->gen when the source has no split */
 unsigned ls_caps(const lib_src_t *src);
+
+/* Editing a server's playlists, for the user's own only. Every call returns 0 once queued, else -1 with the reason shown; how it went is the source's toast. */
+typedef struct {
+    char id[64], name[192];
+    unsigned songs;
+} ls_plrow_t;
+typedef struct {
+    int (*own)(void *scope); /* a playlist row is the user's */
+    int (*list)(ls_plrow_t **out); /* the user's own (heap), their number */
+    int (*create)(const char *name,
+                  const char *ids); /* ids: tracks it starts with, TIDAL's "a,b", Subsonic's one a line; "" none */
+    int (*add)(const char *id, const char *ids);
+    int (*rename)(const char *id, const char *name);
+    int (*del)(const char *id);
+    /* the track row `rec` of the playlist row `scope`; `ver` is the TIDAL list's version the page shows */
+    int (*remove)(void *scope, void *rec, unsigned ver);
+} ls_pl_t;
+const ls_pl_t *ls_pl(const lib_src_t *src); /* NULL: the stock library, which has pages of its own for it */
+int ls_pl_own(const lib_src_t *src, void *scope);
+int ls_pl_pick(const lib_src_t *src, const char *ids,
+               const char *name); /* Add to Playlist's page (patch/lvtdauth.c); name is what New Playlist proposes */
 
 /* The DSD "Download to Play?" confirm: for the row `at` of `list` (at < 0: the row the source's last play answered -2 for, a random Shuffle start) it asks in the stock confirm dialog (Cancel / Download, the
  * title and size in the text); Download queues the file through src->act(LS_ACT_DOWNLOAD). 1 when a download was asked for, else 0. Pages call it when so_play_src returns -2; patch/sbsrc.c. */

@@ -204,33 +204,38 @@ static void rm_info(rowmenu_t *rm) {
     if (rows) deque_destroy(rows);
 }
 
-/* Add to Playlist for a TIDAL track: opens picker of user's own TIDAL playlists. */
-static void rm_td_add(rowmenu_t *rm) {
+/* Add to Playlist for a server track: the picker of the user's own playlists there. */
+static void rm_pl_add(rowmenu_t *rm) {
     void *rows = rm->rows, *rec = rows ? deque_at(rows, 0) : (void *)0;
     const lib_src_t *src = rm->src;
-    char id[TD_ID];
+    char id[64];
     id[0] = 0;
-    if (rec && src == &lib_td && src->rec_id) snprintf(id, sizeof id, "%s", src->rec_id(src, rec));
+    if (rec && ls_pl(src) && src->rec_id) snprintf(id, sizeof id, "%s", src->rec_id(src, rec));
     rm->rows = (void *)0;
     rowmenu_close(rm);
     if (rows) deque_destroy(rows);
-    if (id[0]) lvtd_pl_pick(id, "");
+    if (id[0]) ls_pl_pick(src, id, "");
 }
 
-/* Go to Track Radio for a TIDAL track. */
+/* Go to Track Radio for a server's track. */
 static void rm_radio(rowmenu_t *rm) {
     void *rows = rm->rows, *rec = rows ? deque_at(rows, 0) : (void *)0;
     const lib_src_t *src = rm->src;
-    char id[TD_ID], title[TD_TEXT];
+    char id[SBA_ID], title[SBA_TEXT];
     id[0] = title[0] = 0;
-    if (rec && src == &lib_td && src->rec_id) {
+    if (rec && (src == &lib_td || src == &lib_nd) && src->rec_id) {
         snprintf(id, sizeof id, "%s", src->rec_id(src, rec));
         snprintf(title, sizeof title, "%s", cc_str(rec, REC_TITLE));
     }
     rm->rows = (void *)0;
     rowmenu_close(rm);
     if (rows) deque_destroy(rows);
-    if (id[0]) tds_open_radio(0, id, title);
+    if (id[0]) {
+        if (src == &lib_nd)
+            sbs_open_radio(id, title);
+        else
+            tds_open_radio(0, id, title);
+    }
 }
 
 /* Go to Album (artist=0) / Go to Artist (artist=1) for a TIDAL or Subsonic track row. */
@@ -267,7 +272,7 @@ void rowmenu_tap(rowmenu_t *rm, int k) {
     if (k == RM_REMOVE_ROW) {
         rm_remove(rm);
     } else if (k == RM_TD_ADD_ROW) {
-        rm_td_add(rm);
+        rm_pl_add(rm);
     } else if (k == RM_RADIO_ROW) {
         rm_radio(rm);
     } else if (k == RM_ALBUM_ROW || k == RM_ARTIST_ROW) {
@@ -408,11 +413,11 @@ static void rm_track_rows(rowmenu_t *rm, void *rec) {
         rm_words(rm, RM_PIN_ROW, has ? "Unpin Song" : "Pin Song", has ? "rm_ic_unpin" : "rm_ic_pin");
         seq[len++] = RM_PIN_ROW;
     }
-    rm->rm_row = rm->remove && ((!rm->src && PL_SONG_ROW(rec)) || rm->src == &lib_td);
+    rm->rm_row = rm->remove && ((!rm->src && PL_SONG_ROW(rec)) || ls_pl(rm->src));
     if (!rm->src || rm->src->caps & LS_CAP_DOWNLOAD) seq[len++] = 2;
-    if (rm->src == &lib_td && rm->src->rec_id && rm->src->rec_id(rm->src, rec)[0]) seq[len++] = RM_TD_ADD_ROW;
+    if (ls_pl(rm->src) && rm->src->rec_id && rm->src->rec_id(rm->src, rec)[0]) seq[len++] = RM_TD_ADD_ROW;
     seq[len++] = 3;
-    if (rm->src == &lib_td && rm->src->rec_id && rm->src->rec_id(rm->src, rec)[0]) radio = 1;
+    if ((rm->src == &lib_td || rm->src == &lib_nd) && rm->src->rec_id && rm->src->rec_id(rm->src, rec)[0]) radio = 1;
     if (radio) seq[len++] = RM_RADIO_ROW;
     seq[len++] = 4;
     if (rm->src == &lib_td) {

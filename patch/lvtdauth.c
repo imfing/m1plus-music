@@ -8,7 +8,11 @@
 #include "covercache.h"
 #include "grid.h"
 #include "keyboard.h"
+#include "acache.h"
 #include "tdapi.h"
+#include "sbapi.h"
+#include "libsrc.h"
+#include "tdsrc.h"
 #include "lvhost.h"
 #include "lvextra_pages.h"
 #include "lvtd.h"
@@ -37,7 +41,7 @@ enum {
     LVTA_IT_AHEAD,
     LVTA_IT_REFRESH,
     LVTA_IT_SIGNOUT,
-    LVTA_IT_SIZE0 /* and TD_CACHE_SIZES - 1 more */
+    LVTA_IT_SIZE0 /* and AC_SIZES - 1 more */
 };
 
 static struct {
@@ -52,7 +56,7 @@ static struct {
     lvc_bighero_data hero;
     const char *err; /* what went wrong, NULL nothing */
     int err_wifi; /* it is the connection */
-    char link[128], user[64], region[64], cache_sub[80], dl_sub[80], size_sub[TD_CACHE_SIZES][16];
+    char link[128], user[64], region[64], cache_sub[80], dl_sub[80], size_sub[AC_SIZES][AC_SIZE_TEXT];
 } lvta __attribute__((section(".scratch")));
 
 static void lvta_add(unsigned char tag) {
@@ -90,11 +94,7 @@ static const char *lvta_qname(int q) {
     return q == TD_DQ_SAME ? TR("Same as Streaming") : TR(qnames[q >= 0 && q < TD_Q_COUNT ? q : TD_Q_LOSSLESS]);
 }
 
-static const char *lvta_size(int i) {
-    int mb = tda_cache_mb(i);
-    m1_fmt(lvta.size_sub[i], sizeof lvta.size_sub[i], TR(mb < 1024 ? "%d MB" : "%d GB"), mb < 1024 ? mb : mb / 1024);
-    return lvta.size_sub[i];
-}
+static const char *lvta_size(int i) { return ac_size_text(i, lvta.size_sub[i]); }
 
 static void lvta_item(int i, lvc_item *out) {
     int q = lvta.view == LVTA_V_QDL ? tda_dl_quality_get() : tda_quality_get();
@@ -239,29 +239,16 @@ static void lvta_hero(void) {
 
 static void lvta_fail(const char *what, int wifi) { lvta.err = what, lvta.err_wifi = wifi; }
 
-static void lvta_fmt_storage(char *out, unsigned cap, unsigned kb, int cnt) {
-    if (!cnt) {
-        snprintf(out, cap, TR("%d MB"), 0);
-    } else {
-        unsigned mb = (kb + 512u) / 1024u;
-        char sz[24], tr[48];
-        if (!mb) mb = 1;
-        snprintf(sz, sizeof sz, TR("%d MB"), (int)mb);
-        m1_fmt(tr, sizeof tr, TR(cnt == 1 ? "%d track" : "%d tracks"), cnt);
-        snprintf(out, cap, "%s · %s", sz, tr);
-    }
-}
-
 static void lvta_sync_cache(void) {
     unsigned kb = 0, dkb = 0;
     int cnt = 0, dcnt = 0;
     if (tda_cache_stats(&kb, &cnt)) { /* else what was known stays */
         lvta.cache_cnt = cnt;
-        lvta_fmt_storage(lvta.cache_sub, sizeof lvta.cache_sub, kb, cnt);
+        ac_use_text(lvta.cache_sub, sizeof lvta.cache_sub, kb, cnt);
     }
     tda_dl_stats(&dkb, &dcnt);
     lvta.dl_cnt = dcnt;
-    lvta_fmt_storage(lvta.dl_sub, sizeof lvta.dl_sub, dkb, dcnt);
+    ac_use_text(lvta.dl_sub, sizeof lvta.dl_sub, dkb, dcnt);
 }
 
 static int lvta_sub_view(void) {
@@ -295,7 +282,7 @@ static void lvta_rebuild(void) {
         lvta.m.title = TR("Audio Cache Size");
         lvta.m.large_title = 1;
         lvta.m.can_edge_pop = 1;
-        for (i = 0; i < TD_CACHE_SIZES; ++i) lvta_add((unsigned char)(LVTA_IT_SIZE0 + i));
+        for (i = 0; i < AC_SIZES; ++i) lvta_add((unsigned char)(LVTA_IT_SIZE0 + i));
     } else {
         td_conf_t c;
         tda_conf_get(&c);
@@ -595,12 +582,14 @@ int lvtd_account_open(void) {
     return lvh_open(&lvta_page);
 }
 
-/* ---- Add to Playlist picker for user's own TIDAL playlists ---- */
+/* ---- Add to Playlist picker for the user's own playlists on a server (patch/libsrc.h ls_pl) ---- */
 
 static struct {
     lvc_model m;
     lvu_nav nav[1];
-    td_playlists_t pls;
+    const ls_pl_t *pl;
+    ls_plrow_t *pls;
+    int npls;
     char *ids; /* the tracks to add, "1,2,3" */
     char name[KB_MAX + 1];
     char subs[32][32];
@@ -608,16 +597,15 @@ static struct {
 } lvtp __attribute__((section(".scratch")));
 
 static struct {
+    const ls_pl_t *pl;
     char *ids; /* lvtp_begin takes them */
     char name[KB_MAX + 1]; /* a copy: the caller's page is put away before lvtp_begin */
 } lvtp_want __attribute__((section(".scratch")));
 
 static void lvtp_create_done(const char *text) {
-    int r;
     if (!text || !text[0]) return;
-    r = tda_playlist_create(text, lvtp.ids);
+    lvtp.pl->create(text, lvtp.ids);
     lvh_back();
-    if (r != TD_OK) pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
 }
 
 static void lvtp_item(int i, lvc_item *out) {
@@ -629,12 +617,12 @@ static void lvtp_item(int i, lvc_item *out) {
         return;
     }
     idx = i - 1;
-    if (idx < 0 || idx >= lvtp.pls.n) return;
+    if (idx < 0 || idx >= lvtp.npls) return;
     out->kind = LVC_ROW;
-    out->title = lvtp.pls.v[idx].title;
-    if (idx < 32 && lvtp.pls.v[idx].tracks) {
-        m1_fmt(lvtp.subs[idx], sizeof lvtp.subs[idx], TR(lvtp.pls.v[idx].tracks == 1 ? "%d track" : "%d tracks"),
-               (int)lvtp.pls.v[idx].tracks);
+    out->title = lvtp.pls[idx].name;
+    if (idx < 32 && lvtp.pls[idx].songs) {
+        m1_fmt(lvtp.subs[idx], sizeof lvtp.subs[idx], TR(lvtp.pls[idx].songs == 1 ? "%d track" : "%d tracks"),
+               (int)lvtp.pls[idx].songs);
         out->sub = lvtp.subs[idx];
     }
 }
@@ -648,10 +636,9 @@ static void lvtp_act(int what, int arg) {
         lvkb_prompt_open(TR("New Playlist"), TR("Playlist name"), lvtp.name, TR("Create"), KB_MAX, lvtp_create_done);
         return;
     }
-    if (what == LVC_TAP && arg > 0 && arg - 1 < lvtp.pls.n) {
-        int r = tda_playlist_add_tracks(lvtp.pls.v[arg - 1].id, lvtp.ids);
+    if (what == LVC_TAP && arg > 0 && arg - 1 < lvtp.npls) {
+        lvtp.pl->add(lvtp.pls[arg - 1].id, lvtp.ids);
         lvh_back();
-        if (r != TD_OK) pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
     }
 }
 
@@ -660,7 +647,7 @@ static void lvtp_suspend(void) { lvtp.off = lvc_off(); }
 static void lvtp_wake(void) { lvc_give(&lvtp.m, lvtp.off); }
 
 static void lvtp_end(void) {
-    tda_free_playlists(&lvtp.pls);
+    free(lvtp.pls);
     free(lvtp.ids);
     memset(&lvtp, 0, sizeof lvtp);
 }
@@ -668,20 +655,20 @@ static void lvtp_end(void) {
 static int lvtp_begin(void *win) {
     (void)win;
     memset(&lvtp, 0, sizeof lvtp);
-    lvtp.ids = lvtp_want.ids, lvtp_want.ids = (char *)0;
+    lvtp.pl = lvtp_want.pl, lvtp.ids = lvtp_want.ids, lvtp_want.ids = (char *)0;
     td_str_copy(lvtp.name, sizeof lvtp.name, lvtp_want.name);
-    tda_own_playlists(&lvtp.pls);
+    lvtp.npls = lvtp.pl->list(&lvtp.pls);
     lvtp.nav[0] = (lvu_nav){7, 44, LVC_BACK, "ah_nav_back", "ah_nav_back_down"};
     lvtp.m.title = TR("Add to Playlist");
     lvtp.m.nav = lvtp.nav, lvtp.m.nnav = 1, lvtp.m.title_end = 308;
     lvtp.m.item = lvtp_item;
-    lvtp.m.count = lvtp.pls.n + 1;
+    lvtp.m.count = lvtp.npls + 1;
     lvtp.m.rev = 1;
     lvc_give(&lvtp.m, -1);
     return 0;
 }
 
-int lvtd_pl_pick(const char *ids, const char *name) {
+int ls_pl_pick(const lib_src_t *src, const char *ids, const char *name) {
     static const lvh_page page = {
         .name = "tidal_pl_pick",
         .view = &lvc_view,
@@ -694,11 +681,12 @@ int lvtd_pl_pick(const char *ids, const char *name) {
     };
     unsigned n;
     int r;
-    if (!ids || !ids[0]) return -1;
+    if (!ls_pl(src) || !ids || !ids[0]) return -1;
     if (get_wifisignal() <= 0) {
         pod_toast(TR("Connect to Wi-Fi first"));
         return -1;
     }
+    lvtp_want.pl = ls_pl(src);
     lvtp_want.ids = strdup(ids);
     if (!lvtp_want.ids) {
         pod_toast(TR("Not enough memory"));
@@ -719,17 +707,17 @@ int lvtd_pl_pick(const char *ids, const char *name) {
 #define LVTI_MAX_ROWS (LVTI_MAX_CHUNKS + 4)
 
 static struct {
-    int is_album;
-    char id[TD_ID], title[TD_TEXT], sub[TD_TEXT], cover[TD_COVER];
+    int is_album, nd; /* nd: a Subsonic artist's biography */
+    char id[SBA_ID], title[SBA_TEXT], sub[TD_TEXT], cover[SBA_ID];
 } lvti_want __attribute__((section(".scratch")));
 
 static struct {
     void *win;
     lvc_model m;
     lvu_nav nav[2];
-    int is_album, off, head_h, loaded, loading, err_wifi, nchunks, nrows, cov_ok;
+    int is_album, nd, again, off, head_h, loaded, loading, err_wifi, nchunks, nrows, cov_ok; /* again: a full queue */
     unsigned gen, cgen, next;
-    char id[TD_ID], title[TD_TEXT], sub[TD_TEXT], cover_uuid[TD_COVER], src[48], src_line[72];
+    char id[SBA_ID], title[SBA_TEXT], sub[TD_TEXT], cover_uuid[SBA_ID], src[48], src_line[72];
     char *buf;
     const char *chunks[LVTI_MAX_CHUNKS];
     unsigned char cont[LVTI_MAX_CHUNKS];
@@ -749,7 +737,7 @@ static void lvti_decode_cover(void) {
     if (!lvti.cover_px) return;
     url[0] = 0;
     if (lvti.cover_uuid[0]) {
-        r = tda_cover_get(lvti.cover_uuid, url + 7, sizeof url - 7);
+        r = (lvti.nd ? sba_cover_get : tda_cover_get)(lvti.cover_uuid, url + 7, sizeof url - 7);
         if (r == 1) {
             memcpy(url, "file://", 7);
             if (cc_decode(lvti.win, url, 1, SIDE, lvti.is_album ? 1 : 2, lvti.cover_px)) {
@@ -769,18 +757,38 @@ static void lvti_decode_cover(void) {
     lvh_round(lvti.cover_px, SIDE, rad);
 }
 
+static unsigned lvti_gen(void) { return lvti.nd ? sba_gen() : tda_gen(); }
+static unsigned lvti_cover_gen(void) { return lvti.nd ? sba_cover_gen() : tda_cover_gen(); }
+
+/* The text's TD_ST_*, *offline when it is not to be had for want of Wi-Fi. A cached Subsonic biography stands,
+ * whatever a request of this run did. */
+static int lvti_state(int *offline) {
+    int code = 0, st;
+    if (lvti.nd) {
+        char head[8];
+        *offline = 0;
+        if (sba_bio(lvti.id, head, sizeof head)) return TD_ST_OK;
+        st = sba_state(SBA_K_BIO, lvti.id, &code);
+        if (lvti.again || st == SBA_ST_LOAD) return TD_ST_LOAD;
+        if (st == SBA_ST_OK) return TD_ST_OK;
+        *offline = get_wifisignal() <= 0 || (st == SBA_ST_FAIL && code == SBA_NOWIFI);
+        return TD_ST_NONE;
+    }
+    st = tda_state(lvti.is_album ? TD_K_ALBUM_REVIEW : TD_K_ARTIST_BIO, lvti.id, &code);
+    *offline = st == TD_ST_FAIL && code == TD_NOWIFI;
+    return st;
+}
+
 static void lvti_rebuild(void) {
-    int n = 0, i, code = TD_OK;
-    int kind = lvti.is_album ? TD_K_ALBUM_REVIEW : TD_K_ARTIST_BIO;
-    int st = tda_state(kind, lvti.id, &code);
+    int n = 0, i, st = lvti_state(&lvti.err_wifi);
     char *buf;
     lvti.loading = st == TD_ST_LOAD;
-    lvti.err_wifi = st == TD_ST_FAIL && code == TD_NOWIFI;
     if (!lvti.loaded && st == TD_ST_OK) {
         buf = (char *)calloc(1, 4096);
         if (buf) {
-            int ok = lvti.is_album ? tda_album_review(lvti.id, buf, 4096, lvti.src, sizeof lvti.src)
-                                   : tda_artist_bio(lvti.id, buf, 4096, lvti.src, sizeof lvti.src);
+            int ok = lvti.nd         ? sba_bio(lvti.id, buf, 4096)
+                     : lvti.is_album ? tda_album_review(lvti.id, buf, 4096, lvti.src, sizeof lvti.src)
+                                     : tda_artist_bio(lvti.id, buf, 4096, lvti.src, sizeof lvti.src);
             if (ok && buf[0])
                 lvti.nchunks = lvtext_split_para(buf, 2, 0, &lvti.buf, lvti.chunks, lvti.cont, LVTI_MAX_CHUNKS);
             free(buf);
@@ -863,16 +871,16 @@ static int lvti_work(void) {
         lvh_bar(0);
     if ((int)(now - lvti.next) < 0) return 0;
     lvti.next = now + 250u;
-    if (!lvti.cov_ok && tda_cover_gen() != lvti.cgen) {
-        lvti.cgen = tda_cover_gen();
+    if (!lvti.cov_ok && lvti_cover_gen() != lvti.cgen) {
+        lvti.cgen = lvti_cover_gen();
         lvti_decode_cover();
         lvti.m.photo = lvti.cov_ok ? lvti.blur_px : (const unsigned *)0;
         ++lvti.m.rev;
         lvc_reload(&lvti.m, lvc_off(), 0);
         return 1;
     }
-    if (tda_gen() != lvti.gen) {
-        lvti.gen = tda_gen();
+    if (lvti_gen() != lvti.gen || (lvti.again && (lvti.again = sba_fetch_bio(lvti.id) == SBA_QFULL) == 0)) {
+        lvti.gen = lvti_gen();
         lvti_rebuild();
         lvc_reload(&lvti.m, lvc_off(), 0);
         return 1;
@@ -897,28 +905,36 @@ static int lvti_begin(void *win) {
     int kind;
     memset(&lvti, 0, sizeof lvti);
     lvti.win = win;
-    lvti.is_album = lvti_want.is_album;
+    lvti.is_album = lvti_want.is_album, lvti.nd = lvti_want.nd;
     td_str_copy(lvti.id, sizeof lvti.id, lvti_want.id);
     td_str_copy(lvti.title, sizeof lvti.title, lvti_want.title);
     td_str_copy(lvti.sub, sizeof lvti.sub, lvti_want.sub);
     td_str_copy(lvti.cover_uuid, sizeof lvti.cover_uuid, lvti_want.cover);
-    if (!lvti.is_album && !lvti.cover_uuid[0]) tda_artist_picture(lvti.id, lvti.cover_uuid, sizeof lvti.cover_uuid);
+    if (!lvti.nd && !lvti.is_album && !lvti.cover_uuid[0])
+        tda_artist_picture(lvti.id, lvti.cover_uuid, sizeof lvti.cover_uuid);
     lvc_extra_init();
     lvti_decode_cover();
     lvti.head.cover = lvti.cover_px;
     lvti.head.title = lvti.title[0] ? lvti.title : TR("Unknown");
     lvti.head.sub = lvti.is_album ? lvti.sub : "";
     lvti.head.is_album = lvti.is_album;
-    kind = lvti.is_album ? TD_K_ALBUM_REVIEW : TD_K_ARTIST_BIO;
-    tda_reopen(kind, lvti.id);
-    if (tda_state(kind, lvti.id, (int *)0) == TD_ST_NONE) {
-        if (lvti.is_album)
-            tda_fetch_album_review(lvti.id);
-        else
-            tda_fetch_artist_bio(lvti.id);
+    if (lvti.nd) {
+        char head[8];
+        int st = sba_state(SBA_K_BIO, lvti.id, (int *)0);
+        if (!sba_bio(lvti.id, head, sizeof head) && st != SBA_ST_LOAD && st != SBA_ST_OK)
+            lvti.again = sba_fetch_bio(lvti.id) == SBA_QFULL;
+    } else {
+        kind = lvti.is_album ? TD_K_ALBUM_REVIEW : TD_K_ARTIST_BIO;
+        tda_reopen(kind, lvti.id);
+        if (tda_state(kind, lvti.id, (int *)0) == TD_ST_NONE) {
+            if (lvti.is_album)
+                tda_fetch_album_review(lvti.id);
+            else
+                tda_fetch_artist_bio(lvti.id);
+        }
     }
-    lvti.gen = tda_gen();
-    lvti.cgen = tda_cover_gen();
+    lvti.gen = lvti_gen();
+    lvti.cgen = lvti_cover_gen();
     lvti.next = time_now_ms() + 250u;
     lvti.nav[0] = (lvu_nav){7, 44, LVC_BACK, "ah_nav_back", "ah_nav_back_down"};
     lvti.nav[1] = (lvu_nav){260, 60, LVC_RIGHT, "ah_nav_play", "ah_nav_play_down"};
@@ -952,10 +968,22 @@ static const lvh_page lvti_page = {
 
 int lvtd_info_open(int is_album, const char *id, const char *title, const char *sub, const char *cover_uuid) {
     if (!id || !id[0]) return -1;
-    lvti_want.is_album = is_album != 0;
+    lvti_want.is_album = is_album != 0, lvti_want.nd = 0;
     td_str_copy(lvti_want.id, sizeof lvti_want.id, id);
     td_str_copy(lvti_want.title, sizeof lvti_want.title, title ? title : "");
     td_str_copy(lvti_want.sub, sizeof lvti_want.sub, sub ? sub : "");
     td_str_copy(lvti_want.cover, sizeof lvti_want.cover, cover_uuid ? cover_uuid : "");
     return lvh_open(&lvti_page);
 }
+
+int lvtd_info_open_nd(const char *artist_id, const char *name, const char *cover) {
+    if (!artist_id || !artist_id[0]) return -1;
+    memset(&lvti_want, 0, sizeof lvti_want);
+    lvti_want.nd = 1;
+    td_str_copy(lvti_want.id, sizeof lvti_want.id, artist_id);
+    td_str_copy(lvti_want.title, sizeof lvti_want.title, name);
+    td_str_copy(lvti_want.cover, sizeof lvti_want.cover, cover);
+    return lvh_open(&lvti_page);
+}
+
+int lvtd_pl_pick(const char *ids, const char *name) { return ls_pl_pick(&lib_td, ids, name); }

@@ -32,8 +32,8 @@ enum {
     LVQ_EXPORT,
     LVQ_DELETE,
     LVQ_SEARCH,
-    LVQ_TD_REN,
-    LVQ_TD_DEL,
+    LVQ_PL_REN,
+    LVQ_PL_DEL,
     LVQ_ROW = 32
 };
 #define LVQ_ACTIONS LVL_OWN /* the navbar's list-plus button */
@@ -66,7 +66,7 @@ static struct {
     int held; /* the id of the sheet's playlist */
     int play_id;
     int off; /* where the list stood as another LVGL page came over this one */
-    char sub[48], play_name[0x100], td_del_id[TD_ID], td_del_name[TD_TEXT];
+    char sub[48], play_name[0x100], edit_id[SBA_ID], edit_name[SBA_TEXT];
     lsrc_t s; /* a server's playlists: pls is our own copy */
     void *scope; /* a deque of the row whose playlists these are, in the server's order; NULL: all */
     int retry; /* cache slots still to check in this cover poll */
@@ -179,7 +179,7 @@ static void lvq_item(int item, lvl_item *out) {
     void *rec = lvq_rec(item);
     out->title = cc_str(rec, REC_TITLE);
     out->named = in->named;
-    if (lvq.s.src && !(lvq.s.src == &lib_td && tds_is_own_playlist(rec))) out->flags = LVL_ROW_NOHOLD;
+    if (lvq.s.src && !ls_pl_own(lvq.s.src, rec)) out->flags = LVL_ROW_NOHOLD;
     if (lvq.s.src == &lib_td && tds_is_mix_scope(rec)) {
         out->sub = cc_str(rec, REC_ARTIST);
         return;
@@ -361,7 +361,7 @@ static void lvq_chrome(void) {
     } else {
         lvq.m.select = lvq.m.bar_on = 0, lvq.m.seltitle = lvq.m.selall = (const char *)0;
         lvq.m.nav = lvq_nav, lvq.m.nnav = 4, lvq.m.title_end = NAV_CF_X, lvq.m.tail = LVL_CHEVRON;
-        if (lvq.s.src && !(lvq.s.src == &lib_td && !lvq.scope))
+        if (lvq.s.src && !(ls_pl(lvq.s.src) && !lvq.scope))
             lvq.m.nav = lvq_src_nav, lvq.m.nnav = 3, lvq.m.title_end = NAV_VIEW_X;
     }
 }
@@ -420,15 +420,13 @@ static void lvq_card(void) {
     lvm_card(c, lvq.scope ? 2 : lvq.s.src ? 3 : 6, LVL_PICK); /* (a server's: Title alone) */
 }
 
-static void lvq_td_new_done(const char *text) {
-    int r;
-    if (!text || !text[0]) return;
-    r = tda_playlist_create(text, "");
-    if (r != TD_OK) pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
+static void lvq_pl_new_done(const char *text) {
+    const ls_pl_t *pl = ls_pl(lvq.s.src);
+    if (pl && text && text[0]) pl->create(text, "");
 }
 
 static void lvq_actions(void) {
-    if (lvq.s.src == &lib_td) {
+    if (lvq.s.src) {
         lvl_choice c[1] = {LVS_CHOICE("New Playlist", "pl_ic_new", LVQ_NEW, 0, 0)};
         lvm_card(c, 1, LVL_PICK);
         return;
@@ -448,15 +446,15 @@ static void lvq_sheet(int item) {
     void *rec = lvq_rec(item);
     int n, i, m = 0, hair = 0;
     if (lvq.s.src) {
-        const char *path;
-        if (lvq.s.src != &lib_td || !tds_is_own_playlist(rec)) return;
-        path = cc_str(rec, REC_PATH);
-        if (!td_is_path(path)) return;
-        td_str_copy(lvq.td_del_id, sizeof lvq.td_del_id, path + 5);
-        td_str_copy(lvq.td_del_name, sizeof lvq.td_del_name, cc_str(rec, REC_TITLE));
+        const char *id;
+        if (!ls_pl_own(lvq.s.src, rec)) return;
+        id = lvq.s.src->rec_id(lvq.s.src, rec);
+        if (!id[0]) return;
+        snprintf(lvq.edit_id, sizeof lvq.edit_id, "%s", id);
+        snprintf(lvq.edit_name, sizeof lvq.edit_name, "%s", cc_str(rec, REC_TITLE));
         memset(c, 0, sizeof c[0] * 2);
-        c[0].label = TR("Rename"), c[0].icon = "pod_ic_vsrename", c[0].id = LVQ_TD_REN;
-        c[1].label = TR("Delete Playlist"), c[1].icon = "pod_ic_trash_red", c[1].id = LVQ_TD_DEL, c[1].red = 1,
+        c[0].label = TR("Rename"), c[0].icon = "pod_ic_vsrename", c[0].id = LVQ_PL_REN;
+        c[1].label = TR("Delete Playlist"), c[1].icon = "pod_ic_trash_red", c[1].id = LVQ_PL_DEL, c[1].red = 1,
         c[1].hair = 1;
         lvm_sheet(c, 2, LVL_PICK);
         return;
@@ -527,11 +525,9 @@ static void lvq_dialog(int export) {
     lvq.drop = lvq.stale = 1;
 }
 
-static void lvq_td_ren_done(const char *text) {
-    int r;
-    if (!text || !text[0] || !lvq.td_del_id[0]) return;
-    r = tda_playlist_rename(lvq.td_del_id, text);
-    if (r != TD_OK) pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
+static void lvq_pl_ren_done(const char *text) {
+    const ls_pl_t *pl = ls_pl(lvq.s.src);
+    if (pl && text && text[0] && lvq.edit_id[0]) pl->rename(lvq.edit_id, text);
 }
 
 static void lvq_pick(int id) {
@@ -540,30 +536,30 @@ static void lvq_pick(int id) {
     else if (id == LVQ_GRID || id == LVQ_LIST)
         lvq_view(id == LVQ_LIST);
     else if (id == LVQ_NEW) {
-        if (lvq.s.src == &lib_td) {
+        if (lvq.s.src) {
             if (get_wifisignal() <= 0)
                 pod_toast(TR("Connect to Wi-Fi first"));
             else
-                lvkb_prompt_open(TR("New Playlist"), TR("Playlist name"), "", TR("Create"), KB_MAX, lvq_td_new_done);
+                lvkb_prompt_open(TR("New Playlist"), TR("Playlist name"), "", TR("Create"), KB_MAX, lvq_pl_new_done);
         } else {
             playlists_new(lvq.win, lvq_stale);
         }
-    } else if (id == LVQ_TD_REN && lvq.td_del_id[0]) {
+    } else if (id == LVQ_PL_REN && lvq.edit_id[0]) {
         if (get_wifisignal() <= 0)
             pod_toast(TR("Connect to Wi-Fi first"));
         else
-            lvkb_prompt_open(TR("Rename Playlist"), TR("msg_newplaylists"), lvq.td_del_name, TR("Done"), KB_MAX,
-                             lvq_td_ren_done);
-    } else if (id == LVQ_TD_DEL && lvq.td_del_id[0]) {
+            lvkb_prompt_open(TR("Rename Playlist"), TR("msg_newplaylists"), lvq.edit_name, TR("Done"), KB_MAX,
+                             lvq_pl_ren_done);
+    } else if (id == LVQ_PL_DEL && lvq.edit_id[0]) {
         if (get_wifisignal() <= 0) {
             pod_toast(TR("Connect to Wi-Fi first"));
         } else {
-            char msg[160];
-            wk_subst(msg, sizeof msg, TR("Delete %s?"), lvq.td_del_name);
+            char msg[SBA_TEXT + 64];
+            wk_subst(msg, sizeof msg, TR("Delete %s?"), lvq.edit_name);
             lvq.busy = 1;
             if (pod_confirm_code(msg) == CONFIRM_YES) {
-                int r = tda_playlist_delete(lvq.td_del_id);
-                if (r != TD_OK) pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
+                const ls_pl_t *pl = ls_pl(lvq.s.src);
+                if (pl) pl->del(lvq.edit_id);
             }
             lvq.busy = 0;
             lvq.drop = 1;

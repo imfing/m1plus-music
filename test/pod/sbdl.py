@@ -72,6 +72,18 @@ class DM(PCN.NM):
     on_step = None   # sweep_tests: called with the name before each card call of STEP_CALLS (a place where the UI thread may run between two steps of the worker)
     STEP_CALLS = frozenset(('open', 'write', 'rename', 'unlink', 'statfs', 'fsync', 'scanSpecFolder'))
 
+    lyrics = None   # machine(): answers the lyrics requests in place of curl_site, apart from it in calls; None: they are requests like the others
+    NO_LYRICS = b'{"subsonic-response":{"status":"ok","version":"1.16.1","lyricsList":{}}}'
+
+    def curl_perform(self, h):
+        if not self.lyrics or '/getLyrics' not in self.curl[h][10002]: return super().curl_perform(h)
+        n, site = len(self.calls), self.curl_site
+        self.curl_site = self.lyrics
+        r = super().curl_perform(h)
+        self.curl_site = site
+        self.calls[n:] = [('curl_lyrics',) + c[1:] if c[0] == 'curl_perform' else c for c in self.calls[n:]]
+        return r
+
     def watch_drain(self):
         """Steps before and after the worker takes its messages too (no card call is made between its looks at the login, the box and the slots)."""
         self.handlers[PSYMS['sbd_drain']] = 'sbd_drain'
@@ -151,6 +163,7 @@ def machine(site=None, **kw):
     m.fs['/dev/urandom'] = bytes(range(1, 65))
     m.put('/mnt/mmc/.m1plus/subsonic.conf', b'http://nd.example:4533|alice|secret')
     m.curl_site = site or (lambda url, o: {'rc': 6})
+    m.lyrics = lambda url, o: {'code': 200, 'body': m.NO_LYRICS}
     for k, v in kw.items(): setattr(m, k, v)
     return m
 
@@ -370,6 +383,61 @@ def transfer_tests(ctx):
     r, th = add(m, t); work(m, th)
     expect(st and all(x[1] == 0 for x in st[:-1]), 'a server that gives no length: total 0 (unknown) while it runs')
     expect(m.fs.get(final) == DATA, 'and the file is still complete')
+
+
+LRC = ALBUM_DIR + '/03 Song One.lrc'
+LYRICS = ('{"subsonic-response":{"status":"ok","version":"1.16.1","lyricsList":{"structuredLyrics":[{"synced":true,"lang":"xxx",'
+          '"line":[{"start":1000,"value":"First"},{"start":2500,"value":"Second"}]}]}}}').encode()
+
+
+def lyrics_tests(ctx):
+    """The lyrics beside a downloaded song: from the cache or asked for, never over a file that is there, gone with the song."""
+    expect = ctx.expect
+
+    def one(answer, **put):
+        m = machine(); asked = []; m.curl_site = server(m)
+        for path, data in put.items(): m.put({'card': LRC, 'cached': '/mnt/mmc/.m1plus/subsonic/lyrics/tr-1.lrc'}[path], data)
+
+        def lyrics(url, o):
+            asked.append(url)
+            return answer(m) if callable(answer) else answer
+        m.lyrics = lyrics
+        r, th = add(m, track()); work(m, th)
+        return m, asked
+    m, asked = one({'body': LYRICS, 'code': 200})
+    expect(len(asked) == 1 and 'getLyricsBySongId' in asked[0] and 'id=tr-1' in asked[0], f'the finished song asks for its lyrics once ({len(asked)})')
+    expect(m.fs.get(LRC, b'').decode().split() == ['[00:01.00]First', '[00:02.50]Second'], f'an .lrc file of the same name ({m.fs.get(LRC)})')
+    expect(state(m)[0] == DL['DONE'] and state(m)[2] == len(DATA), 'the size stays the song file\'s')
+    fn(m, 'sba_dl_delete', a0=m.cstr('tr-1'))
+    expect(LRC not in m.fs and ALBUM_DIR not in m.dirs, 'a deleted download takes them along, and the folder')
+    m, asked = one({'body': LYRICS, 'code': 200}, cached=b'[00:01.00]Kept')
+    expect(not asked and m.fs.get(LRC) == b'[00:01.00]Kept', 'lyrics in the cache are copied, nothing is asked')
+    m, asked = one({'body': LYRICS, 'code': 200}, card=b'mine')
+    fn(m, 'sba_dl_delete', a0=m.cstr('tr-1'))
+    expect(not asked and m.fs.get(LRC) == b'mine' and state(m)[0] == DL['NONE'], 'a lyrics file that is there stays, also when the song goes')
+    m, asked = one({'body': LYRICS, 'code': 200}); m.put(LRC, b'[00:01.00]Found elsewhere')
+    fn(m, 'sba_dl_delete', a0=m.cstr('tr-1'))
+    expect(m.fs.get(LRC) == b'[00:01.00]Found elsewhere', 'ours that was replaced since is the user\'s')
+    m, asked = one({'body': LYRICS, 'code': 200})
+    again = machine(); again.fs.update(m.fs); again.dirs.update(m.dirs)
+    fn(again, 'sba_dl_delete', a0=again.cstr('tr-1'))
+    expect(LRC not in again.fs, 'the manifest tells whose it is after a restart')
+    m, asked = one({'rc': 7})
+    expect(len(asked) == 1 and LRC not in m.fs and state(m)[0] == DL['DONE'], 'a failed request fails no download')
+
+    def delete(m):
+        fn_path = f'{ALBUM_DIR}/03 Song One.flac'
+        m.fs.pop(fn_path)
+        return {'body': LYRICS, 'code': 200}
+    def write(m):   # Find Lyrics, or a computer, while ours are on the way
+        m.put(LRC, b'[00:01.00]Mine')
+        return {'body': LYRICS, 'code': 200}
+    m, asked = one(write)
+    there = m.fs.get(LRC)
+    fn(m, 'sba_dl_delete', a0=m.cstr('tr-1'))
+    expect(asked and (there, m.fs.get(LRC)) == (b'[00:01.00]Mine',) * 2, f'lyrics that came while ours were asked for are not written over, and stay when the song goes ({there}, {m.fs.get(LRC)})')
+    m, asked = one(delete)
+    expect(asked and LRC not in m.fs and b'i=tr-1' not in m.fs.get(IDX, b''), 'a song deleted while its lyrics come leaves no lyrics file and no row')
 
 
 def resume_tests(ctx):
@@ -1429,6 +1497,48 @@ def qlist_tests(ctx):
     expect(waiting(m) == [] and state(m)[0] == DL['WAIT'], 'a queue file that will not read: no rows listed, the track still waits')
 
 
+def account_tests(ctx):
+    """A download is its account's: another server's song of the same id neither plays it nor removes it."""
+    expect = ctx.expect
+    t = track(); final = f'{MUSIC}/{name_of(t)}'; alt = f'{MUSIC}/{name_of(t, 1)}'
+    A, B = 'http://nd.example:4533', 'http://other.example'
+    to = lambda m, url: m.call(PSYMS['sba_conf_url_set'], a0=m.cstr(url), count=1 << 40)
+    drop = lambda m: m.call(PSYMS['sba_dl_delete'], a0=m.cstr('tr-1'), count=1 << 40)
+    see = lambda m: (state(m)[0], path_of(m), [r['id'] for r in listing(m)])
+    for old in (False, True):   # old: a manifest from before rows had an account
+        m = machine(); m.curl_site = server(m)
+        r, th = add(m, t); work(m, th)
+        if old:
+            line = b'\t'.join(f for f in m.fs[IDX].split(b'\n')[1].split(b'\t') if f[:2] != b'u=')
+            kept = m; m = machine(); m.curl_site = server(m)
+            m.fs.update({k: v for k, v in kept.fs.items() if k.startswith(MUSIC)}); m.dirs.update(kept.dirs)
+            m.put(IDX, b'M1PLUS-DL 1\n' + line + b'\n')
+        word = 'a row without an account' if old else 'a row'
+        mine = see(m)
+        rows = m.call(PSYMS['sba_dl_rows'], count=1 << 30)
+        rc = to(m, B)
+        other = see(m), drop(m), m.fs.get(final) == DATA
+        expect(mine == (DL['DONE'], final, ['tr-1']) and rc == 0 and other == ((DL['NONE'], None, []), 0, True) and m.call(PSYMS['sba_dl_rows'], count=1 << 30) != rows,
+               f'{word}: another server\'s song is not downloaded, and its Remove Download leaves the file ({mine}, {rc}, {other})')
+        r, th = add(m, t); work(m, th)
+        both = see(m)
+        expect(both == (DL['DONE'], alt, ['tr-1']) and m.fs.get(final) == DATA, f'{word}: downloaded there too, it has its own file ({both})')
+        gone = drop(m), alt in m.fs
+        back = to(m, A), see(m)
+        expect(gone == (0, False) and back == (0, mine), f'{word}: back at the first server its downloads are there again ({gone}, {back})')
+        r, th = (to(m, B), add(m, t))[1]; work(m, th)
+        m.call(PSYMS['sba_conf_clear'], count=1 << 40)
+        out = see(m)
+        expect(out == mine, f'{word}: signed out, everybody\'s are seen, one of an id ({out})')
+        rc = drop(m)
+        expect((rc, final in m.fs, see(m)) == (0, False, (DL['DONE'], alt, ['tr-1'])), f'{word}: and what is removed is the one that is seen ({see(m)})')
+    # the card does not take the accounts: the login stays as it is
+    m = machine(); m.dirs.add('/mnt/mmc/.m1plus/subsonic'); m.put(final, DATA)
+    m.put(IDX, f'M1PLUS-DL 1\ni=tr-1\tt=x\tx=flac\tw=3\tp={name_of(t)}\n'.encode())
+    m.fail.add(('rename', IDX))
+    expect(to(m, B) == SBA['STORAGE'] and m.read_cstr(m.call(PSYMS['sba_url'], count=1 << 30)) == A, 'rows that could not be given their account: the address is not changed')
+
+
 def manifest_tests(ctx):
     """dl.idx: replaced whole, tolerant of bad lines, rows with tabs and odd text."""
     expect = ctx.expect
@@ -1458,6 +1568,23 @@ def manifest_tests(ctx):
     expect(listing(m) == [] and state(m)[0] == DL['NONE'], 'no manifest: nothing downloaded')
     m.put(IDX, b'\xff\xfe\x00\x01')
     expect(listing(m) == [], 'a binary file is not a manifest')
+    # a manifest that cannot be read is not written over: not by a finished song's lyrics, nor by its own row
+    for what, sick in (('lyrics', 'lyrics'), ('row', 'song')):
+        m = machine(); m.curl_site = server(m)
+        r, th = add(m, track('older', 'Old')); work(m, th)
+
+        def fail(answer): return lambda url, o: (m.fail.add(('read', IDX)), answer(url, o))[1]
+        if sick == 'lyrics': m.lyrics = fail(lambda url, o: {'body': LYRICS, 'code': 200})
+        else: m.curl_site = fail(server(m))
+        r, th = add(m, t); work(m, th)
+        m.fail.discard(('read', IDX))
+        ids = [r['id'] for r in listing(m)]
+        expect(ids == ['older'] + ['tr-1'] * (sick == 'lyrics'), f'a read error under the {what}: the earlier downloads stay ({ids})')
+    # read for the first time with an error: read again at the next use
+    saved = m.fs[IDX]
+    m = machine(); m.dirs.add('/mnt/mmc/.m1plus/subsonic'); m.put(IDX, saved); m.put(f'{MUSIC}/{name_of(track("older", "Old"))}', DATA)
+    m.fail.add(('read', IDX)); first = state(m, 'older')[0]; m.fail.discard(('read', IDX))
+    expect((first, state(m, 'older')[0]) == (DL['NONE'], DL['DONE']), 'an error at the first read is not taken for an empty manifest')
     # a manifest over the size cap is not overwritten by the next edit
     m = machine()
     m.dirs.add('/mnt/mmc/.m1plus/subsonic')
@@ -1467,4 +1594,4 @@ def manifest_tests(ctx):
     expect(m.fs.get(IDX) == big, 'an oversized manifest is kept, not replaced by one row')
 
 
-SECTIONS = [queue_tests, cap_tests, transfer_tests, resume_tests, validator_tests, failure_tests, report_tests, control_tests, order_tests, sweep_tests, sweep_pair_tests, login_server_tests, login_user_tests, login_password_tests, release_tests, collision_tests, scan_tests, layout_tests, persist_tests, qread_tests, qlast_tests, qlist_tests, manifest_tests]
+SECTIONS = [queue_tests, cap_tests, transfer_tests, lyrics_tests, resume_tests, validator_tests, failure_tests, report_tests, control_tests, order_tests, sweep_tests, sweep_pair_tests, login_server_tests, login_user_tests, login_password_tests, release_tests, collision_tests, scan_tests, layout_tests, persist_tests, qread_tests, qlast_tests, qlist_tests, account_tests, manifest_tests]

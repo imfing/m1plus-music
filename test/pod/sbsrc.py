@@ -1,8 +1,8 @@
 """The Navidrome library source (patch/sbsrc.c, patch/sbsrc.h, docs/modules/subsonic.md "The seam"): lib_nd's lists as stock-shaped records built from the cache files of sbapi.c (what the
 pages read from them, the id round trip, the requests a missing list starts), the Songs list's windowed read, cap and memory, `complete`, `gen`, `cover`, `seconds`, the row extras and
-the row-menu actions, and the play queue (stream address or local file, DSD, the 500 cap, the playing marker). The compiled payload runs under Unicorn against the card of the download
+the row-menu actions, and the play queue (ndq:// path or local file, DSD, the 500 cap, the playing marker). The compiled payload runs under Unicorn against the card of the download
 tests and a scripted libcurl; the stock deque copies the record and every string it holds (the push hook below models that and counts the heap a list costs). Sections: lists, songs,
-play, extras, trackcover (a track shows its album's cover file), sheet, awake, scrobble, messages, queue_star (everything, or `sbsrc/<section>`)."""
+play, extras, trackcover (a track shows its album's cover file), sheet, awake, scrobble, messages, queue_star, stream (what a server song starts from), prefetch, autoplay, radio (everything, or `sbsrc/<section>`)."""
 import os, struct
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
@@ -15,12 +15,23 @@ PCN = SA.PCN
 ND = SA.ND
 LS_ALBUMS, LS_ARTISTS, LS_SONGS, LS_PLAYLISTS, LS_FAVORITES, LS_DOWNLOADED = range(6)
 F_LIST, F_RECID, F_PLAY, F_COVER, F_SECONDS, F_ROW, F_ACT, F_GEN, F_COMPLETE = (4 * i for i in range(1, 10))
+F_STATE = 56
 F_CAPS, F_COUNT = 48, 52   # lib_src_t.caps and .count, after queue_row (44)
 ACT_DOWNLOAD, ACT_DELETE, ACT_FAVORITE, ACT_UNFAVORITE, ACT_DOWNLOAD_ALL, ACT_CANCEL_ALL_DL = 1, 2, 3, 5, 6, 7
 REC_ID, REC_NAME, REC_PATH, REC_TITLE, REC_ALBUM, REC_ARTIST, REC_META, REC_YEAR, REC_TYPE, REC_CLASS, REC_TRACK, REC_DISC, REC_CREATED = (0, 8, 0xc, 0x10, 0x14, 0x18, 0x28, 0x30, 0x34, 0x38, 0x3c, 0x40, 0x50)
 SONGS_MAX = 10000
 OPEN = PSYMS['pod_open_player']
 LIB = PSYMS['lib_nd']
+
+
+def account(url='http://nd.example:4533', user='alice'):
+    """patch/sbapi.c sba_account."""
+    h = 2166136261
+    for b in f'{url}\n{user}'.encode(): h = (h ^ b) * 16777619 & 0xffffffff
+    return h | 1
+
+
+Q = lambda tid, **kw: f'ndq://{account(**kw):08x}/{tid}'   # a queue record's path
 S32 = lambda v: v - (1 << 32) if v >= 1 << 31 else v
 
 
@@ -52,6 +63,8 @@ class SM(SD.DM):
             return
         if name == 'add_playrecord':   # stock's play-history writer (the call-site hook sbs_play_record, section playrecord)
             self.calls.append(('add_playrecord',)); u.reg_write(UC_MIPS_REG_V0, 7); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+        if name == 'mclGetPlayType':   # a list: upnext_add takes songs
+            u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
         if name == '_deque_push_back':
             a0, a1 = u.reg_read(UC_MIPS_REG_A0), u.reg_read(UC_MIPS_REG_A1)
             if getattr(self, 'push_left', None) is not None:
@@ -177,7 +190,7 @@ def lists(ctx):
     expect = ctx.expect
     m = machine()
     expect(m.read_cstr(m.word(LIB)) == 'navidrome', 'lib_nd is named "navidrome"')
-    expect(m.word(LIB + F_CAPS) == 10 and member(m, F_COUNT) != 0, 'lib_nd: caps LS_CAP_SEARCH and LS_CAP_DOWNLOAD (no Cover Flow or Select on its pages yet); a count member')
+    expect(m.word(LIB + F_CAPS) == 26 and member(m, F_COUNT) != 0, 'lib_nd: caps LS_CAP_SEARCH, LS_CAP_DOWNLOAD and LS_CAP_FAV_ITEM (no Cover Flow or Select on its pages yet); a count member')
     expect(m.call(PSYMS['lib_navidrome'], count=2000000) == LIB and machine(conf=False).call(PSYMS['lib_navidrome'], count=2000000) == 0, 'lib_navidrome(): the source while a server is saved, NULL otherwise')
     # albums
     seed(m, 'albums.idx', 'album', [alb(1), alb(2, name='Zed', artist='Other')])
@@ -392,7 +405,7 @@ def play(ctx):
     r, q = playit(m, h, 2)
     expect(r == 0 and q and [x['title'] for x in q] == [f'Song {i}' for i in range(1, 8)] and m.played[1] == 2, f'a row tap: the list in its own order, opened at the tapped track\'s index ({r}, {q and [x["title"] for x in q]}, {m.played and m.played[1]})')
     x = q[2]
-    expect(x['path'].startswith('http://nd.example:4533/rest/stream.view?') and 'id=t3' in x['path'] and 'format=raw' in x['path'] and 'secret' not in x['path'], f'the queue record\'s REC_PATH is the stream address (raw): {x["path"]}')
+    expect(x['path'] == Q('t3'), f'the queue record\'s REC_PATH names the song, no address and no login: {x["path"]}')
     expect((x['name'], x['title'], x['album'], x['artist'], x['track'], x['disc'], x['type'], x['cls']) == ('Song 3.flac', 'Song 3', 'An Album', 'An Artist', 3, 1, 8, 0), f'name, texts, numbers, type 8, class 0: {x}')
     ids = [S32(m.word(r_ + REC_ID)) for r_ in m.played[0]]
     expect(all(i <= -2 for i in ids) and len(set(ids)) == 7 and ids[2] == -((SA.fnv('t3') & 0x3fffffff) + 2), f'queue REC_IDs are the synthetic ids of sba_queue_note ({ids})')
@@ -485,16 +498,11 @@ def play(ctx):
     expect(m.read_cstr(m.call(PSYMS['sba_rec_track'], a0=tid & 0xffffffff, count=2000000)) == 't1', 'the first play noted its map')
     seed(m, 'al/al2.idx', 'track', [trk(7, album_id='al2')])
     h2 = listing(m, LS_SONGS, deque_row(m, albums_rows(m, [alb(1), alb(2)]), 1))[0]
-    m.call(PSYMS['sba_conf_clear'], count=2000000)   # no stream address can be made now
+    m.push_left = 0   # no memory for the queue
     r, q = playit(m, h2, 0)
     id7 = -((SA.fnv('t7') & 0x3fffffff) + 2) & 0xffffffff
     expect(r == -1 and m.read_cstr(m.call(PSYMS['sba_rec_track'], a0=tid & 0xffffffff, count=2000000)) == 't1'
            and m.read_cstr(m.call(PSYMS['sba_rec_track'], a0=id7, count=2000000)) == '', 'a failed build ("Can\'t play") leaves the playing queue\'s map in place, the new one is not kept')
-    # a track whose stream address cannot be made (the server is not configured): "Can't play", not "Not enough memory"
-    m = machine(conf=False)
-    h = play_setup(m, [trk(1)])
-    r, q = playit(m, h, 0)
-    expect(r == -1 and q is None and [c[1] for c in m.calls if c[0] == 'toast'] == ["Can't play"], f'no stream address: "Can\'t play" ({[c for c in m.calls if c[0] == "toast"]})')
     # DSD: skipped in the queue, a tapped one not on the card answers -2
     m = machine()
     h = play_setup(m, [trk(1), trk(2, suffix='dsf'), trk(3), trk(4, suffix='DFF'), trk(5)])
@@ -511,7 +519,7 @@ def play(ctx):
     h = play_setup(m, [trk(1, id='d1', title='One', suffix='flac'), trk(2, id='d2', title='Dsd Two', suffix='dsf'), trk(3)])
     r, q = playit(m, h, 0)
     f1, f2 = f'{SD.MUSIC}/{SD.name_of(ts[0])}', f'{SD.MUSIC}/{SD.name_of(ts[1])}'
-    expect(r == 0 and [x['path'] for x in q][:2] == [f1, f2] and q[0]['name'] == '03 One.flac' and q[2]['path'].startswith('http'),
+    expect(r == 0 and [x['path'] for x in q][:2] == [f1, f2] and q[0]['name'] == '03 One.flac' and q[2]['path'] == Q('t3'),
            f'a downloaded track is queued as its local file (the DSD one too); the rest stream: {[x["path"][:50] for x in q]}')
     r, q = playit(m, h, 1)
     expect(r == 0 and q[1]['path'] == f2 and m.played[1] == 1, 'a downloaded DSD track plays when tapped')
@@ -708,8 +716,7 @@ def sheet(ctx):
         return q, rows(m, q) if q else []
     q, rs = queue_row(r1)
     x = rs[0] if rs else {}
-    expect(len(rs) == 1 and x['path'].startswith('http://nd.example:4533/rest/stream.view?') and 'id=t1' in x['path'] and 'format=raw' in x['path'] and 'secret' not in x['path']
-           and (x['name'], x['title'], x['album'], x['artist'], x['track'], x['type'], x['cls']) == ('Song 1.flac', 'Song 1', 'An Album', 'An Artist', 1, 8, 0), f'queue_row: the stream address (raw) and the texts of the row: {x}')
+    expect(len(rs) == 1 and x['path'] == Q('t1') and (x['name'], x['title'], x['album'], x['artist'], x['track'], x['type'], x['cls']) == ('Song 1.flac', 'Song 1', 'An Album', 'An Artist', 1, 8, 0), f'queue_row: the song\'s queue path and the texts of the row: {x}')
     expect(x['id'] <= -2 and m.read_cstr(m.call(PSYMS['sba_rec_track'], a0=x['id'] & 0xffffffff, count=2000000)) == 't1' and not any(c[0] == 'toast' for c in m.calls),
            f'its REC_ID is the map\'s synthetic id (the playing marker and Now Playing\'s cover find the track): {x.get("id")}')
     q2, rs2 = queue_row(r1)
@@ -1066,7 +1073,7 @@ def dlalbum(ctx):
     r = call(m, F_ACT, LIB, h, ACT_DOWNLOAD_ALL)
     expect(r == 0 and toasts(m) == ['Downloading 3 songs'], f'three tracks queued (the card one and the queued one skipped, the DSD one included): one toast ({r}, {toasts(m)})')
     expect([SD.state(m, i)[0] for i in ('d1', 't2', 't3', 't4', 't5')] == [SD.DL['DONE'], SD.DL['WAIT'], SD.DL['WAIT'], SD.DL['WAIT'], SD.DL['WAIT']], 'all but the card one wait')
-    reqs = [c[1] for c in SD.work(m, th) if c[0] == 'curl_perform']
+    reqs = [c[1] for c in SD.work(m, th) if c[0] == 'curl_perform' and '/getLyrics' not in c[1]]
     ids = [u.split('id=')[1].split('&')[0] for u in reqs]
     expect(ids == ['t3', 't2', 't4', 't5'], f'in list order after the one already waiting ({ids})')
     # one new track: the singular toast and the keep-awake timer
@@ -1345,6 +1352,8 @@ def scrobble(ctx):
     m.play_pos, m.status = 0, 2
     urls = []
     m.curl_site = lambda url, o: (urls.append(url), {'body': SA.ok_json()})[1]
+    m.put(f'{ND}/covers/{SA.fnv("cv-al1"):08x}-320.jpg', b'')
+    for i in range(1, 6): cached(m, f't{i}'); m.put(f'{ND}/lyrics/t{i}.lrc', b'')   # nothing to fetch beside the reports
 
     def tick(ms=1000, n=1):
         for _ in range(n):
@@ -1418,14 +1427,517 @@ def playrecord(ctx):
         n = m.calls.count(('add_playrecord',))
         assert r == (7 if n else 0), r   # stock's answer is passed on
         return n
-    expect(run('http://nd.example:4533/rest/stream.view?id=t1&u=me&t=tok&s=salt') == 0 and run('https://nd.example/rest/stream.view?id=t1') == 0,
-           'a stream address (http or https): stock\'s writer is not called, so the address and its token reach neither recentplay nor oftenplay')
+    expect(run('ndq://t1') == 0, 'a streamed song: stock\'s writer is not called, so neither recentplay nor oftenplay gets a dead row')
     expect(run('/mnt/mmc/Subsonic/Artist/Album/01 Song.flac') == 1, 'a downloaded track is a file: stock\'s call, as for any card track')
     expect(run('/mnt/mmc/Music/a.flac') == 1 and run('', pos=-1) == 1, 'a card track, and nothing playing: stock\'s call (it does its own checks)')
-    expect(run('http://nd.example:4533/rest/stream.view?id=t1', kill=True) == 1, '/mnt/mmc/m1plus-off: stock\'s call whatever plays')
+    expect(run('ndq://t1', kill=True) == 1, '/mnt/mmc/m1plus-off: stock\'s call whatever plays')
 
 
-SECTIONS = [lists, songs, play, extras, trackcover, sheet, awake, scrobble, messages, queue_star, dlalbum, dlbatch, dlcost, dlrepeat, dlheld, dljoin, dlmemory, playrecord]
+AUDIO = f'{ND}/audio'
+STREAM = 'http://nd.example:4533/rest/stream.view?'
+
+
+def stem_of(tid, url='http://nd.example:4533', user='alice'):
+    """A cached song's file name without its extension (patch/sbcache.c sbc_stem)."""
+    h1 = h2 = None
+    for seed in (2166136261, None):
+        h = seed if seed else ~h1 & 0xffffffff
+        for b in (f'{url}\n{user}\n{tid}\n').encode(): h = (h ^ b) * 16777619 & 0xffffffff
+        if h1 is None: h1 = h
+        else: h2 = h
+    return f'{h1:08x}{h2:08x}'
+
+
+def cached(m, *tids, ext='flac', data=b'x' * 5000):
+    for t in tids:
+        m.put(f'{AUDIO}/{stem_of(t)}.{ext}', data)
+        m.listing.setdefault(AUDIO, []).append((f'{stem_of(t)}.{ext}', 8))
+
+
+def on_queue(m, tracks, pos=0, wifi=4):
+    """The tracks played as a list, as the player then holds them."""
+    h = play_setup(m, tracks)
+    was, m.wifi = m.wifi, 4
+    r, q = playit(m, h, pos)
+    m.wifi = wifi if wifi is not None else was
+    assert r == 0, (r, m.calls[-12:])
+    m.setword(pod.DATA['PLAY_QUEUE'][0], m.new_deque(m.played[0]))
+    m.play_pos = pos
+    return m.played[0]
+
+
+def start(m, kind='sbc_start_player'):
+    """The player's start: (what stock was given for the path, the record's path afterwards)."""
+    tramp, sent, orig = PSYMS['stock_start_player_trampoline'], [], m._hook
+    playing = m.word(m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])][m.play_pos] + REC_PATH) if m.play_pos >= 0 else 0
+
+    def hook(u, address, size, d):
+        if address == tramp:
+            r = m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])][m.play_pos]
+            sent.append(m.read_cstr(m.word(r + REC_PATH)))
+            u.reg_write(UC_MIPS_REG_V0, 1); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+        return orig(u, address, size, d)
+    m._hook = hook
+    m.handlers[tramp] = 'stock_start'
+    try:
+        rv = m.call(PSYMS[kind], a0=tramp, count=1 << 40)
+    finally:
+        m._hook = orig
+    r = m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])][m.play_pos]
+    assert rv == 1 and m.word(r + REC_PATH) == playing, 'stock\'s result, and the record has its own path again'
+    return sent
+
+
+def stream(ctx):
+    """A server song starts from a download, the cache or the server, whichever is there then; the record in the queue never changes."""
+    expect = ctx.expect
+    m = machine()
+    on_queue(m, [trk(1), trk(2)])
+    s = start(m)
+    expect(len(s) == 1 and s[0].startswith(STREAM) and 'id=t1' in s[0] and 'format=raw' in s[0] and 'secret' not in s[0], f'nothing on the card: stock gets the stream address ({s})')
+    m = machine(); cached(m, 't1')
+    on_queue(m, [trk(1), trk(2)])
+    expect(start(m) == [f'{AUDIO}/{stem_of("t1")}.flac'], 'a cached song: its file')
+    m.fs.pop(f'{AUDIO}/{stem_of("t1")}.flac')
+    expect(start(m)[0].startswith(STREAM) and m.call(PSYMS['sbc_has'], a0=m.cstr('t1'), count=1 << 40) == 0, 'deleted by hand: the server again, and it does not count as cached')
+    m = machine(); cached(m, 't1', ext='mp3')
+    on_queue(m, [trk(1)])
+    expect(start(m)[0].startswith(STREAM), 'a file of another type is not the song\'s')
+    m = machine(); cached(m, 'd1')
+    ts = [SD.track('d1', 'One', 'flac')]
+    on_queue(m, [trk(1, id='d1', title='One', suffix='flac'), trk(2)])
+    m.curl_site = SD.server(m)
+    SA.drain(m, SD.add(m, ts[0])[1])
+    expect(start(m) == [f'{SD.MUSIC}/{SD.name_of(ts[0])}'], 'downloaded after it was queued: the downloaded file, before the cached one')
+    m = machine()
+    on_queue(m, [trk(1)], wifi=0)
+    s = start(m)
+    expect(s == [f'{AUDIO}/none.mp3'] and s[0] not in m.fs, f'no Wi-Fi and no file: a path that is not there, which hciplayer reports as a missing file ({s})')
+    m = machine()
+    on_queue(m, [trk(1)])
+    m.call(PSYMS['sba_conf_clear'], count=1 << 40)
+    s = start(m)
+    expect(len(s) == 1 and s[0].startswith('/mnt/mmc/') and s[0] not in m.fs, f'signed out with the queue still there: the same ({s})')
+    m = machine(); on_queue(m, [trk(1)])
+    rec_ = m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])][0]
+    m.setword(rec_ + REC_ID, -77 & 0xffffffff)
+    expect(m.call(PSYMS['ls_rec_source'], a0=rec_, count=1 << 30) == LIB and m.read_cstr(m.call(PSYMS['sbs_queue_id'], a0=rec_, count=1 << 30)) == 't1',
+           'a record the queue map has no place for is still the server\'s, by its path')
+    # another account with the queue still there: its ids are not the new server's
+    for kind, new in (('sba_conf_url_set', 'http://other.example'), ('sba_conf_user_set', 'bob')):
+        m = machine(); cached(m, 't2'); on_queue(m, [trk(1), trk(2)])
+        recs = m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])]
+        got = m.call(PSYMS[kind], a0=m.cstr(new), count=1 << 40), start(m), m.call(PSYMS['sba_queue_mark'])
+        ident = m.read_cstr(m.call(PSYMS['sbs_queue_id'], a0=recs[0], count=1 << 30))
+        buf = m.alloc(600); ahead = S32(m.call(PSYMS['sbc_local_path'], a0=recs[1], a1=buf, a2=600, count=1 << 40))
+        expect(got == (0, [f'{AUDIO}/none.mp3'], 0) and ident == '' and ahead == 0, f'{kind}: an old song is a missing file, never asked of the new account ({got}, {ident!r}, {ahead})')
+    for off in ('/mnt/mmc/m1plus-off', '/mnt/data/m1plus-off'):
+        m = machine(); on_queue(m, [trk(1)]); m.fs[off] = b''
+        expect(start(m) == [Q('t1')], f'{off}: the start is stock\'s, with what the record has')
+    # another card: its own songs count, by its size or by having been away
+    m = machine(); cached(m, 't1')
+    has = lambda *ids: [m.call(PSYMS['sbc_has'], a0=m.cstr(i), count=1 << 40) for i in ids]
+    first = has('t1', 't2')
+    swap = lambda old, new: (m.fs.pop(f'{AUDIO}/{stem_of(old)}.flac'), m.listing.pop(AUDIO), cached(m, new))
+    swap('t1', 't2'); m.total_mb = 2048; m.clock += 1000
+    other = has('t1', 't2')
+    m.card_mounted = False; m.clock += 1000; away = has('t1', 't2')
+    swap('t2', 't1'); m.card_mounted = True; m.clock += 1000
+    expect((first, other, away, has('t1', 't2')) == ([1, 0], [0, 1], [0, 0], [1, 0]), f'another card is read again ({first}, {other}, {away})')
+    # offline, the card's songs of a list play; the others are left out
+    m = machine(wifi=0); cached(m, 't2')
+    h = play_setup(m, [trk(1), trk(2), trk(3)])
+    r, q = playit(m, h, 1)
+    expect(r == 0 and [x['path'] for x in q] == [Q('t2')], f'offline a cached song plays, the ones that are not are left out ({r}, {q and [x["path"] for x in q]})')
+    r, q = playit(m, h, 0)
+    expect(r == -1 and q is None, 'offline a song that is not on the card: refused')
+    m = machine(wifi=0); cached(m, *[f't{i}' for i in range(1, 41)])
+    h = play_setup(m, [trk(i) for i in range(1, 41)])
+    m.calls.clear(); r, q = playit(m, h, 0)
+    asked = sum(c[0] == 'statfs' for c in m.calls)
+    expect(r == 0 and len(q) == 40 and asked <= 4, f'the card is asked who it is once for a list, not once a song ({r}, {asked})')
+    m = machine(wifi=0); cached(m, 't2'); h = play_setup(m, [trk(1), trk(2), trk(3)])
+    out = m.alloc(20)
+    dim = []
+    for i in range(3):
+        call(m, F_ROW, LIB, m.deques[h][i], out); dim.append(m.word(out + 16))
+    expect(dim == [1, 0, 1], f'and its row is not dimmed ({dim})')
+
+
+def tick(m):
+    """One second of the keep-awake tick: the fetch's thread when one was started (lyrics' requests go to the other worker)."""
+    got, orig = [], m._hook
+
+    def hook(u, address, size, d):
+        if m.handlers.get(address) == 'pthread_create':
+            fn, arg = u.reg_read(UC_MIPS_REG_A2), u.reg_read(UC_MIPS_REG_A3)
+            got.append((fn, arg))
+        return orig(u, address, size, d)
+    m._hook = hook
+    try:
+        m.call(PSYMS['sbc_tick'], count=1 << 40)
+    finally:
+        m._hook = orig
+    return [t for t in got if t[0] == PSYMS['sbc_main']]
+
+
+def prefetch(ctx):
+    """The next song, then the playing one, fetched to the card a few seconds into a song."""
+    expect = ctx.expect
+
+    def playing(tracks, site=None, pos=0):
+        m = machine()
+        m.dirs.add(ND)
+        log = []
+        on_queue(m, tracks, pos)
+        m.curl_site = site or SD.server(m, log=log)
+        start(m); m.status = 2
+        return m, log
+    file = lambda t: f'{AUDIO}/{stem_of(t)}.flac'
+    m, log = playing([trk(1), trk(2), trk(3)])
+    expect(tick(m) == [], 'the song that just started has the network to itself')
+    m.clock += 3000
+    th = tick(m)
+    expect(len(th) == 1 and tick(m) == [], 'after three seconds one fetch, asked for once')
+    log.clear(); SA.drain(m, th[0])
+    expect([('id=t2' in u, 'id=t1' in u) for u, _, _ in log if 'stream.view' in u] == [(True, False), (False, True)] and m.fs.get(file('t2')) == SD.DATA and m.fs.get(file('t1')) == SD.DATA,
+           f'the next song, then the playing one ({[u for u, _, _ in log]})')
+    expect(f'{AUDIO}/song.part' not in m.fs and m.call(PSYMS['sbc_has'], a0=m.cstr('t2'), count=1 << 40) == 1, 'finished files only; they count at once')
+    m.play_pos = 1
+    expect(start(m) == [file('t2')], 'the next song starts from the card')
+    m.clock += 3000
+    log.clear(); th = tick(m); SA.drain(m, th[0])
+    expect(len([u for u, _, _ in log if 'stream.view' in u]) == 1 and m.fs.get(file('t3')) == SD.DATA, 'and only the one after it is fetched')
+    # the next song's cover is asked for before that song starts
+    m, log = playing([trk(i, album_id='') for i in (1, 2, 3)])
+    cover = lambda: [SA.state(m, SA.K['COVER'], f'cv-t{i}')[0] != SA.ST['NONE'] for i in (1, 2, 3)]
+    tick(m); first = cover()
+    m.clock += 3000; tick(m)
+    expect((first, cover()) == ([True, False, False], [True, True, False]), f'the playing song\'s cover at once, the next one\'s a little later ({first}, {cover()})')
+    # the queue changed under the playing song
+    m, log = playing([trk(1), trk(2), trk(3)])
+    m.clock += 3000; SA.drain(m, tick(m)[0])
+    q = m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])]
+    q[1], q[2] = q[2], q[1]
+    th = tick(m); SA.drain(m, th[0])
+    expect(m.fs.get(file('t3')) == SD.DATA, 'another next song (Play Next, a moved row): it is fetched too')
+    # what ends a fetch
+    for label, act in (('another song starts', lambda m: m.nested(PSYMS['sbc_start_player'], PSYMS['sbc_active'])), ('Sign Out', lambda m: m.nested(PSYMS['sbc_clear']))):
+        m, log = playing([trk(1), trk(2)])
+        m.clock += 3000; th = tick(m)
+        plain, acted = SD.server(m, chunk=512), []
+
+        def site(url, o, m=m, act=act, acted=acted, plain=plain):
+            if not acted: acted.append(1); act(m)
+            return plain(url, o)
+        m.curl_site = site
+        SA.drain(m, th[0])
+        expect(not m.fs.get(file('t2')) and not m.fs.get(file('t1')), f'{label}: the fetch ends, no half song is kept as a song ({sorted(k for k in m.fs if AUDIO in k)})')
+    m, log = playing([trk(1), trk(2)])
+    m.clock += 3000; th = tick(m); log.clear()
+    m.handlers[PSYMS['td_start_player']] = 'td_start'
+    was = m._hook
+
+    def td(u, address, size, d):
+        if address != PSYMS['td_start_player']: return was(u, address, size, d)
+        u.reg_write(UC_MIPS_REG_V0, 1); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+    m._hook = td
+    kept = bytes(m.u.mem_read(PSYMS['sbc'], 16)).decode()
+    m.call(PSYMS['rd_start_player'], count=1 << 40); SA.drain(m, th[0])
+    expect(kept == stem_of('t1') and m.u.mem_read(PSYMS['sbc'], 1)[0] == 0 and not [u for u, _, _ in log if 'stream.view' in u],
+           f'a TIDAL song starts: no fetch beside it, and the last Subsonic song may leave the cache ({kept}, {[u for u, _, _ in log]})')
+    # not fetched
+    m, log = playing([trk(1), trk(2, suffix='xyz')]); m.clock += 3000; log.clear(); SA.drain(m, tick(m)[0])
+    expect([u for u, _, _ in log if 'id=t2' in u] == [], 'a file type the player would not open from the card is not fetched')
+    m, log = playing([trk(1), trk(2)]); m.clock += 3000; m.status = 3
+    expect(tick(m) == [], 'paused: nothing starts')
+    m.status, m.wifi = 2, 0
+    expect(tick(m) == [], 'no Wi-Fi: nothing starts')
+    m.wifi = 4
+    expect(len(tick(m)) == 1, 'and it does when the Wi-Fi is back')
+    # Clear: the songs go, a file that arrives later too
+    m = machine(); cached(m, 't1', 't2'); on_queue(m, [trk(1)])
+    expect(m.call(PSYMS['sbc_has'], a0=m.cstr('t1'), count=1 << 40) == 1 and m.call(PSYMS['sbc_clear'], count=1 << 40) == 1
+           and not [k for k in m.fs if k.startswith(AUDIO)] and m.call(PSYMS['sbc_has'], a0=m.cstr('t1'), count=1 << 40) == 0, 'sbc_clear empties the cache')
+
+
+def lyrics(ctx):
+    """The lyrics page of a streamed song the server has no lyrics for: the ones in its file, once the fetch has it."""
+    expect = ctx.expect
+    LY = sibling('lyrics')
+    m = machine(); m.dirs.add(ND)
+    on_queue(m, [trk(1)])
+    m.curl_site = SD.server(m, data=LY.flac_file([(0, bytes(34)), (4, LY.vorbis([b'LYRICS=[00:01.00]One\n[00:02.00]Two']))]) + bytes(4096))
+    start(m); m.status = 2
+    size_at, was = pod.FUNCTIONS['mclGetLyricSize'][2], m._hook
+
+    def none(u, address, size, d):   # stock has no lines for a stream
+        if address != size_at: return was(u, address, size, d)
+        u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+    m._hook = none; m.handlers[size_at] = 'mclGetLyricSize'
+    page = m.alloc(256); m.u.mem_write(page, bytes(256))
+    look = lambda: (m.call(PSYMS['lvly_look'], a0=page, a1=0, count=1 << 40), m.word(page + 8))
+    look(); before = look()
+    m.clock += 3000; SA.drain(m, tick(m)[0])
+    after = look()
+    expect(before == (0, 0) and after == (1, 2) and look() == (0, 2), f'shown while the page is open, read once ({before}, {after})')
+
+
+def rename(ctx):
+    """Rename and Delete on the Playlists page act on the whole id, as long as the cache keeps one."""
+    expect = ctx.expect
+    V, LG = sibling('lvnd'), sibling('lvgl')
+    pid, name = 'p' * 60, 'N' * 150
+    for word_, view in (('Delete Playlist', 'deletePlaylist'), ('Rename', 'updatePlaylist')):
+        m = V.LVND(site=quiet_site(**{view: {'body': SA.ok_json()}})); m.install_libcstl()
+        SA.seed(m, f'{ND}/playlists.idx', 'playlist', [dict(id=pid, name=name, owner='alice')])
+        del m.handlers[PSYMS['playlists_open_src']]
+        asked, was = [], m._hook
+
+        def hook(u, address, size, d, was=was, m=m, asked=asked):
+            if address == PSYMS['pod_confirm_code']: asked.append(m.read_cstr(u.reg_read(UC_MIPS_REG_A0))); rv = O['CONFIRM_YES']
+            elif address == PSYMS['lvkb_prompt_open']: asked.append(m.read_cstr(u.reg_read(UC_MIPS_REG_A2))); rv = 0
+            else: return was(u, address, size, d)
+            u.reg_write(UC_MIPS_REG_V0, rv); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+        m._hook = hook
+        for fn in ('pod_confirm_code', 'lvkb_prompt_open'): m.handlers[PSYMS[fn]] = fn
+        m.call(PSYMS['playlists_open_src'], a0=LIB, count=1 << 40); m.settle()
+        while m.thread:
+            th, m.thread = m.thread, None
+            SA.drain(m, th)
+        m.call(PSYMS['lvq_act'], a0=5, a1=0, count=1 << 40)   # LVL_HOLD
+        LG.pick(m, word_); m.settle(); m.tick(20)
+        if word_ == 'Rename': m.call(PSYMS['lvq_pl_ren_done'], a0=m.cstr('New'), count=1 << 40)
+        while m.thread:
+            th, m.thread = m.thread, None
+            SA.drain(m, th)
+        q = [m.curl_site.query(i) for i, v in enumerate(m.curl_site.views()) if v == view]
+        expect(asked and name in asked[0] and [x.get('id', x.get('playlistId')) for x in q] == [pid], f'{word_}: the whole name and id ({asked}, {q})')
+
+
+def library(ctx):
+    """The user's library through lib_nd: star state and act on album and artist rows, none on playlists, which playlists are editable."""
+    expect = ctx.expect
+    m = machine(site=quiet_site(star={'body': SA.ok_json()}))
+    SA.seed(m, f'{ND}/albums.idx', 'album', [alb(1)])
+    SA.seed(m, f'{ND}/artists.idx', 'artist', [dict(id='r1', name='Ann')])
+    SA.seed(m, f'{ND}/playlists.idx', 'playlist', [dict(id='p1', name='Mine', owner='Alice'), dict(id='p2', name='Theirs', owner='bob'), dict(id='p3', name='Old')])
+    out = m.alloc(20)
+
+    def fav(r):
+        call(m, F_ROW, LIB, r, out)
+        return S32(m.word(out + 12))
+    albums = m.deques[listing(m, 0)[0]]
+    artists = m.deques[listing(m, 1)[0]]
+    lists = m.deques[listing(m, 3)[0]]
+    expect(fav(albums[0]) == 0 and fav(artists[0]) == 0 and [fav(r) for r in lists] == [-1, -1, -1], 'album and artist rows are favouritable, playlists are not')
+    for rec, key, ident in ((albums[0], 'albumId', 'al1'), (artists[0], 'artistId', 'r1')):
+        m.thread = None
+        expect(call(m, F_ACT, LIB, rec, ACT_FAVORITE) == 0 and m.thread is not None and fav(rec) == 1, f'Favorite on the {key} row')
+        SA.drain(m, m.thread)
+        sent = [m.curl_site.query(i).get(key) for i, v in enumerate(m.curl_site.views()) if v == 'star']
+        expect(sent[-1:] == [ident], f'star?{key}={ident}: {m.curl_site.views()} {sent}')
+    ops = PSYMS['sbs_pl']
+    own = lambda r: m.call(m.word(ops), a0=r, count=2000000)
+    expect(m.call(PSYMS['ls_pl'], a0=LIB, count=1000) == ops and [own(r) for r in lists] == [1, 0, 1], 'own: my name in any case, or no owner sent')
+    p = m.alloc(4)
+    n = m.call(m.word(ops + 4), a0=p, count=4000000)
+    rows_ = [m.read_cstr(m.word(p) + i * 260) for i in range(n)]
+    expect(rows_ == ['p1', 'p3'], f'the picker offers only those: {rows_}')
+    # Remove from Playlist: by the row's own index, checked against the cached list
+    SA.seed(m, f'{ND}/pl/p1.idx', 'track', [dict(id='s1'), dict(id='s2')])
+    tracks = m.deques[listing(m, 3, lists[0])[0]]
+    remove = lambda: S32(m.call(m.word(ops + 24), a0=lists[0], a1=tracks[1], a2=0, count=4000000))
+    m.curl_site = quiet_site(getPlaylist={'body': SA.ok_json(playlist={'entry': [{'id': 's1'}, {'id': 's2'}]})})
+    m.thread = None
+    expect(remove() == 0 and m.thread is not None, 'the row still holds its track: queued')
+    SA.drain(m, m.thread)
+    sent = [m.curl_site.query(i).get('songIndexToRemove') for i, v in enumerate(m.curl_site.views()) if v == 'updatePlaylist']
+    expect(sent == ['1'], f'songIndexToRemove is the place in the playlist: {sent}')
+    m.curl_site = quiet_site(getPlaylist={'body': SA.ok_json(playlist={'entry': [{'id': 's2'}, {'id': 's1'}]})})
+    m.thread = None; m.calls = []
+    r = remove(); SA.drain(m, m.thread)
+    m.call(PSYMS['nl_pl_tick'], a0=0, count=1 << 40)
+    expect(r == 0 and 'updatePlaylist' not in m.curl_site.views() and toasts(m)[-1:] == ['Failed'], f'the playlist moved on since the page was read: nothing removed, and it says so ({m.curl_site.views()}, {toasts(m)})')
+
+
+def edits(ctx):
+    """What the user is told of a playlist edit, and the two More rows of a streamed song."""
+    expect = ctx.expect
+    LG = sibling('lvgl')
+    for reply, want in (({'body': SA.ok_json()}, 'Playlist created'), ({'code': 500}, 'Failed')):
+        m = machine(); guard_ok(m)
+        m.curl_site = lambda url, o, reply=reply: reply
+        m.thread, m.calls = None, []
+        r = m.call(m.word(PSYMS['sbs_pl'] + 8), a0=m.cstr('Mix'), a1=m.cstr(''), count=1 << 40)   # ls_pl_t.create
+        th = m.thread
+        waiting = m.call(PSYMS['nl_pl_tick'], a0=0, count=1 << 40), toasts(m)
+        SA.drain(m, th); m.calls = []
+        told = m.call(PSYMS['nl_pl_tick'], a0=0, count=1 << 40), toasts(m)
+        m.clock += 10000; m.calls = []
+        last = m.call(PSYMS['nl_pl_tick'], a0=0, count=1 << 40), toasts(m)
+        expect(r == 0 and waiting == (O['RET_REPEAT'], []) and told == (O['RET_REPEAT'], [want]) and last == (O['RET_OK'], []), f'{want}: told once, when it is over ({waiting}, {told}, {last})')
+    picked = []
+
+    class NP(LG.LVN):
+        TRAPS = LG.LVN.TRAPS + ('ls_pl_pick', 'sbs_playing_stream')
+
+        def _hook(self, u, address, size, _):
+            name = self.handlers.get(address)
+            if name == 'ls_pl_pick': picked.append(self.read_cstr(u.reg_read(UC_MIPS_REG_A1)))
+            if name == 'sbs_playing_stream':
+                u.reg_write(UC_MIPS_REG_V0, 1); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+                return
+            super()._hook(u, address, size, _)
+    m = NP(); m.server = True; m.album(); m.tap_at(120, LG.NP_ROW); m.settle(); m.reports(1); m.tick(80)
+    m.tap_at(276, 328); m.settle(); m.tick(20)
+    rows = {m.read_cstr(m.word(at)): m.u.mem_read(at + 16, 1)[0] for at in (PSYMS['mnu'] + 304 + 20 * i for i in range(m.word(PSYMS['mnu'] + 544)))}
+    expect((rows.get('Get Info'), rows.get('Delete')) == (0, 2), f'a stream has Get Info and no Delete ({rows})')   # lvl_choice.red: 2 dimmed
+    LG.pick(m, 'Add to Playlist'); m.settle(); m.tick(20)
+    expect(picked == ['x'], f'Add to Playlist is the server\'s, by the song\'s id ({picked})')
+
+
+def sim_site(sim=(), code=None, **routes):
+    """A server whose similar songs of any track are ids (code: every request fails instead)."""
+    songs = [{'id': i, 'title': 'Sim ' + i, 'artist': 'Ann', 'albumId': 'al9', 'suffix': 'dsf' if i.startswith('dsd') else 'flac'} for i in sim]
+    answer = {'rc': 6} if code else {'body': SA.ok_json(similarSongs2={'song': songs})}
+    return quiet_site(getSimilarSongs2=answer, getRandomSongs={'rc': 6} if code else {'body': SA.ok_json(randomSongs={})}, **routes)
+
+
+def similar_asks(m): return [u.split('&id=')[1].split('&')[0] for u in m.curl_site.urls if 'getSimilarSongs2' in u]
+
+
+def autoplay(ctx):
+    """Autoplay: while the last song of the queue plays, similar songs go to the queue's end."""
+    expect = ctx.expect
+    FILE = '/mnt/data/m1plus/subsonic-autoplay'
+
+    def up(ids=('t1', 't2'), pos=None, on=True, **site):
+        m = machine()
+        if on: m.fs[FILE] = b'1\n'
+        on_queue(m, [trk(int(i[1:])) for i in ids])
+        m.install_libcstl()
+        m.handlers[pod.FUNCTIONS['mclGetPlayType'][2]] = 'mclGetPlayType'
+        m.curl_site = sim_site(**site) if site else sim_site(['t2', 't1', 'dsd1'] + [f's{i}' for i in range(40)])
+        m.play_pos = len(ids) - 1 if pos is None else pos
+        m.status, m.thread = 2, None
+        return m
+
+    def queue(m): return [m.read_cstr(m.word(r + REC_PATH)).split('/', 3)[-1] for r in m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])]]
+
+    def play(m, n=3):
+        for _ in range(n):
+            m.call(PSYMS['sb_autoplay_tick'], count=1 << 40)
+            if m.thread:
+                th, m.thread = m.thread, None
+                SA.drain(m, th)
+        return queue(m)
+
+    m = up(); m.thread = None; m.call(PSYMS['nl_awake_tick'], a0=0, count=1 << 40)
+    while m.thread:
+        th, m.thread = m.thread, None
+        SA.drain(m, th)
+    m.call(PSYMS['nl_awake_tick'], a0=0, count=1 << 40)
+    got = queue(m)
+    expect(got == ['t1', 't2'] + [f's{i}' for i in range(20)] and similar_asks(m) == ['t2'],
+           f'the tick of a playing song adds 20 similar ones of the last, none queued already, no DSD off the card ({got}, {similar_asks(m)})')
+    r = m.deques[m.word(pod.DATA['PLAY_QUEUE'][0])][2]
+    expect(m.read_cstr(m.call(PSYMS['sba_rec_track'], a0=m.word(r), count=1 << 30)) == 's0' and m.read_cstr(m.word(r + REC_ARTIST)) == 'Ann',
+           'an added song is a queue record like the others')
+    m.play_pos = 5; play(m)
+    expect(len(queue(m)) == 22 and similar_asks(m) == ['t2'], 'nothing is asked for before the last song')
+    m.play_pos = 21; got = play(m)
+    expect(len(got) == 42 and similar_asks(m) == ['t2', 's19'] and len(set(got)) == 42, f'the last of them brings the next lot ({len(got)}, {similar_asks(m)})')
+
+    def none(m, what):
+        got = play(m)
+        expect(len(got) <= 2 and not similar_asks(m), f'{what} ({got}, {similar_asks(m)})')
+    none(up(on=False), 'off by default')
+    none(up(pos=0), 'not the last song')
+    m = up(); m.mode = 1; none(m, 'repeat')
+    m = up(); m.wifi = 0; none(m, 'no Wi-Fi')
+    m = up(); m.call(PSYMS['sb_autoplay_stop'], a0=1, count=1 << 30); none(m, 'after Clear')
+    m.call(PSYMS['sb_autoplay_on_load'], count=1 << 30)
+    expect(len(play(m)) > 2, 'another queue goes on again')
+    for label, site in (('a failed request', dict(code=True)), ('an empty list', dict(sim=()))):
+        m = up(**site); got = play(m, 4); m.clock += 60000; got = play(m, 4)
+        expect(got == ['t1', 't2'] and similar_asks(m) == ['t2'], f'{label}: nothing added, asked once ({got}, {similar_asks(m)})')
+    for label, broken in (('no memory for a record', 'push'), ('the queue takes none', 'append')):
+        m = up(); mark = m.call(PSYMS['sba_queue_mark'])
+        if broken == 'push':
+            m.push_left = 0
+        else:
+            m.handlers[PSYMS['ap_append']] = 'ap_append'
+            was = m._hook
+
+            def refuse(u, address, size, d, was=was):
+                if address != PSYMS['ap_append']: return was(u, address, size, d)
+                u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+            m._hook = refuse
+        play(m)
+        expect(similar_asks(m) == ['t2'] and mark == 2 and m.call(PSYMS['sba_queue_mark']) == mark, f'{label}: the queue map keeps no place for it ({mark}, {m.call(PSYMS["sba_queue_mark"])})')
+    m = up(on=False)
+    expect(m.call(PSYMS['sb_autoplay_get'], count=1 << 30) == 0 and m.call(PSYMS['sb_autoplay_set'], a0=1, count=1 << 30) == 0
+           and m.fs.get(FILE) == b'1\n' and m.call(PSYMS['sb_autoplay_get'], count=1 << 30) == 1, 'the switch is off unless set, and is kept')
+
+
+def radio(ctx):
+    """Track Radio: the similar songs of a track as a songs page, from the row sheet and Now Playing's More sheet."""
+    expect = ctx.expect
+    V, LG = sibling('lvnd'), sibling('lvgl')
+
+    def page(site):
+        m = V.LVND(site=site); m.install_libcstl()
+        m.thread = None
+        return m
+
+    def arrive(m):
+        while m.thread:
+            th, m.thread = m.thread, None
+            SA.drain(m, th)
+        m.settle(); m.tick(40)
+
+    def rows_of(m): return [m.read_cstr(m.word(r + REC_TITLE)) for r in (m.call(PSYMS['lsg_rec'], a0=i, count=1 << 30) for i in range(3)) if r]
+
+    m = page(sim_site(['a1', 'a2']))
+    m.call(PSYMS['sbs_open_radio'], a0=m.cstr('t1'), a1=m.cstr('Song 1'), count=1 << 40); m.settle()
+    arrive(m)
+    expect(rows_of(m) == ['Sim a1', 'Sim a2'] and similar_asks(m) == ['t1'], f'the page lists the similar songs, fetched once ({rows_of(m)}, {similar_asks(m)})')
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.tick(20)
+    words = LG.menu(m)
+    expect('Sort' in words and 'Download Playlist' not in words and 'Add to Playlist' not in words, f'the radio as a whole: no download, no playlist ({words})')
+    m.tap_at(30, 200); m.settle(); m.tick(40)   # outside the card
+    m.tap_at(290, 370); m.tick(20)
+    expect('Go to Track Radio' in LG.menu(m), f'a Subsonic song\'s sheet has Go to Track Radio ({LG.menu(m)})')
+    LG.pick(m, 'Go to Track Radio'); arrive(m)
+    expect(similar_asks(m) == ['t1', 'a1'], f'it opens that song\'s radio ({similar_asks(m)})')
+
+    m = page(sim_site(code=True))
+    m.call(PSYMS['sbs_open_radio'], a0=m.cstr('t1'), a1=m.cstr('Song 1'), count=1 << 40); m.settle()
+    loading = call(m, F_STATE, LIB, LS_PLAYLISTS, m.call(PSYMS['lsg_scope'], count=1 << 30))
+    arrive(m)
+    failed = call(m, F_STATE, LIB, LS_PLAYLISTS, m.call(PSYMS['lsg_scope'], count=1 << 30))
+    expect((loading, failed) == (1, 2), f'loading, then failed ({loading}, {failed})')
+
+    opened = []
+
+    class NP(LG.LVN):   # (this machine's deque keeps pointers, not copies: the page a record opens is not built here)
+        TRAPS = LG.LVN.TRAPS + ('sbs_open_radio',)
+
+        def _hook(self, u, address, size, _):
+            if self.handlers.get(address) == 'sbs_open_radio':
+                opened.append(self.read_cstr(u.reg_read(UC_MIPS_REG_A0)))
+            super()._hook(u, address, size, _)
+    for server in (True, False):   # the player's song is one the queue map knows, or a card song
+        m = NP(); m.server = server; m.album(); m.tap_at(120, LG.NP_ROW); m.settle(); m.reports(1); m.tick(80)
+        m.tap_at(276, 328); m.settle()
+        expect(('Go to Track Radio' in LG.menu(m)) == server, f'More on Now Playing: a Subsonic song only ({server}, {LG.menu(m)})')
+        if server:
+            LG.pick(m, 'Go to Track Radio'); m.settle(); m.tick(20)
+            expect(opened == ['x'], f'it opens the playing song\'s radio ({opened})')
+
+
+SECTIONS = [library, lyrics, rename, lists, songs, play, extras, trackcover, sheet, awake, scrobble, messages, queue_star, dlalbum, dlbatch, dlcost, dlrepeat, dlheld, dljoin, dlmemory, playrecord, stream, prefetch, edits, autoplay, radio]
 
 
 def run(ctx):

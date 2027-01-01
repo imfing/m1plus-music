@@ -23,6 +23,7 @@
 #include "common.h"
 #include "curlopts.h"
 #include "sbapi.h"
+#include "sblyr.h"
 #include "sbnet.h"
 #include "fnv.h"
 #include "m1job.h"
@@ -34,6 +35,7 @@
 #define SBD_FILE 288 /* a file's path under SBA_MUSIC_DIR (artist/album/name), the NUL included */
 #define SBD_PATH 336 /* a full path, the ".part" included */
 #define SBD_PART 64 /* bytes of an artist or album folder name */
+#define SBD_ACCT 13 /* "\tu=<sba_account>" */
 #define SBD_LINE 1600 /* a manifest line (the longest is about 1100 bytes) */
 #define SBD_IDX_MAX (4u << 20) /* a manifest larger than this is read as empty rather than loaded */
 #define SBD_ROWS 8000 /* entries kept in memory */
@@ -43,7 +45,9 @@
 typedef struct {
     char id[SBA_ID];
     char file[SBD_FILE];
-    unsigned size;
+    unsigned size, lrc; /* lrc: sbd_lrc_hash of the lyrics file written with it, 0 none */
+    unsigned
+        acct; /* sba_account of whose server the id is; 0: a row from before rows had one, the signed-in account's */
     unsigned char dsd;
 } sbd_ent_t;
 
@@ -79,6 +83,7 @@ static struct {
     long fail_at; /* when it happened (time(), seconds) */
     unsigned seq, gen, got, total, step;
     sbn_sink_t *sink; /* the active transfer's sink: sba_dl_xfer answers only for it */
+    int text; /* it fetches the lyrics: no progress */
     sbd_slot_t *q; /* SBA_DLMAX slots, made at the first use (NULL: no memory, nothing queues) */
     sbd_ent_t *ix;
     int nix, capix;
@@ -160,8 +165,9 @@ static void sbd_put_u(char *line, unsigned cap, unsigned *n, char key, unsigned 
     }
 }
 
-/* One manifest line (no newline) for track t stored in file with fsize bytes. Returns its length. */
-static unsigned sbd_row_text(char *line, unsigned cap, const sba_track_t *t, const char *file, unsigned fsize) {
+/* One manifest line (no newline) for track t stored in file with fsize bytes (lrc, acct: sbd_ent_t). Returns its length. */
+static unsigned sbd_row_text(char *line, unsigned cap, const sba_track_t *t, const char *file, unsigned fsize,
+                             unsigned lrc, unsigned acct) {
     unsigned n = 0;
     line[0] = 0;
     sbd_put_s(line, cap, &n, 'i', t->id);
@@ -182,6 +188,8 @@ static unsigned sbd_row_text(char *line, unsigned cap, const sba_track_t *t, con
     sbd_put_u(line, cap, &n, 'm', t->created);
     sbd_put_u(line, cap, &n, 'f', t->starred);
     sbd_put_u(line, cap, &n, 'w', fsize);
+    if (lrc) sbd_put_u(line, cap, &n, 'k', lrc);
+    if (acct) sbd_put_u(line, cap, &n, 'u', acct);
     sbd_put_s(line, cap, &n, 'p', file);
     return n;
 }
@@ -290,9 +298,37 @@ static void sbd_rmdirs(const char *file) {
         }
 }
 
+/* The lyrics file beside a song's file. */
+static int sbd_lrc(char *out, unsigned cap, const char *file) {
+    char *dot;
+    if (!sbd_path(out, cap, file) || !(dot = strrchr(out, '.')) || strchr(dot, '/') || dot + 5 > out + cap) return 0;
+    memcpy(dot, ".lrc", 5);
+    return 1;
+}
+
 static int sbd_exists(const char *file) {
     char path[SBD_PATH];
     return sbd_file_ok(file) && sbd_path(path, sizeof path, file) && access(path, 0) == 0;
+}
+
+/* Tells our lyrics file from the user's, and from ours that was changed since (Find Lyrics, another program). */
+static unsigned sbd_lrc_hash(const char *lrc) {
+    unsigned n = 0, h;
+    char *text = m1_read_file(lrc, SBA_LYRICS_CAP + 1, &n);
+    h = text ? m1_fnv_bytes(FNV_SEED, (const unsigned char *)text, n) | 1u : 0;
+    free(text);
+    return h;
+}
+
+/* Lyrics into a file that is not there: its sbd_lrc_hash; 0 when one is (it came while ours were asked for) or the card
+ * did not take it. */
+static unsigned sbd_lrc_new(const char *lrc, const char *text, unsigned n) {
+    int fd = open(lrc, O_WRONLY | O_CREAT | O_EXCL, 0644), ok;
+    if (fd < 0) return 0;
+    ok = m1_write_all(fd, text, n) && fsync(fd) == 0;
+    ok = close(fd) == 0 && ok;
+    if (!ok) unlink(lrc);
+    return ok ? m1_fnv_bytes(FNV_SEED, (const unsigned char *)text, n) | 1u : 0;
 }
 
 /* ---- reading and writing dl.idx ---- */
@@ -330,9 +366,7 @@ static char *sbd_slurp_st(const char *path, unsigned *n, int *bad) {
     return buf;
 }
 
-static char *sbd_slurp(const char *path, unsigned *n) { return sbd_slurp_st(path, n, (int *)0); }
-
-/* 1 when the file exists and is larger than SBD_IDX_MAX (sbd_slurp reads it as empty). */
+/* 1 when the file exists and is larger than SBD_IDX_MAX (sbd_slurp_st reads it as empty). */
 static int sbd_oversized(const char *path) {
     int fd = open(path, O_RDONLY, 0);
     long size;
@@ -376,6 +410,8 @@ static void sbd_ix_set(const char *text, unsigned n) {
             sbd_set(ix[cnt].id, sizeof ix[cnt].id, t->id);
             sbd_set(ix[cnt].file, sizeof ix[cnt].file, file);
             ix[cnt].size = fsize;
+            ix[cnt].lrc = sbd_num(ls, le, 'k');
+            ix[cnt].acct = sbd_num(ls, le, 'u');
             ix[cnt].dsd = (unsigned char)sba_is_dsd(t->suffix);
             ++cnt;
         }
@@ -392,10 +428,13 @@ static void sbd_ix_set(const char *text, unsigned n) {
     sbd_bump();
 }
 
+/* (Not read whole: not the manifest. The next use reads again.) */
 static void sbd_load_locked(void) {
     unsigned n = 0;
-    char *text = sbd_slurp(SBD_IDX, &n);
-    sbd_ix_set(text ? text : "", text ? n : 0);
+    int bad;
+    char *text = sbd_slurp_st(SBD_IDX, &n, &bad);
+    if (!bad) sbd_ix_set(text ? text : "", text ? n : 0);
+    sbd.qbad = bad;
     free(text);
 }
 
@@ -405,17 +444,25 @@ static void sbd_ensure(void) {
     if (sbd.loaded && sbd.qloaded) return;
     sbd_mf_lock();
     if (!sbd.loaded) sbd_load_locked();
-    if (!sbd.qloaded && m1_card_mounted())
+    if (sbd.loaded && !sbd.qloaded && m1_card_mounted())
         sbd_q_load(); /* (after the index: a waiting row of a downloaded track is not queued again; not while the card is out, when the queue would read as empty for the whole run) */
     sbd_mf_unlock();
 }
 
-/* Rewrite dl.idx without the rows of remove_id and with row (a manifest line; NULL for none) added. 1 on success. Takes mf. */
-static int sbd_edit(const char *remove_id, const char *row) {
-    unsigned n = 0, out = 0, rn = row ? sbd_len(row) : 0;
+/* Whose downloads the UI sees: 0 (signed out) is everybody's. */
+static unsigned sbd_acct(void) { return sba_configured() ? sba_account() : 0; }
+
+static int sbd_is(const sbd_ent_t *e, const char *id, unsigned acct) {
+    return (!acct || !e->acct || e->acct == acct) && !strcmp(e->id, id);
+}
+
+/* Rewrite dl.idx without the row of (remove_id, acct) and with row (a manifest line of acct; NULL for none) added. Rows
+ * without an account get acct. 1 on success. Takes mf. */
+static int sbd_edit(const char *remove_id, unsigned acct, const char *row) {
+    unsigned n = 0, out = 0, rn = row ? sbd_len(row) : 0, lines = 1, i;
     char *text, *buf, row_id[SBA_ID];
     const char *p, *end, *ls, *le;
-    int ok;
+    int ok, bad;
     row_id[0] = 0;
     if (row) sbd_field(row, row + rn, 'i', row_id, sizeof row_id);
     sbd_mf_lock();
@@ -423,9 +470,10 @@ static int sbd_edit(const char *remove_id, const char *row) {
         sbd_mf_unlock();
         return 0;
     }
-    text = sbd_slurp(SBD_IDX, &n);
-    buf = (char *)calloc(n + rn + sizeof SBD_HEAD + 4, 1);
-    if (!buf) {
+    text = sbd_slurp_st(SBD_IDX, &n, &bad);
+    for (i = 0; i < n; ++i) lines += text[i] == '\n';
+    buf = bad ? (char *)0 : (char *)calloc(n + rn + lines * SBD_ACCT + sizeof SBD_HEAD + 4, 1);
+    if (!buf) { /* (bad: written from a part, the rows not read would be lost) */
         free(text);
         sbd_mf_unlock();
         return 0;
@@ -436,12 +484,16 @@ static int sbd_edit(const char *remove_id, const char *row) {
     end = p + n;
     while (sbd_next(&p, end, &ls, &le)) {
         char id[SBA_ID];
+        unsigned own;
         if (le - ls < 4 || ls[0] != 'i' || ls[1] != '=') continue; /* the head line, blank or odd lines go */
-        if (remove_id && sbd_field(ls, le, 'i', id, sizeof id) && !strcmp(id, remove_id)) continue;
-        if (row_id[0] && sbd_field(ls, le, 'i', id, sizeof id) && !strcmp(id, row_id))
+        own = sbd_num(ls, le, 'u');
+        sbd_field(ls, le, 'i', id, sizeof id);
+        if (remove_id && own == acct && !strcmp(id, remove_id)) continue;
+        if (row_id[0] && (!own || own == acct) && !strcmp(id, row_id))
             continue; /* the row being added replaces an older one of the same track */
         memcpy(buf + out, ls, (unsigned)(le - ls));
         out += (unsigned)(le - ls);
+        if (!own && acct) out += (unsigned)snprintf(buf + out, SBD_ACCT + 1, "\tu=%u", acct);
         buf[out++] = '\n';
     }
     if (row) {
@@ -457,13 +509,24 @@ static int sbd_edit(const char *remove_id, const char *row) {
     return ok;
 }
 
+int sba_dl_claim(void) {
+    int i, any = 0;
+    sbd_ensure();
+    if (!sbd.loaded) return 0;
+    sbd_lock();
+    for (i = 0; i < sbd.nix && !any; ++i) any = !sbd.ix[i].acct;
+    sbd_unlock();
+    return !any || sbd_edit((const char *)0, sba_account(), (const char *)0);
+}
+
 /* The index entry of a track, copied out (the array can move). 1 found. */
 static int sbd_find(const char *id, sbd_ent_t *out) {
     int i, r = 0;
+    unsigned acct = sbd_acct();
     sbd_ensure();
     sbd_lock();
     for (i = 0; i < sbd.nix; ++i)
-        if (!strcmp(sbd.ix[i].id, id)) {
+        if (sbd_is(&sbd.ix[i], id, acct)) {
             memcpy(
                 out, &sbd.ix[i],
                 sizeof *out); /* (no struct assignment: the compiler would call a memcpy the payload does not have) */
@@ -474,16 +537,12 @@ static int sbd_find(const char *id, sbd_ent_t *out) {
     return r;
 }
 
-/* The index entry that owns a file name (a name collision between two tracks), compared as the card compares names. */
-static int sbd_owner(const char *file, char *id, unsigned cap) {
+/* Who has a file name in the index, compared as the card compares names: 0 nobody, 1 this track, 2 another one. */
+static int sbd_owner(const char *file, const char *id, unsigned acct) {
     int i, r = 0;
     sbd_lock();
-    for (i = 0; i < sbd.nix; ++i)
-        if (sbd_same_file(sbd.ix[i].file, file)) {
-            sbd_set(id, cap, sbd.ix[i].id);
-            r = 1;
-            break;
-        }
+    for (i = 0; i < sbd.nix && !r; ++i)
+        if (sbd_same_file(sbd.ix[i].file, file)) r = sbd_is(&sbd.ix[i], id, acct) ? 1 : 2;
     sbd_unlock();
     return r;
 }
@@ -500,7 +559,7 @@ static int sbd_ident(const char *path, unsigned *dev, unsigned *ino) {
 /* 1 when the file at `final` is the file of another track of the manifest, by the card and not by the names: exFAT and FAT fold the case of every script with a table of the card's own
  * ("Café.flac" and "CAFÉ.flac" are one file), so two names prove nothing; one inode does. The file is held open meanwhile, so its inode keeps its number. A file that cannot be told
  * (it will not open or stat) counts as shared: it is not adopted. Worker. */
-static int sbd_shared(const char *final, const char *id) {
+static int sbd_shared(const char *final, const char *id, unsigned acct) {
     int fd = open(final, O_RDONLY, 0), i, r = 0;
     unsigned d0, i0, d, k;
     char rel[SBD_FILE], full[SBD_PATH];
@@ -511,7 +570,7 @@ static int sbd_shared(const char *final, const char *id) {
         sbd_lock();
         have = i < sbd.nix;
         if (have) {
-            other = strcmp(sbd.ix[i].id, id);
+            other = !sbd_is(&sbd.ix[i], id, acct);
             sbd_set(rel, sizeof rel, sbd.ix[i].file);
         }
         sbd_unlock();
@@ -619,6 +678,7 @@ static int sbd_q_gone(const char *ls, const char *le, char *id, unsigned cap) {
 static void sbd_q_load(void) {
     unsigned n = 0, seq = 0;
     int cnt = 0, i, bad = 0;
+    unsigned acct = sbd_acct();
     sbd_slot_t *q = (sbd_slot_t *)calloc(SBA_DLMAX, sizeof *q);
     char *text;
     const char *p, *end, *ls, *le;
@@ -646,7 +706,7 @@ static void sbd_q_load(void) {
             continue;
         }
         if (cnt >= SBA_DLMAX || !sbd_q_line(ls, le, id, sizeof id)) continue;
-        for (i = 0; i < sbd.nix && strcmp(sbd.ix[i].id, id); ++i) {
+        for (i = 0; i < sbd.nix && !sbd_is(&sbd.ix[i], id, acct); ++i) {
         }
         if (i < sbd.nix) continue; /* downloaded since */
         for (i = 0; i < cnt && strcmp(q[i].id, id); ++i) {
@@ -721,7 +781,7 @@ static int sbd_q_append(const sba_track_t *t) {
     unsigned n;
     int fd, ok = 0;
     if (!row) return 0;
-    n = sbd_row_text(row, SBD_LINE - 1, t, "", 0);
+    n = sbd_row_text(row, SBD_LINE - 1, t, "", 0, 0, 0);
     row[n++] = '\n';
     sbd_mf_lock();
     mkdir("/mnt/mmc/.m1plus", 0755);
@@ -973,7 +1033,7 @@ int sba_dl_xfer(void *ctx, long long total, long long now, long long up_total, l
         sbd.told = 1;
         return 1;
     }
-    if (now < 0) return 0;
+    if (now < 0 || sbd.text) return 0;
     resume = s->resume_offset;
     got = now + (resume > 0 ? resume : 0);
     if (resume > 0) { /* only a 206 for exactly our range tells the whole size */
@@ -1028,14 +1088,14 @@ static int sbd_http_code(const sbn_sink_t *s, unsigned free_kb_known, unsigned f
 
 /* One track to the card. Returns SBA_OK, SBA_CANCELLED or the failure; *size the file's bytes. login: sbd.login when the track was taken. When it has moved, the login read here may
  * not be the one the track was asked for: SBD_AGAIN, and nothing was sent. */
-static int sbd_run(const sba_track_t *t, char *file, unsigned *size, unsigned login, net_conn_t *conn) {
+static int sbd_run(const sba_track_t *t, char *file, unsigned *size, unsigned login, unsigned acct, net_conn_t *conn) {
     sbn_server_t srv;
     char base[SBA_URL], user[SBA_TEXT], auth[SBA_TEXT], url[SBA_URL + 128], part[SBD_PATH + 8], final[SBD_PATH],
-        dir[SBD_PATH], owner[SBA_ID], identity[SBN_IDENTITY];
+        dir[SBD_PATH], identity[SBN_IDENTITY];
     const char *artist;
     unsigned kb = 0, need;
     int free_ok;
-    int v, g, ok, resumable = -1, rc, code;
+    int v, g, ok, resumable = -1, rc, code, owner;
     sbn_sink_t *sink;
     g = sba_guard();
     if (!g && sba_net_open(base, sizeof base, user, sizeof user, auth, sizeof auth) != SBA_OK) g = SBA_NOCONF;
@@ -1046,14 +1106,14 @@ static int sbd_run(const sba_track_t *t, char *file, unsigned *size, unsigned lo
     /* the name: a free one, or the one an earlier download of this track left (the file is never overwritten) */
     for (v = 0, ok = 0; v < 9; ++v) {
         if (!sbd_file_name(t, artist, v, file, SBD_FILE) || !sbd_path(final, sizeof final, file)) return SBA_STORAGE;
-        owner[0] = 0;
-        if (sbd_owner(file, owner, sizeof owner) && strcmp(owner, t->id))
+        owner = sbd_owner(file, t->id, acct);
+        if (owner == 2)
             continue; /* another track's name (whatever the card says of the file, and in any letter case): the next one */
         if (access(final, 0) != 0) {
             ok = 1;
             break;
         }
-        if (!owner[0] && sbd_shared(final, t->id))
+        if (!owner && sbd_shared(final, t->id, acct))
             continue; /* no name of the manifest, and yet another track's file (the card folds more than ASCII): the next one */
         ok = 2; /* ours, or a file the manifest does not know: it stays as it is, the track is done */
         break;
@@ -1100,6 +1160,60 @@ static int sbd_run(const sba_track_t *t, char *file, unsigned *size, unsigned lo
     return code;
 }
 
+/* The manifest row of a song that is on the card: an SBA_ code. */
+static int sbd_keep(const sba_track_t *t, const char *file, unsigned size, unsigned lrc, unsigned acct) {
+    char *row = (char *)calloc(SBD_LINE, 1);
+    int ok;
+    if (!row) return SBA_MEM;
+    sbd_row_text(row, SBD_LINE, t, file, size, lrc, acct);
+    ok = sbd_edit((const char *)0, acct, row);
+    free(row);
+    return ok ? SBA_OK : SBA_STORAGE;
+}
+
+/* The lyrics of a song that is on the card now, from the cache or asked for: a file of the same name that is there stays,
+ * and a failure is no failure of the download. */
+static void sbd_lyrics(const sba_track_t *t, const char *file, unsigned size, unsigned login, unsigned acct,
+                       net_conn_t *conn) {
+    char base[SBA_URL], user[SBA_TEXT], auth[SBA_TEXT], lrc[SBD_PATH];
+    sbn_server_t srv;
+    sbn_sink_t *sink;
+    char *text;
+    unsigned n = 0, hash = 0;
+    int got = 0;
+    if (!sbd_lrc(lrc, sizeof lrc, file) || !access(lrc, 0)) return;
+    text = sba_lyrics(t->id, &n);
+    if (!text && sba_net_open(base, sizeof base, user, sizeof user, auth, sizeof auth) == SBA_OK &&
+        !sbd_login_moved(login)) {
+        sink = (sbn_sink_t *)calloc(1, sizeof *sink);
+        text = (char *)calloc(1, SBA_LYRICS_CAP);
+        if (sink && text) {
+            sbn_sink_reset(sink);
+            sink->conn = conn;
+            srv.base = base, srv.user = user, srv.auth = auth;
+            sbd.text = 1;
+            sbd.sink = sink;
+            if (sba_lyrics_get(srv, sink, t->id, t->artist, t->title, text, &got) == SBA_OK && got > 0 && !sbd.stop)
+                n = (unsigned)got;
+            sbd.sink = (sbn_sink_t *)0;
+            sbd.text = 0;
+            sbn_sink_free(sink);
+        }
+        free(sink);
+    }
+    memset(auth, 0, sizeof auth);
+    if (text && n && !sbd_login_moved(login))
+        hash = sbd_lrc_new(lrc, text, n); /* (moved: the cache is another account's) */
+    free(text);
+    if (!hash) return;
+    (void)sbd_keep(t, file, size, hash, acct);
+    if (!sbd_exists(file)) { /* deleted meanwhile, and its row, which came back */
+        if (sbd_lrc_hash(lrc) == hash) unlink(lrc);
+        sbd_edit(t->id, acct, (const char *)0);
+        sbd_rmdirs(file);
+    }
+}
+
 /* Stock's library learns the files of a folder (scanSpecFolder): once a folder, when the worker moves on to another album or stops. */
 static void sbd_scan(char *dir) {
     if (dir[0] && m1_card_mounted()) scanSpecFolder(dir, 0);
@@ -1119,7 +1233,7 @@ static void *sbd_main(void *arg) {
     sbd_ensure();
     for (;;) {
         int i, best = -1, code, pause;
-        unsigned size = 0, login;
+        unsigned size = 0, login, acct;
         sbd_drain();
         sbd_lock();
         if (sbd.job.head) { /* came since: applied before a track is taken (a changed login's cancel-all) */
@@ -1157,12 +1271,13 @@ static void *sbd_main(void *arg) {
         sbd_bump();
         tidy = 1;
         file[0] = 0;
+        acct = sba_account(); /* (`login` tells when it was being changed meanwhile: sbd_run) */
         if (!t)
             code = SBA_MEM;
         else {
             int row = sbd_q_row(id, t);
             if (row > 0)
-                code = sbd_run(t, file, &size, login, &conn);
+                code = sbd_run(t, file, &size, login, acct, &conn);
             else if (sbd_login_moved(login))
                 code = SBD_AGAIN; /* (another server's cache clear takes dlq.idx too) */
             else
@@ -1176,17 +1291,9 @@ static void *sbd_main(void *arg) {
             sbd_bump();
             continue;
         }
-        if (code == SBA_OK) {
-            char *row = (char *)calloc(SBD_LINE, 1);
-            if (!row)
-                code = SBA_MEM;
-            else {
-                sbd_row_text(row, SBD_LINE, t, file, size);
-                if (!sbd_edit((const char *)0, row))
-                    code = SBA_STORAGE; /* the file is on the card; the next add finds and adopts it */
-                free(row);
-            }
-        }
+        if (code == SBA_OK)
+            code = sbd_keep(t, file, size, 0, acct); /* (failed: the next add finds and adopts the file) */
+        if (code == SBA_OK) sbd_lyrics(t, file, size, login, acct, &conn);
         if (code == SBA_OK && sbd_dir(dir, sizeof dir, file) && strcmp(dir, scan)) {
             sbd_scan(scan); /* the album before this one is complete */
             sbd_set(scan, sizeof scan, dir);
@@ -1284,7 +1391,7 @@ int sba_dl_add(const sba_track_t *t) {
     if (!t || !t->id[0]) return SBA_PARSE;
     if (sbd_find(t->id, &e)) {
         if (sbd_exists(e.file)) return SBA_OK; /* on the card already */
-        sbd_edit(t->id, (const char *)0); /* deleted by hand: the row goes and the track downloads again */
+        sbd_edit(t->id, e.acct, (const char *)0); /* deleted by hand: the row goes and the track downloads again */
     }
     sbd_lock();
     st = sbd_view(t->id, (int *)0);
@@ -1433,7 +1540,7 @@ int sba_dl_path(const char *id, char *path, unsigned cap) {
     if (access(full, 0) != 0) {
         if (m1_card_mounted())
             sbd_edit(
-                id,
+                id, e.acct,
                 (const char
                      *)0); /* gone: the row goes (never while the card is out: it would look like all files are gone) */
         return 0;
@@ -1457,15 +1564,17 @@ int sba_dl_delete(const char *id) {
         if (unlink(full) != 0 && access(full, 0) == 0) return -1;
         if (snprintf(part, sizeof part, "%s.part", full) < (int)sizeof part) unlink(part);
         if (snprintf(part, sizeof part, "%s.part.etag", full) < (int)sizeof part) unlink(part);
+        if (e.lrc && sbd_lrc(part, sizeof part, e.file) && sbd_lrc_hash(part) == e.lrc) unlink(part);
         sbd_rmdirs(e.file);
     }
-    if (!sbd_edit(id, (const char *)0)) r = -1;
+    if (!sbd_edit(id, e.acct, (const char *)0)) r = -1;
     sbd_bump();
     return r;
 }
 
 int sba_downloaded(sba_tracks_t *out) {
-    unsigned n = 0, lines = 0, i, cnt = 0, fsize, ngone = 0;
+    unsigned n = 0, lines = 0, i, cnt = 0, fsize, ngone = 0, acct = sbd_acct(), own, gone_own[8];
+    int bad;
     char *text;
     const char *p, *end, *ls, *le;
     sba_track_t *v, *t;
@@ -1473,7 +1582,7 @@ int sba_downloaded(sba_tracks_t *out) {
     out->n = 0;
     out->v = (sba_track_t *)0;
     sbd_ensure();
-    text = sbd_slurp(SBD_IDX, &n);
+    text = sbd_slurp_st(SBD_IDX, &n, &bad);
     if (!text) return 0;
     for (i = 0; i < n; ++i) lines += text[i] == '\n';
     v = (sba_track_t *)calloc(lines + 1, sizeof *v);
@@ -1490,16 +1599,21 @@ int sba_downloaded(sba_tracks_t *out) {
         if (le - ls < 4 || ls[0] != 'i' || ls[1] != '=' || !sbd_parse_row(ls, le, t, file, sizeof file, &fsize) ||
             !sbd_file_ok(file))
             continue;
+        own = sbd_num(ls, le, 'u');
+        if (acct && own && own != acct) continue;
+        for (i = 0; !acct && i < cnt && strcmp(v[i].id, t->id); ++i) {
+        }
+        if (!acct && i < cnt) continue; /* (signed out: the one sbd_find finds) */
         if (!sbd_exists(
                 file)) { /* deleted by hand: dropped below (some at a time; never while the card is out, when every file looks gone) */
-            if (ngone < 8 && m1_card_mounted()) sbd_set(gone[ngone++], SBA_ID, t->id);
+            if (ngone < 8 && !bad && m1_card_mounted()) gone_own[ngone] = own, sbd_set(gone[ngone++], SBA_ID, t->id);
             continue;
         }
         memcpy(&v[cnt++], t, sizeof *t);
     }
     free(t);
     free(text);
-    for (i = 0; i < ngone; ++i) sbd_edit(gone[i], (const char *)0);
+    for (i = 0; i < ngone; ++i) sbd_edit(gone[i], gone_own[i], (const char *)0);
     out->n = (int)cnt;
     if (cnt)
         out->v = v;
@@ -1525,11 +1639,11 @@ static int sbd_wiped_locked(void) {
 }
 
 unsigned sba_dl_rows(void) {
-    unsigned sig;
+    unsigned sig = sbd_acct();
     int i;
     sbd_ensure();
     sbd_lock();
-    sig = (unsigned)sbd.nix * 0x9e3779b1u;
+    sig += (unsigned)sbd.nix * 0x9e3779b1u;
     for (i = 0; sbd.q && i < SBA_DLMAX && !sbd_wiped_locked(); ++i)
         if (sbd_pending_locked(i)) sig += (sbd.q[i].seq + 1u) * 2654435761u;
     sbd_unlock();

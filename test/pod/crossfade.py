@@ -1137,6 +1137,47 @@ def tidal_tests(ctx):
     expect(sent == [] and read_rt(m)[1] == 0, f'and stays out of a stream ({sent}, {read_rt(m)})')
 
 
+def subsonic_tests(ctx):
+    """The same joins between Subsonic songs of the queue (ndq://<id>, patch/sbcache.c)."""
+    expect = ctx.expect
+    TD, SB = sibling('tidal'), sibling('sbsrc')
+    path = lambda t: f'{SB.AUDIO}/{SB.stem_of(t)}.flac'
+
+    def run(on_card=(), sec=0, play_time=(195, 200), preload=0, running=1, playing_file=0):
+        m = XM()
+        m.fs[SB.SA.CONF] = b'http://nd.example:4533|alice|secret'
+        m.fs['/dev/urandom'] = bytes(range(1, 65))
+        m.fs[SET_FILE] = f'{chr(ord("a") + sec - 1) if sec else "E"}\n'.encode()
+        m.fs[AUTO_FILE] = b'0\n'
+        for t in on_card: m.fs[path(t)] = b'x' * 64
+        m.listing[SB.AUDIO] = [(path(t).rsplit('/', 1)[1], 8) for t in on_card]
+        m.call(PSYMS['sbc_make_path'], a0=m.alloc(80), a1=80, a2=m.cstr('s1'))
+        recs = [TD._rec_at(m, SB.Q(t), rid=-9, album=t, title=t + '.flac') for t in ('s1', 's2')]
+        m.setword(pod.DATA['PLAY_QUEUE'][0], m.new_deque(recs))
+        m.u.mem_write(pod.DATA['MCL_GAPLESS'][0], b'\1')
+        m.play_pos, m.play_status, m.mode, m.play_time = 0, 2, 0, play_time
+        if playing_file: m.call(PSYMS['sbc_start_player'], a0=PSYMS['sbc_active'], count=TD.BIG)
+        m.u.mem_write(pod.DATA['HCI_RUNNING'][0], bytes([running]))
+        m.setword(pod.DATA['MCL_PRELOAD'][0], preload)
+        sent, orig = [], m._hook
+        def hook(u, address, size, d):
+            if m.handlers.get(address) == 'mcl_gapless_preload': sent.append(m.read_cstr(m.word(recs[1] + O['REC_PATH'])))
+            return orig(u, address, size, d)
+        m._hook = hook
+        m.call(PSYMS['xfade_auto_change'], count=TD.BIG)
+        return m, sent, m.word(pod.DATA['MCL_PRELOAD'][0]), m.read_cstr(m.word(recs[1] + O['REC_PATH']))
+    m, sent, state, own = run(on_card=('s2',))
+    expect(sent == [path('s2')] and state == 1 and own == SB.Q('s2'), f'gapless: the player gets the cached file, the record keeps its own path ({sent}, {state}, {own})')
+    m, sent, state, own = run()
+    expect(sent == [] and state == 0xffffffff, f'a stream is not preloaded: it starts by itself at the end ({sent}, {state:#x})')
+    m, sent, state, own = run(on_card=('s2',), play_time=(100, 200))
+    expect(sent == [] and state == 0, 'nothing before the last seconds')
+    m, sent, state, own = run(on_card=('s1', 's2'), sec=5, play_time=(191, 200), playing_file=1)
+    expect(sent == [path('s2')] and read_rt(m)[1] == 5, f'Crossfade joins two songs on the card ({sent}, {read_rt(m)})')
+    m, sent, state, own = run(on_card=('s2',), sec=5, play_time=(191, 200), playing_file=1)
+    expect(sent == [] and read_rt(m)[1] == 0, f'and stays out of a stream ({sent}, {read_rt(m)})')
+
+
 # ---- 8. Settings UI & Settings Files integration
 def ui_tests(ctx):
     expect, P = ctx.expect, pod_pages
@@ -1627,4 +1668,4 @@ def stock_tests(ctx):
     expect(m.got() == (0, 0, 1, 0, (198, 200)), 'stopped with a preload open: nothing moves, the play time stands')
 
 
-SECTIONS = [pin_tests, rec_tests, mix_tests, resample_tests, native_tests, flac_seek_tests, edge_tests, sticky_tests, skip_tests, rate_tests, handoff_tests, demo_tests, tidal_tests, stock_tests, ui_tests]
+SECTIONS = [pin_tests, rec_tests, mix_tests, resample_tests, native_tests, flac_seek_tests, edge_tests, sticky_tests, skip_tests, rate_tests, handoff_tests, demo_tests, tidal_tests, subsonic_tests, stock_tests, ui_tests]

@@ -18,6 +18,7 @@
 #include "podcasts.h"
 #include "books.h"
 #include "sbapi.h"
+#include "sbauto.h"
 #include "libsrc.h"
 #include "sbsrc.h"
 #include "tdapi.h"
@@ -335,7 +336,7 @@ int lvk_on(void) { return lvk.on; }
 
 static void lvk_undo_run(void) {
     int r = pod_queue_undo();
-    if (r == POD_INSERT_OK) td_autoplay_stop(0);
+    if (r == POD_INSERT_OK) td_autoplay_stop(0), sb_autoplay_stop(0);
     if (r == POD_INSERT_IDLE) lvh_toast(TR("Queue changed"), 2500);
     if (r == POD_INSERT_DLNA) lvh_toast(TR("Not available while DLNA is on"), 2500);
     if (r == POD_INSERT_MEMORY) lvh_toast(TR("Not enough memory"), 2500);

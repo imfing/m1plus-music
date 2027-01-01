@@ -208,6 +208,7 @@ void nd_synced_line(char *out, unsigned size); /* "Synced 5m ago" / "Synced just
 /* patch/ndfolders.c */
 int nd_folders_open(void); /* the Subsonic Folders browser (the root's Folders row); -1 when it did not open */
 int lvnd_folders_open(void); /* LVGL Subsonic Folders page; -1 fallback */
+int lvnd_genres_open(void); /* LVGL Subsonic Genres page */
 
 /* patch/ndserver.c */
 int nd_server_open(void);

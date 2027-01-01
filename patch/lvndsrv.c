@@ -1,6 +1,6 @@
 /* LVGL Subsonic Server & Sign-In suite (docs/modules/subsonic.md, docs/modules/lvgl.md):
  *   On lvc_view + lvkb:
- *     lvndsrv_open()   - Server settings page (URL / Username / Password rows tapping into Sign In,
+ *     lvndsrv_open()   - Settings page (URL / Username / Password rows tapping into Sign In, Autoplay, the audio cache,
  *                        Sync Now with live spinner/status, Sign Out red row with confirm -> sba_conf_clear)
  *     lvndlogin_open() - Sign In page (3 LVC_FIELD rows: URL with LVK_NOMASK, Username, Password with
  *                        LVC_F_PASS eye toggle + embedded lvkb Next -> Next -> Sign In; validates with
@@ -17,6 +17,8 @@
 #include "keyboard.h"
 #include "sbapi.h"
 #include "sbsrc.h"
+#include "sbauto.h"
+#include "sbcache.h"
 #include "entries.h"
 #include "lvhost.h"
 #include "lvndsrv.h"
@@ -28,21 +30,27 @@
 #define LVNS_MAX KB_PASS_MAX
 #define LVNS_SCHEME "http://"
 #define LVNS_ITEMS_MAX 12
+_Static_assert(AC_SIZES <= LVNS_ITEMS_MAX, "a row a size");
 
-enum { LVNS_VIEW_SERVER = 0, LVNS_VIEW_LOGIN };
+enum { LVNS_VIEW_SERVER = 0, LVNS_VIEW_LOGIN, LVNS_VIEW_SIZE };
 
 enum {
     LVNS_IT_URL = 0,
     LVNS_IT_USER,
     LVNS_IT_PASS,
     LVNS_IT_GAP,
+    LVNS_IT_HEAD,
+    LVNS_IT_AUTOPLAY,
+    LVNS_IT_CSIZE,
+    LVNS_IT_CACHE,
     LVNS_IT_SYNC,
     LVNS_IT_OUT,
     LVNS_IT_F_URL,
     LVNS_IT_F_USER,
     LVNS_IT_F_PASS,
     LVNS_IT_BUSY,
-    LVNS_IT_ERR
+    LVNS_IT_ERR,
+    LVNS_IT_SIZE0 /* and AC_SIZES - 1 more */
 };
 
 typedef struct {
@@ -56,13 +64,16 @@ static struct {
     int view;
     int standalone; /* 1: opened directly via lvndlogin_open(), 0: Server page with Sign In pushed */
     int want_login; /* next begin() starts directly on Sign In */
-    int srv_off;
+    int srv_off, off;
     lvns_row rows[LVNS_ITEMS_MAX];
     int nrows;
     /* Server view polling */
     unsigned gen, srv_ticks, next_tick;
     int modal;
     char sync_text[64];
+    int cached, pruning, cache_old; /* cache_old: the folder is to be read, all its files: not at every rebuild */
+    unsigned cgen; /* sbc_gen */
+    char cache_sub[80], size_sub[AC_SIZES][AC_SIZE_TEXT];
     /* Login view state */
     char text[3][LVNS_MAX + 1];
     char snap[3][LVNS_MAX + 1];
@@ -165,6 +176,14 @@ static void lvns_setup_kb(int reinit) {
 
 static void lvns_item(int i, lvc_item *out) {
     if (i < 0 || i >= lvns_s.nrows) return;
+    if (lvns_s.rows[i].tag >= LVNS_IT_SIZE0) {
+        int k = lvns_s.rows[i].tag - LVNS_IT_SIZE0;
+        out->kind = LVC_ROW;
+        out->title = ac_size_text(k, lvns_s.size_sub[k]);
+        out->tail = LVC_TAIL_CHECK;
+        out->val = ac_size_get(sbc_cache()) == k;
+        return;
+    }
     switch (lvns_s.rows[i].tag) {
     case LVNS_IT_URL:
         out->kind = LVC_ROW;
@@ -189,6 +208,35 @@ static void lvns_item(int i, lvc_item *out) {
 
     case LVNS_IT_GAP:
         out->kind = LVC_GAP;
+        break;
+
+    case LVNS_IT_HEAD:
+        out->kind = LVC_HDR;
+        out->title = TR("Playback");
+        break;
+
+    case LVNS_IT_AUTOPLAY:
+        out->kind = LVC_ROW;
+        out->title = TR("Autoplay");
+        out->sub = TR("Similar songs after the queue");
+        out->tail = LVC_TAIL_SWITCH;
+        out->val = sb_autoplay_get();
+        break;
+
+    case LVNS_IT_CSIZE: {
+        int k = ac_size_get(sbc_cache());
+        out->kind = LVC_ROW;
+        out->title = TR("Audio Cache Size");
+        out->sub = ac_size_text(k, lvns_s.size_sub[k]);
+        out->tail = LVC_TAIL_CHEVRON;
+        break;
+    }
+
+    case LVNS_IT_CACHE:
+        out->kind = LVC_ROW;
+        out->title = TR("Clear Audio Cache");
+        out->sub = lvns_s.cache_sub;
+        if (!lvns_s.cached) out->flags = LVC_F_DIM;
         break;
 
     case LVNS_IT_SYNC: {
@@ -254,24 +302,48 @@ static void lvns_item(int i, lvc_item *out) {
     }
 }
 
+static void lvns_read_cache(void) {
+    unsigned kb = 0;
+    int n = 0;
+    if (!lvns_s.cache_old && sbc_gen() == lvns_s.cgen && ac_pruning(sbc_cache()) == lvns_s.pruning) return;
+    lvns_s.pruning = ac_pruning(sbc_cache()); /* (before the size: lvns_work reads it again when they are gone) */
+    lvns_s.cgen = sbc_gen();
+    lvns_s.cache_old = !ac_stats(sbc_cache(), &kb, &n);
+    if (lvns_s.cache_old && lvns_s.cache_sub[0]) return;
+    lvns_s.cached = n;
+    ac_use_text(lvns_s.cache_sub, sizeof lvns_s.cache_sub, kb, n);
+}
+
 static void lvns_rebuild(void) {
     lvns_s.nrows = 0;
     if (lvns_s.view == LVNS_VIEW_SERVER) {
         int conf = sba_configured();
         lvns_s.sync_text[0] = 0;
-        if (conf) nd_synced_line(lvns_s.sync_text, sizeof lvns_s.sync_text);
+        if (conf) nd_synced_line(lvns_s.sync_text, sizeof lvns_s.sync_text), lvns_read_cache();
         lvns_add_row(LVNS_IT_URL);
         lvns_add_row(LVNS_IT_USER);
         lvns_add_row(LVNS_IT_PASS);
         if (conf) {
+            lvns_add_row(LVNS_IT_HEAD);
+            lvns_add_row(LVNS_IT_AUTOPLAY);
+            lvns_add_row(LVNS_IT_CSIZE);
+            lvns_add_row(LVNS_IT_CACHE);
             lvns_add_row(LVNS_IT_GAP);
             lvns_add_row(LVNS_IT_SYNC);
             lvns_add_row(LVNS_IT_OUT);
         }
-        lvns_s.m.title = TR("Server");
+        lvns_s.m.title = TR("Settings");
         lvns_s.m.large_title = 1;
         lvns_s.m.right_kind = 1;
         lvns_s.m.can_edge_pop = 0;
+        lvns_s.m.kb = (const lvk_cfg *)0;
+    } else if (lvns_s.view == LVNS_VIEW_SIZE) {
+        int k;
+        for (k = 0; k < AC_SIZES; ++k) lvns_add_row((unsigned char)(LVNS_IT_SIZE0 + k));
+        lvns_s.m.title = TR("Audio Cache Size");
+        lvns_s.m.large_title = 1;
+        lvns_s.m.right_kind = 1;
+        lvns_s.m.can_edge_pop = 1;
         lvns_s.m.kb = (const lvk_cfg *)0;
     } else {
         lvns_add_row(LVNS_IT_F_URL);
@@ -319,17 +391,20 @@ static void lvns_push_login(int focus) {
     lvkb_set_text(lvns_s.text[lvns_s.focus]);
 }
 
-static void lvns_pop_login(void) {
-    lvns_wipe_login();
-    if (lvns_s.standalone) {
-        lvh_back();
-        return;
-    }
+static void lvns_to_server(void) {
     lvns_s.view = LVNS_VIEW_SERVER;
     lvns_s.gen = sba_gen();
     lvns_s.next_tick = time_now_ms() + LVNS_SRV_TICK_MS;
     lvns_rebuild();
     lvc_reload(&lvns_s.m, lvns_s.srv_off, -1);
+}
+
+static void lvns_pop_login(void) {
+    lvns_wipe_login();
+    if (lvns_s.standalone)
+        lvh_back();
+    else
+        lvns_to_server();
 }
 
 static void lvns_fail(int code, const char *bad) {
@@ -343,14 +418,17 @@ static void lvns_fail(int code, const char *bad) {
 /* Save the login. The downloads that wait are ids of the server they were asked from: another address or user cancels them, as Sign Out does (also when a later part of the save fails). The hold keeps the download worker from the new login until they are cancelled. */
 static int lvns_save(void) {
     char url[SBA_CONF_URL], user[SBA_CONF_USER];
-    int rc;
+    int rc, playing = sbs_playing_stream();
     snprintf(url, sizeof url, "%s", sba_url());
     snprintf(user, sizeof user, "%s", sba_user());
     sba_dl_hold();
     rc = sba_conf_url_set(lvns_s.text[0]);
     if (rc == SBA_OK) rc = sba_conf_user_set(lvns_s.text[1]);
     if (rc == SBA_OK && lvns_s.text[2][0]) rc = sba_conf_password_set(lvns_s.text[2]);
-    if ((url[0] && strcmp(url, sba_url())) || (user[0] && strcmp(user, sba_user()))) sbs_dl_cancel_all();
+    if ((url[0] && strcmp(url, sba_url())) || (user[0] && strcmp(user, sba_user()))) {
+        sbs_dl_cancel_all();
+        if (playing) stop_player(); /* (the rest of its queue is the other account's) */
+    }
     if (sba_dl_release() != SBA_OK)
         pod_toast(sbs_message(SBA_MEM, 0)); /* (told here: the pages after this one do not read sba_dl_failure) */
     return rc;
@@ -393,7 +471,7 @@ static void lvns_sign_out(void) {
     yes = pod_confirm(TR("Sign out of Subsonic? Downloaded songs stay on the card."));
     lvns_s.modal = 0;
     if (!yes) return;
-    playing = sbs_playing_server();
+    playing = sbs_playing_stream();
     if (sba_conf_clear() != SBA_OK) {
         pod_toast(TR("Could not save settings"));
         lvns_rebuild();
@@ -445,6 +523,8 @@ static void lvns_act(int what, int arg) {
     if (what == LVU_BACK || what == LVC_BACK || what == LVC_BACK_POP) {
         if (lvns_s.view == LVNS_VIEW_LOGIN)
             lvns_pop_login();
+        else if (lvns_s.view == LVNS_VIEW_SIZE)
+            lvns_to_server();
         else
             lvh_back();
         return;
@@ -468,6 +548,11 @@ static void lvns_act(int what, int arg) {
         int idx = arg & 0xFFF;
         int eye = (arg & LVC_EYE_BIT) != 0;
         if (idx < 0 || idx >= lvns_s.nrows) return;
+        if (lvns_s.rows[idx].tag >= LVNS_IT_SIZE0) {
+            if (ac_size_set(sbc_cache(), lvns_s.rows[idx].tag - LVNS_IT_SIZE0) != 0) pod_toast(TR("Failed"));
+            lvc_redraw();
+            return;
+        }
         switch (lvns_s.rows[idx].tag) {
         case LVNS_IT_URL:
             lvns_push_login(0);
@@ -477,6 +562,22 @@ static void lvns_act(int what, int arg) {
             break;
         case LVNS_IT_PASS:
             lvns_push_login(2);
+            break;
+        case LVNS_IT_AUTOPLAY:
+            if (sb_autoplay_set(!sb_autoplay_get()) != 0) pod_toast(TR("Failed"));
+            lvc_redraw();
+            break;
+        case LVNS_IT_CSIZE:
+            lvns_s.srv_off = lvc_off();
+            lvns_s.view = LVNS_VIEW_SIZE;
+            lvns_rebuild();
+            lvc_reload(&lvns_s.m, 0, +1);
+            break;
+        case LVNS_IT_CACHE:
+            if (!lvns_s.cached) break;
+            pod_toast(TR(sbc_clear() ? "Audio cache cleared" : "Failed"));
+            lvns_rebuild();
+            lvc_redraw();
             break;
         case LVNS_IT_SYNC:
             nd_sync_now();
@@ -523,6 +624,7 @@ static int lvns_begin(void *win) {
     int want = lvns_s.want_login;
     memset(&lvns_s, 0, sizeof lvns_s);
     lvns_s.win = win;
+    lvns_s.cache_old = 1;
     lvns_s.standalone = want;
     lvns_s.view = want ? LVNS_VIEW_LOGIN : LVNS_VIEW_SERVER;
     lvns_s.gen = sba_gen();
@@ -556,7 +658,8 @@ static int lvns_work(void) {
         if ((int)(now - lvns_s.next_tick) < 0) return 0;
         lvns_s.next_tick = now + LVNS_SRV_TICK_MS;
         g = sba_gen();
-        if (g != lvns_s.gen || ++lvns_s.srv_ticks % LVNS_FORCE_TICKS == 0) {
+        if (g != lvns_s.gen || sbc_gen() != lvns_s.cgen || ac_pruning(sbc_cache()) != lvns_s.pruning ||
+            ++lvns_s.srv_ticks % LVNS_FORCE_TICKS == 0) {
             lvns_s.gen = g;
             lvns_rebuild();
             lvc_redraw();
@@ -602,7 +705,8 @@ static void lvns_front(void) {
         lvc_redraw();
         return;
     }
-    if (lvns_s.view == LVNS_VIEW_SERVER) {
+    if (lvns_s.view != LVNS_VIEW_LOGIN) {
+        lvns_s.cache_old = 1;
         lvns_rebuild();
         lvc_redraw();
     }
@@ -613,16 +717,16 @@ static void lvns_leave(void) {
 }
 
 static lvh_park_mode lvns_park(void) {
-    return lvns_s.view == LVNS_VIEW_LOGIN && !lvns_s.standalone ? LVH_PARK_INTERNAL : LVH_PARK_READY;
+    return lvns_s.view == LVNS_VIEW_SIZE || (lvns_s.view == LVNS_VIEW_LOGIN && !lvns_s.standalone) ? LVH_PARK_INTERNAL
+                                                                                                   : LVH_PARK_READY;
 }
 
-static void lvns_suspend(void) {
-    if (lvns_s.view == LVNS_VIEW_SERVER) lvns_s.srv_off = lvc_off();
-}
+static void lvns_suspend(void) { lvns_s.off = lvc_off(); }
 
 static void lvns_wake(void) {
+    lvns_s.cache_old = 1;
     lvns_rebuild();
-    lvc_give(&lvns_s.m, lvns_s.view == LVNS_VIEW_SERVER ? lvns_s.srv_off : 0);
+    lvc_give(&lvns_s.m, lvns_s.view == LVNS_VIEW_LOGIN ? 0 : lvns_s.off);
     if (lvns_s.view == LVNS_VIEW_LOGIN) lvns_s.kb_sync = 1;
 }
 

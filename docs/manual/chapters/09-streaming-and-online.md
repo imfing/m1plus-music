@@ -37,14 +37,20 @@ Open **Extras → Subsonic** to browse, stream and cache music from any Subsonic
 
 ### Browse, stream and download offline
 
-- Browse **Albums**, **Artists**, **Songs**, **Playlists**, **Folders** (the server's own directory tree, with instant cached views that refresh in the background) and **Favorites** (two-way synced with server stars), or tap the magnifier to search.
+- The Subsonic page opens **Albums**, **Artists**, **Songs**, **Playlists**, **Genres**, **Folders** (the server's own directory tree), **Favorites** (two-way synced with server stars) and **Downloaded**. Below are shelves of albums: **Recently Added**, **Recently Played**, **Most Played** and **Random Albums**. Tap the magnifier to search.
+- **Artists:** An artist's page shows their photo, **Play** (their top tracks in order) and **Info** (the biography), then the first five **Top Tracks** and **Albums**, newest first. Tap a heading with an arrow for the whole list; **…** has **Go to Artist Radio** and **Favorite**. What appears depends on what your server knows: without top tracks there is no **Play**.
 - **Folders** starts with an A–Z index (or your music folders, if there are several). A level with songs offers **Play** and **Shuffle**.
-- A song's **…** menu has **Play Next**, **Play After**, **Download**, **Favorite** and **Get Info**. The line under the title shows the sync age or progress, **Not Connected**, or the songs downloading.
+- A song's **…** menu has **Play Next**, **Play After**, **Download**, **Favorite**, **Go to Track Radio** and **Get Info**. A line under the title shows a running sync, **Not Connected** or the songs downloading; **Sync Now** in Server Settings shows when the library was last synced.
+- **Go to Track Radio** (also under **…** on Now Playing) lists songs similar to that one; some servers fill it with random songs when they find none.
+- **Autoplay** adds similar songs when the last song of the queue starts. It is off by default; turn it on in **… → Server Settings**.
+- The next song is loaded while one plays, so **Gapless** and **Crossfade** work and a short loss of Wi-Fi does not stop the music. Songs you have heard stay on the card and play from it next time, also offline. Choose how much room they take with **Audio Cache Size** in **Server Settings** (512 MB to 16 GB, 1 GB at first), or empty it with **Clear Audio Cache**.
+- Lyrics come from the server when it has them, and are saved as an `.lrc` file beside a downloaded song.
 - Streams play the original file with no transcoding. Tapping a DSD track asks **Download to Play?**.
 - Songs played for half their length or four minutes are reported back to the server (updating play counts and server-side scrobblers while Wi-Fi is connected).
+- **Favorites and playlists:** Star albums and artists from **…** on their pages. In **Playlists**, tap **+** to create one, or long-press your own to **Rename** or delete it. Use **… → Add to Playlist** on a song (or in Now Playing), and **Remove from Playlist** inside your own playlists. Playlists shared by other users are read only.
 - **Download for offline listening:** Choose **… → Download** on an album, a playlist or a song. Files save to `Subsonic/<artist>/<album>/` and also appear in your local library. Open **Downloaded** to view finished tracks and the **Downloading** queue (one at a time; open Subsonic on Wi-Fi to resume after a restart). Songs not downloaded are dimmed when offline.
 - A song's **…** menu offers **Cancel Download** or **Remove Download** (asks first); **Clear** beside **Downloading** cancels the queue but keeps finished files.
-- Open the main Subsonic page's **…** menu for **Sync Now** and **Server Settings** (edit account or **Sign Out**—signing out clears the cache while keeping finished downloads).
+- Open the main Subsonic page's **…** menu for **Sync Now** and **Server Settings** (account, Autoplay, audio cache or **Sign Out**—signing out clears the cache while keeping finished downloads). **Downloaded** lists the songs of the server and user you are signed in with; another account's files stay on the card, and are listed again when you go back to it.
 
 > **Limits:** Subsonic lists hold up to 10,000 songs; playlists and favourites hold up to 3,000 songs; a single play queue holds up to 500 songs (from the tapped song in a longer list).
 

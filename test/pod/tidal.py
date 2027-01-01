@@ -5235,7 +5235,7 @@ def cache_size_tests(ctx):
     CACHE, FILE = '/mnt/mmc/.m1plus/tidal/cache/', '/mnt/data/m1plus/tidal-cache-size'
     m = LVTD(signed_in=True)
     m.thread = None
-    get = lambda: m.call(PSYMS['tda_cache_mb'], a0=m.call(PSYMS['tda_cache_size_get'], count=BIG), count=BIG)
+    get = lambda: (512 << m.call(PSYMS['tda_cache_size_get'], count=BIG))
     expect(get() == 1024, f'1 GB unless it was chosen ({get()})')
     m.db = dict(m.db)
     for k, mb in (('1', 400), ('2', 300), ('3', 200)):
@@ -5289,7 +5289,7 @@ def cache_size_tests(ctx):
         if when == 'while':
             orig = m._hook
             def hook(u, address, size, ud):
-                if m.handlers.get(address) == 'unlink': u.mem_write(PSYMS['td_keep'], b'3\0')
+                if m.handlers.get(address) == 'unlink': u.mem_write(PSYMS['td_ac'], b'3\0')
                 return orig(u, address, size, ud)
             m._hook = hook
         _drain(m)
@@ -5391,7 +5391,7 @@ def cache_size_tests(ctx):
         name, a0 = m.handlers.get(address), u.reg_read(UC_MIPS_REG_A0)
         if name == 'pthread_mutex_lock': held.add(a0)
         elif name == 'pthread_mutex_unlock': held.discard(a0)
-        elif name in ('opendir', 'readdir', 'unlink'): seen.append((name, PSYMS.get('td_prune_mutex') in held))
+        elif name in ('opendir', 'readdir', 'unlink'): seen.append((name, PSYMS['td_ac'] + 176 in held))
         return orig(u, address, size, ud)
     m._hook = hook
     m.call(PSYMS['tda_cache_size_set'], a0=0, count=BIG); _drain(m)
@@ -5414,7 +5414,7 @@ def cache_size_tests(ctx):
     expect('700' in before and '300' in cached(), f'Clear Audio Cache has the new size ({before}, {cached()})')
     m.settle(); m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
     m = LVTD(signed_in=True); m.fs[FILE] = b'9\n'
-    expect(m.call(PSYMS['tda_cache_mb'], a0=m.call(PSYMS['tda_cache_size_get'], count=BIG), count=BIG) == 1024, 'a damaged setting is 1 GB')
+    expect((512 << m.call(PSYMS['tda_cache_size_get'], count=BIG)) == 1024, 'a damaged setting is 1 GB')
 
 
 def _flac_tags(b):

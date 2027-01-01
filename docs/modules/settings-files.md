@@ -92,6 +92,8 @@ anything other than the listed values.
 | `scrobble-auto` | Auto Upload | `1` on; else off; read once by the first status bar tick |
 | `search-history` | Recent searches | up to 5 UTF-8 lines, newest first; malformed = none ([search](search.md)) |
 | `songs-sort-rev` | Songs direction | `a` Z-A (Title, File Name, Format); Recently Added uses stock's `sort_flag` 3 / 4 ([songs](songs.md)) |
+| `subsonic-autoplay` | Subsonic Autoplay | `1` on; else off ([subsonic](subsonic.md#autoplay-and-track-radio)) |
+| `subsonic-cache-size` | Subsonic Audio Cache Size | a digit, `ac_mb`; missing 1 GB ([subsonic](subsonic.md#playback-and-the-queue)) |
 | `vinyl-base` | Vinyl base | `1` Snow; else Graphite ([vinyl](vinyl.md)) |
 | `vinyl-record` | Vinyl record | `1` Cover; else Black |
 | `led-dynamic` | Dynamic LED | `1`..`6` theme; `0` or missing off ([display](display.md#sample-rate)) |

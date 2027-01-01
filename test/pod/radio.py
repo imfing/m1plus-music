@@ -592,8 +592,9 @@ def stop_tests(ctx):
     expect(fail(m, 0) == 0xffffffff, 'a song played between: the run starts again')
     m = queue(n=40)
     expect(all(fail(m, i) == 0xffffffff for i in range(20)) and fail(m, 20) == 0, 'at most 20 failures in a row (SO_SKIP_MAX), whatever the queue size')
-    m = queue(ptype=1); expect(fail(m) == 0xffffffff, 'folder playback: taken')
-    for t in (2, 3, 0xf0, 0xf1):
+    for t in (1, 0xf001, 0xf003, 0xf00a, 0xff10, 0xff13):   # mclLoadPlayList keeps the list's class as the play type
+        m = queue(ptype=t); expect(fail(m) == 0xffffffff, f'folder playback and a list of the library, play type {t:#x}: taken')
+    for t in (2, 3, 0xf0, 0xf1, 0xffffffff):
         m = queue(ptype=t); expect(fail(m) == 0 and '/tmp/notfile' in m.fs, f'stream play type {t:#x}: stock')
     m = queue(); del m.fs['/tmp/mmc_add']; expect(fail(m) == 0 and '/tmp/notfile' in m.fs, 'no card: stock')
     m = queue(); m.ps = 1; expect(fail(m) == 0 and '/tmp/notfile' in m.fs, 'the player stopped (the idle pass would not advance): stock')

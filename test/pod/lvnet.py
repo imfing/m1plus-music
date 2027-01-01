@@ -771,6 +771,53 @@ class LVNDSrv(L.LVN, SS.SM):
         return r, opened
 
 
+def srv_rows(m):
+    """The Settings page's rows: (title, what stands under it, its value)."""
+    item, out = m.alloc(128), []
+    for i in range(16):
+        m.u.mem_write(item, bytes(128))
+        m.call(PSYMS['lvns_item'], a0=i, a1=item, count=BIG)
+        text = [m.read_cstr(p) if p else '' for p in (m.word(item + 4), m.word(item + 8))]
+        if m.word(item + 4): out.append((i, *text, bytes(m.u.mem_read(item, 128))))
+    return out
+
+
+def tap_row(m, title):
+    m.call(PSYMS['lvns_act'], a0=210, a1=next(r[0] for r in srv_rows(m) if r[1] == title), count=BIG)   # LVC_TAP
+
+
+def ndsrv_cache_tests(ctx):
+    """The Settings page's playback rows: Autoplay, the audio cache's size and what it holds."""
+    expect = ctx.expect
+    m = LVNDSrv(configured=True, wifi=4)
+    SS.cached(m, 't1', 't2')
+    m.open_srv()
+    sub = lambda title: next(r[2] for r in srv_rows(m) if r[1] == title)
+    expect(sub('Audio Cache Size') == '1 GB' and sub('Clear Audio Cache').endswith('2 tracks'), f'the size and the use ({[r[1:3] for r in srv_rows(m)]})')
+    reads, base = [], m._hook
+
+    def hook(u, address, size, user):
+        if m.handlers.get(address) == 'opendir': reads.append(m.read_cstr(u.reg_read(L.UC_MIPS_REG_A0)))
+        return base(u, address, size, user)
+    m._hook = hook
+    m.tick(40, us=500000); idle = reads.count(SS.AUDIO)
+    SS.cached(m, 't3'); m.call(PSYMS['sbc_bump'], count=BIG); m.tick(4, us=500000)
+    expect((idle, reads.count(SS.AUDIO)) == (0, 1) and sub('Clear Audio Cache').endswith('3 tracks'), f'the folder is read again only when a song came or went ({idle}, {reads})')
+    m._hook = base
+    state = lambda: m.call(PSYMS['sb_autoplay_get'], count=BIG)
+    was = state(); tap_row(m, 'Autoplay')
+    expect((was, state()) == (0, 1), 'Autoplay is off until it is switched on')
+    tap_row(m, 'Audio Cache Size'); m.settle()
+    expect([r[1] for r in srv_rows(m)] == ['512 MB', '1 GB', '2 GB', '4 GB', '8 GB', '16 GB'], f'the sizes ({[r[1] for r in srv_rows(m)]})')
+    tap_row(m, '4 GB'); calls = m.tap_at(30, 25); m.settle()
+    expect('navigator_back' not in [c[0] for c in calls] and sub('Audio Cache Size') == '4 GB' and m.fs.get('/mnt/data/m1plus/subsonic-cache-size') == b'3\n', f'the chosen one is kept, Back is the page before ({sub("Audio Cache Size")})')
+    tap_row(m, 'Clear Audio Cache')
+    expect(m.said[-1:] == ['Audio cache cleared'] and sub('Clear Audio Cache') == '0 MB' and not [f for f in m.fs if f.startswith(SS.AUDIO)], f'cleared ({m.said}, {sub("Clear Audio Cache")})')
+    n = len(m.said); tap_row(m, 'Clear Audio Cache')
+    expect(len(m.said) == n, 'nothing to clear: the row does nothing')
+    m.destroy()
+
+
 def ndsrv_tests(ctx):
     """LVGL Subsonic Server & Sign-In: Server -> Sign In push/pop, Sync Now, Sign Out; standalone Sign In ping & save."""
     expect = ctx.expect
@@ -785,19 +832,37 @@ def ndsrv_tests(ctx):
     # Back pops Sign In -> Server
     calls = m.tap_at(30, 25); m.settle()
     expect('navigator_back' not in [c[0] for c in calls], 'Back pops Sign In back to Server')
-    # Sync Now row: y = 60 + 52(URL) + 52(User) + 52(Pass) + 16(Gap) + 26 = 258
     m.thread = None
-    m.tap_at(160, 258); _rest(m)
+    tap_row(m, 'Sync Now'); _rest(m)
     expect(m.thread is not None, 'Sync Now queues sba_sync worker')
     if m.thread:
         SA.drain(m, m.thread)
     m.tick(40); _rest(m)
-    # Sign Out row: y = 258 + 52 = 310
-    calls = m.tap_at(160, 310)
-    expect('navigator_back' in [c[0] for c in calls] and SA.CONF not in m.fs,
-           f'Sign Out clears conf and closes window ({calls})')
+    m.calls = []
+    tap_row(m, 'Sign Out')
+    expect('navigator_back' in [c[0] for c in m.calls] and SA.CONF not in m.fs,
+           f'Sign Out clears conf and closes window ({m.calls})')
     m.destroy()
     expect(not m.bitmaps, f'Server destroy frees all bitmaps ({m.bitmaps})')
+
+    # Another address while one of its songs plays: the player stops, as on Sign Out
+    for playing in (1, 0):
+        m = LVNDSrv(configured=True, wifi=4)
+        stopped, base = [], m._hook
+
+        def hook(u, address, size, user, base=base, stopped=stopped, playing=playing):
+            if address == PSYMS['sbs_playing_stream']: rv = playing
+            elif address == pod.FUNCTIONS['stop_player'][2]: stopped.append(1); rv = 0
+            else: return base(u, address, size, user)
+            u.reg_write(L.UC_MIPS_REG_V0, rv); u.reg_write(L.UC_MIPS_REG_PC, u.reg_read(L.UC_MIPS_REG_RA))
+        m._hook = hook
+        m.handlers[PSYMS['sbs_playing_stream']] = m.handlers[pod.FUNCTIONS['stop_player'][2]] = 'watched'
+        m.open_srv(); m.tap_at(160, 86); m.settle(); m.thread = None
+        _type_str(m, 'x'); m.tap_at(*KB_GO_XY); m.settle()
+        if m.thread: SA.drain(m, m.thread)
+        m.tick(60); _rest(m)
+        expect(b'http://nd.example:4533x|' in m.fs[SA.CONF] and len(stopped) == playing, f'another server saved, playing={playing}: {len(stopped)} stops ({m.fs[SA.CONF][:30]})')
+        m.destroy()
 
     # 2. Standalone Sign In (lvndlogin_open): URL -> Next -> Username -> Next -> Password -> Sign In -> ping -> save
     m = LVNDSrv(configured=False, wifi=4)
@@ -924,4 +989,4 @@ def ndsrv_restart_tests(ctx):
         m.destroy()
 
 
-SECTIONS = [wifi_tests, wifi_files_and_join_tests, bt_tests, ndsrv_tests, ndsrv_account_tests, ndsrv_worker_tests, ndsrv_restart_tests]
+SECTIONS = [wifi_tests, wifi_files_and_join_tests, bt_tests, ndsrv_cache_tests, ndsrv_tests, ndsrv_account_tests, ndsrv_worker_tests, ndsrv_restart_tests]

@@ -400,7 +400,7 @@ def unlock_snap_tests(ctx):
     m5.fs[srv_path] = b'\xff\xd8' + b'S' * 600
     m5.images['file://' + srv_path] = (240, 240, bytes((30, 200, 20, 255)) * (240 * 240))
     srv_rec = m5.record(title='Stream', artist='SrvArtist', album='SrvAlbum', rid=-5,
-                        path='http://nd.example:4533/rest/stream.view?id=t5')
+                        path='ndq://t5')
     orig_hook5 = m5._hook
     m5.handlers[PSYMS['sba_now_cover']] = 'sba_now_cover_test'
     def srv_hook(u, address, size, user_data):

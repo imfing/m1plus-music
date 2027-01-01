@@ -11,6 +11,7 @@
 #include "sbapi.h"
 #include "libsrc.h"
 #include "tdapi.h"
+#include "sbcache.h"
 #include "sbnet.h"
 #include "songinfo.h"
 #include "xfade.h"
@@ -71,7 +72,7 @@ static const char *lvin_srv_host(void) {
 static void lvin_look(lvn_info *i, void *rec, int again, const int *in) {
     const char *id3 = (const char *)PLAYSONG_ID3INFO, *path = cc_str(rec, REC_PATH);
     int rec_id = I(rec, REC_ID), td_stream = td_is_path(path) || tda_rec_track(rec_id)[0] != 0,
-        srv_stream = rec_id <= -2 && sbn_http_url(path) && sba_rec_track(rec_id)[0] != 0;
+        srv_stream = sbc_is_path(path);
     int rate, bits, kbps, out = xfade_out_rate(), tags = !strcmp(id3, path), k;
     const char *codec = (const char *)in + PLAYINFO_FMT;
     char t[48], full[48], alt[24];

@@ -58,7 +58,7 @@ enum {
     LSG_DOWNLOAD,
     LSG_FIND,
     LSG_FAV,
-    LSG_TD_RENAME,
+    LSG_PL_RENAME,
     LSG_EXPORT,
     LSG_ORDER, /* + SONGS_BY_* */
     LSG_VIEW = LSG_ORDER + LSG_ORDERS, /* + the ids of lva_choices */
@@ -157,6 +157,7 @@ static int lsg_td_dl(void) { return lsg.s.src == &lib_td && lsg.s.which == LS_DO
 static int lsg_td_queue(void) { return lsg.s.src == &lib_td && lsg.s.which == LS_DOWNLOADING; }
 static int lsg_can_find(void) { return lsg_playlist() || lsg_td_tracks() || (lsg_td_dl() && !lsg.rv); }
 static void *lsg_scope(void) { return lsg.scope ? deque_at(lsg.scope, 0) : (void *)0; }
+static int lsg_sb_radio(void) { return lsg.s.src == &lib_nd && lsg_playlist() && sbs_is_radio_scope(lsg_scope()); }
 static int lsg_artist(void) { return lsg.l.cls == CLASS_ARTIST_SONGS || lsg.l.cls == CLASS_14; }
 static int lsg_searches(void) {
     if (lsg_td_dl() || lsg_td_queue()) return 0; /* (the service's search is not of what is on the card) */
@@ -923,7 +924,7 @@ static int lsg_read(void) {
                   : lsg.s.src                     ? TR(ls_empty_key(st, ls_song_key(lsg.s.src, "No songs")))
                   : lsg_lib()                     ? TR("Update Library first")
                                                   : TR("No songs");
-    if (lsg_playlist() && lsg.s.src == &lib_td && tds_is_radio_scope(lsg_scope()))
+    if (lsg_sb_radio() || (lsg_playlist() && lsg.s.src == &lib_td && tds_is_radio_scope(lsg_scope())))
         lsg.m.line = cc_str(lsg_scope(), REC_ARTIST);
     if (lsg_td_dl() && lsg.td_dlq > 0) {
         m1_fmt(lsg.dl_line, sizeof lsg.dl_line, TR(lsg.td_dlq == 1 ? "%d track" : "%d tracks"), lsg.td_dlq);
@@ -1172,19 +1173,14 @@ static void lsg_renamed(const char *name) {
     if (lsg.win && lsg.editing && songs_rename(lsg.l.pl_id, lsg.name, sizeof lsg.name, name)) lsg.renamed = 1;
 }
 
-static void lsg_td_renamed(const char *name) {
-    const char *id;
-    int r;
-    if (!lsg.win || !name || !name[0] || !lsg_playlist() || lsg.s.src != &lib_td || !lsg_scope()) return;
-    id = lsg.s.src->rec_id(lsg.s.src, lsg_scope());
-    r = tda_playlist_rename(id, name);
-    if (r == TD_OK) {
-        snprintf(lsg.name, sizeof lsg.name, "%s", name);
-        lsg.m.title = lsg.name;
-        lsg.renamed = 1;
-        lvl_redraw();
-    } else
-        pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
+static void lsg_pl_renamed(const char *name) {
+    const ls_pl_t *pl;
+    if (!lsg.win || !name || !name[0] || !lsg_playlist() || !(pl = ls_pl(lsg.s.src)) || !lsg_scope()) return;
+    if (pl->rename(lsg.s.src->rec_id(lsg.s.src, lsg_scope()), name)) return;
+    snprintf(lsg.name, sizeof lsg.name, "%s", name);
+    lsg.m.title = lsg.name;
+    lsg.renamed = 1;
+    lvl_redraw();
 }
 
 static void lsg_td_tracks_sort_read(void) {
@@ -1348,15 +1344,13 @@ static void lsg_card(void) {
             lvm_card(c, n, LVL_PICK);
             return;
         }
-        if (lsg_playlist() && lsg.s.src == &lib_td && tds_is_radio_scope(lsg_scope()))
-            lsg.m.line = cc_str(lsg_scope(), REC_ARTIST);
-        if (lsg_playlist() && lsg.s.src == &lib_td && tds_is_own_playlist(lsg_scope()))
-            c[n++] = (lvl_choice)LVS_CHOICE("Rename", "pod_ic_vsrename", LSG_TD_RENAME, 0, 0);
+        if (lsg_playlist() && ls_pl_own(lsg.s.src, lsg_scope()))
+            c[n++] = (lvl_choice)LVS_CHOICE("Rename", "pod_ic_vsrename", LSG_PL_RENAME, 0, 0);
         if (lsg_playlist() && lsg.count) {
             c[n] = (lvl_choice)LVS_CHOICE("Sort", "pod_ic_vssort", LSG_PL_SORT, 0, n != 0);
             c[n++].sub = TR(lsg_pl_sort_word[lsg.pl_sort]);
             if (lsg_td_adds()) c[n++] = (lvl_choice)LVS_CHOICE("Add to Playlist", "pod_ic_vsadd", LSG_ADD, 0, 1);
-            if (lsg.s.src->caps & LS_CAP_DOWNLOAD)
+            if (lsg.s.src->caps & LS_CAP_DOWNLOAD && !lsg_sb_radio())
                 c[n++] = (lvl_choice)LVS_CHOICE("Download", "pod_ic_vsdownload", LSG_DOWNLOAD, 0, 1);
         }
         if (lsg_can_fav_playlist()) {
@@ -1506,13 +1500,13 @@ static void lsg_pick(int id) {
             if (lsg.s.src->row) lsg.s.src->row(lsg.s.src, lsg_scope(), &x);
             ls_favorite(lsg.s.src, lsg_scope(), x.fav > 0);
         }
-    } else if (id == LSG_TD_RENAME) {
-        if (lsg_playlist() && lsg.s.src == &lib_td && tds_is_own_playlist(lsg_scope())) {
+    } else if (id == LSG_PL_RENAME) {
+        if (lsg_playlist() && ls_pl_own(lsg.s.src, lsg_scope())) {
             if (get_wifisignal() <= 0)
                 pod_toast(TR("Connect to Wi-Fi first"));
             else
                 lvkb_prompt_open(TR("Rename Playlist"), TR("msg_newplaylists"), lsg.name, TR("Done"), KB_MAX,
-                                 lsg_td_renamed);
+                                 lsg_pl_renamed);
         }
     } else if (id == LSG_ALBUMS || id == LSG_SONGS)
         lsg_view(id == LSG_ALBUMS);
@@ -1615,14 +1609,9 @@ static void lsg_remove(void *rec) {
     if (bak) deque_destroy(bak);
 }
 
-static void lsg_td_remove(void *rec) {
-    void *scope = lsg_scope();
-    const char *pl_id = scope && lsg.s.src == &lib_td ? lsg.s.src->rec_id(lsg.s.src, scope) : "";
-    const char *tid = rec && lsg.s.src == &lib_td ? lsg.s.src->rec_id(lsg.s.src, rec) : "";
-    int r;
-    if (!pl_id[0] || !tid[0]) return;
-    r = tda_playlist_remove_track(pl_id, tds_track_place(rec), tid, lsg.td_pl_ver);
-    if (r != TD_OK) pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
+static void lsg_pl_remove(void *rec) {
+    const ls_pl_t *pl = ls_pl(lsg.s.src);
+    if (pl) pl->remove(lsg_scope(), rec, lsg.td_pl_ver);
 }
 
 /* The sheet of the album held (a row of it was taken, the sheet has closed). */
@@ -1658,8 +1647,8 @@ static void lsg_menu(int i) {
         lsg.held = i;
         if (lsg_playlist() && !lsg.s.src)
             rmfn = lsg_remove;
-        else if (lsg_playlist() && lsg.s.src == &lib_td && tds_is_own_playlist(lsg_scope()))
-            rmfn = lsg_td_remove;
+        else if (lsg_playlist() && ls_pl_own(lsg.s.src, lsg_scope()))
+            rmfn = lsg_pl_remove;
         rowmenu_set_remove(rm, rmfn);
         lsg.sheet = rowmenu_open_src(rm, i, r, lsg_add, lsg.s.src);
     } else if ((r = lsg_album(i)) != 0) {
@@ -2135,7 +2124,7 @@ static void lsg_nav(void) {
     }
     if (lsg.s.src) { /* [Search | Now Playing], [Search | ... | Now Playing], [... | Now Playing], or Now Playing */
         int td_tr = lsg_td_tracks(), td_dl = lsg_td_dl() && (lsg.m.count || lsg.rv);
-        int own_pl = lsg_playlist() && lsg.s.src == &lib_td && tds_is_own_playlist(lsg_scope());
+        int own_pl = lsg_playlist() && ls_pl_own(lsg.s.src, lsg_scope());
         int search = !td_tr && lsg_searches();
         int more = td_tr || td_dl || (!search && lsg_playlist() && (lsg.count || own_pl || lsg_can_fav_playlist()));
         if (search && more) {

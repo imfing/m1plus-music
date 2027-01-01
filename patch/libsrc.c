@@ -13,6 +13,7 @@
 #include "libsrc.h"
 #include "lvconfirm.h"
 #include "sbapi.h"
+#include "sbcache.h"
 #include "sbsrc.h"
 #include "tdapi.h"
 #include "tdsrc.h"
@@ -280,10 +281,53 @@ const lib_src_t *ls_rec_source(void *rec) {
     int rid;
     if (!rec) return (const lib_src_t *)0;
     if (td_is_path(cc_str(rec, REC_PATH))) return &lib_td;
+    if (sbc_is_path(cc_str(rec, REC_PATH))) return &lib_nd;
     rid = *(int *)((char *)rec + REC_ID);
     if (tda_rec_track(rid)[0]) return &lib_td;
     if (sba_rec_track(rid)[0]) return &lib_nd;
     return (const lib_src_t *)0;
+}
+
+static int ls_td_queued(int r) {
+    if (r != TD_OK) pod_toast(TR(r == TD_NOWIFI ? "Connect to Wi-Fi first" : "Failed"));
+    return r == TD_OK ? 0 : -1;
+}
+static int ls_td_list(ls_plrow_t **out) {
+    td_playlists_t pls;
+    ls_plrow_t *v;
+    int i, n;
+    memset(&pls, 0, sizeof pls);
+    tda_own_playlists(&pls);
+    v = pls.n ? calloc((unsigned)pls.n, sizeof *v) : (ls_plrow_t *)0;
+    n = v ? pls.n : 0;
+    for (i = 0; i < n; ++i) {
+        td_str_copy(v[i].id, sizeof v[i].id, pls.v[i].id);
+        td_str_copy(v[i].name, sizeof v[i].name, pls.v[i].title);
+        v[i].songs = pls.v[i].tracks;
+    }
+    tda_free_playlists(&pls);
+    *out = v;
+    return n;
+}
+static int ls_td_create(const char *name, const char *ids) { return ls_td_queued(tda_playlist_create(name, ids)); }
+static int ls_td_add(const char *id, const char *ids) { return ls_td_queued(tda_playlist_add_tracks(id, ids)); }
+static int ls_td_rename(const char *id, const char *name) { return ls_td_queued(tda_playlist_rename(id, name)); }
+static int ls_td_del(const char *id) { return ls_td_queued(tda_playlist_delete(id)); }
+static int ls_td_remove(void *scope, void *rec, unsigned ver) {
+    const char *pl = scope ? lib_td.rec_id(&lib_td, scope) : "";
+    const char *track = rec ? lib_td.rec_id(&lib_td, rec) : "";
+    if (!pl[0] || !track[0]) return -1;
+    return ls_td_queued(tda_playlist_remove_track(pl, tds_track_place(rec), track, ver));
+}
+static const ls_pl_t ls_td_pl = {tds_is_own_playlist, ls_td_list, ls_td_create, ls_td_add,
+                                 ls_td_rename,        ls_td_del,  ls_td_remove};
+
+const ls_pl_t *ls_pl(const lib_src_t *src) {
+    return src == &lib_td ? &ls_td_pl : src == &lib_nd ? &sbs_pl : (const ls_pl_t *)0;
+}
+int ls_pl_own(const lib_src_t *src, void *scope) {
+    const ls_pl_t *pl = ls_pl(src);
+    return pl && scope && pl->own(scope);
 }
 
 int ls_rec_server(void *rec) { return ls_rec_source(rec) != (const lib_src_t *)0; }

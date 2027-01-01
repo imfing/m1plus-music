@@ -17,6 +17,7 @@
 #include "xfade.h"
 #include "i18n.h"
 #include "tdapi.h"
+#include "sbcache.h"
 
 #define S(p, off) (*(const char **)((const char *)(p) + (off)))
 #define XF_STOCK_LEFT_S 6 /* stock's own preload opens under this many seconds before the end (0x5d8aa8, 0x5d8ba8) */
@@ -164,20 +165,20 @@ static int path_excluded(const char *p) {
     if (!p || !*p) return 1;
     if (has_prefix(p, "http://") || has_prefix(p, "https://")) return 1;
     if (has_prefix(p, "/mnt/mmc/podcasts/") || has_prefix(p, "/mnt/mmc/audiobooks/")) return 1;
-    if (td_is_path(p)) return 1; /* (rec_excluded looks closer) */
+    if (td_is_path(p) || sbc_is_path(p)) return 1; /* (rec_excluded looks closer) */
     dot = strrchr(p, '.');
     if (dot && (ci_eq(dot, ".dsf") || ci_eq(dot, ".dff") || ci_eq(dot, ".iso"))) return 1;
     return 0;
 }
 
-/* A TIDAL track counts as music when it plays from its file on the card, and is a stream else. */
+/* A TIDAL or Subsonic track counts as music when it plays from its file on the card, and is a stream else. */
 static int rec_excluded(void *rec, int playing) {
-    return !td_joinable(rec, playing) && path_excluded(S(rec, REC_PATH));
+    return !td_joinable(rec, playing) && !sbc_joinable(rec, playing) && path_excluded(S(rec, REC_PATH));
 }
 
 /* Next queue index matching stock's 0x5d2a9c rules: mode 0 (List) -> pos + 1 if < size; mode 3 (Repeat All) -> wraps
  * unless folder skip handles end; mode 1 (Repeat Track) or anything else -> -1. */
-static int next_index(void *q, int pos, int mode) {
+int xfade_next_index(void *q, int pos, int mode) {
     unsigned n = deque_size(q);
     if (pos < 0 || (unsigned)pos >= n || n == 0) return -1;
     if (mode == 0) return (unsigned)(pos + 1) < n ? pos + 1 : -1;
@@ -224,12 +225,13 @@ static void clear_play_time(void) {
 }
 
 /* Stock's preload of nxt, the next record. It sends the record's path as it is and takes the join for granted, but the
- * player cannot open td://<id>: it gets the track's file on the card. Without one the state is stock's own for a track it
+ * player cannot open td://<id> or ndq://<id>: it gets the track's file on the card. Without one the state is stock's own for a track it
  * does not preload (-1, as for DSD), so the track starts through mclStartPlayer when this one ends. */
 static void preload(void *nxt) {
-    char file[160];
+    char file[512];
     const char *own;
     int r = td_local_path(nxt, file, sizeof file);
+    if (r < 0) r = sbc_local_path(nxt, file, sizeof file);
     if (!r) {
         *(volatile int *)MCL_PRELOAD = -1;
         return;
@@ -240,11 +242,14 @@ static void preload(void *nxt) {
     S(nxt, REC_PATH) = own;
 }
 
-/* Just before stock's own preload into a TIDAL track, on the pass that would open it: ours takes its place. */
-static void preload_tidal(void) {
+/* A queue of this run may hold td:// or ndq:// paths. */
+static int streamed_queue(void) { return td_active() || sbc_active(); }
+
+/* Just before stock's own preload into a TIDAL or Subsonic track, on the pass that would open it: ours takes its place. */
+static void preload_streamed(void) {
     int cur = 0, total = 0, pt, pos, i;
     void *q, *nxt;
-    if (!td_active() || !*(volatile unsigned char *)MCL_GAPLESS || *(volatile int *)MCL_PRELOAD != 0 ||
+    if (!streamed_queue() || !*(volatile unsigned char *)MCL_GAPLESS || *(volatile int *)MCL_PRELOAD != 0 ||
         !*(volatile unsigned char *)HCI_RUNNING)
         return;
     if (!mclGetPlayTime(&cur, &total) || total <= 0 || total - cur > XF_STOCK_LEFT_S) return;
@@ -252,9 +257,9 @@ static void preload_tidal(void) {
     if (pt == 2 || pt == 0xf0 || pt == 0xf1) return;
     q = *(void **)PLAY_QUEUE;
     pos = mclGetPlayPos();
-    i = q ? next_index(q, pos, mclGetPlayMode()) : -1;
+    i = q ? xfade_next_index(q, pos, mclGetPlayMode()) : -1;
     nxt = i >= 0 ? deque_at(q, (unsigned)i) : (void *)0;
-    if (nxt && td_is_path(S(nxt, REC_PATH)) && !home_off()) preload(nxt);
+    if (nxt && (td_is_path(S(nxt, REC_PATH)) || sbc_is_path(S(nxt, REC_PATH))) && !home_off()) preload(nxt);
 }
 
 /* The playing track ended (running == 0) with a preload open (preload == 1). hciplayer swaps to the preloaded
@@ -273,7 +278,7 @@ static int hand_off(void) {
     if (!saved_gap) *(volatile unsigned char *)MCL_GAPLESS = 0;
     /* Still open (stock did not hand off this pass), or opened again: the next pass comes here too. */
     xf.forced_gapless = !saved_gap && *(volatile int *)MCL_PRELOAD == 1;
-    if (*(volatile int *)MCL_PRELOAD != 1) td_went_on();
+    if (*(volatile int *)MCL_PRELOAD != 1) td_went_on(), sbc_went_on();
     return r;
 }
 
@@ -286,9 +291,10 @@ int xfade_auto_change(void) {
     void *q;
     sec = xfade_seconds();
     if (sec <= 0 && !xf.forced_gapless) { /* Crossfade off: no file checks on the idle pass */
-        if (td_active() && !*(volatile unsigned char *)HCI_RUNNING && *(volatile int *)MCL_PRELOAD == 1 && !home_off())
+        if (streamed_queue() && !*(volatile unsigned char *)HCI_RUNNING && *(volatile int *)MCL_PRELOAD == 1 &&
+            !home_off())
             return hand_off();
-        preload_tidal();
+        preload_streamed();
         return mclAutoChange();
     }
     if (home_off()) return mclAutoChange();
@@ -314,7 +320,7 @@ int xfade_auto_change(void) {
             if (pt != 2 && pt != 0xf0 && pt != 0xf1) { /* not DLNA / stream modes stock skips */
                 q = *(void **)PLAY_QUEUE;
                 mode = mclGetPlayMode();
-                next_i = q ? next_index(q, pos, mode) : -1;
+                next_i = q ? xfade_next_index(q, pos, mode) : -1;
                 void *cur = next_i >= 0 ? deque_at(q, (unsigned)pos) : 0;
                 void *nxt = next_i >= 0 ? deque_at(q, (unsigned)next_i) : 0;
                 xf.check_keep = keep = transition_music(cur, nxt);
@@ -341,6 +347,6 @@ int xfade_auto_change(void) {
      * The record still says whether the coming join is between two music tracks (keep). */
     if (preload_st == 0 && (running ? xf.last_rt != 0 || xf.last_keep != keep : xf.last_rt > 0 || xf.last_keep > 0))
         xf_write_runtime(0, keep);
-    preload_tidal();
+    preload_streamed();
     return mclAutoChange();
 }

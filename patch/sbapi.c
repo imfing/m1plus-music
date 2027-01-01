@@ -15,6 +15,8 @@
 #include "covercache.h"
 #include "sbnet.h"
 #include "sbapi.h"
+#include "sbcache.h"
+#include "sblyr.h"
 #include "pccover.h"
 #include "fnv.h"
 
@@ -38,13 +40,19 @@
 #define SBA_CHUNK 16 /* rows read at a time when a file is walked */
 #define SBA_STAR_EV 16 /* star events kept while phase 2 pages the songs */
 #define SBA_OV 32 /* stars the page side shows before the worker has written them (the star overlay) */
+#define SBA_PL_DONE 8 /* finished playlist edits waiting to be told */
 
 /* A trial ping (sba_ping_try) carries its own login in a heap block (the slot's arg, freed by the worker or by a cancel) and its own request id (the slot's id "t<n>"). */
 typedef struct {
     char url[SBA_CONF_URL], user[SBA_CONF_USER], auth[SBA_CONF_PASS];
 } sba_trial_t;
 
-enum { SBK_TRACK = 1, SBK_ALBUM, SBK_ARTIST, SBK_PLAYLIST, SBK_ACOV }; /* the cache file kinds */
+/* The texts an optional request needs beyond its id (top: the artist's name; genre: the name; lyrics: artist, title), a heap block in the slot's arg. */
+typedef struct {
+    char a[SBA_TEXT], b[SBA_TEXT];
+} sba_args_t;
+
+enum { SBK_TRACK = 1, SBK_ALBUM, SBK_ARTIST, SBK_PLAYLIST, SBK_ACOV, SBK_GENRE }; /* the cache file kinds */
 enum { SLOT_FREE = 0, SLOT_WAIT = 1, SLOT_ACTIVE = 2, SLOT_FILL = 3 };
 
 typedef struct {
@@ -85,6 +93,12 @@ typedef struct {
     unsigned h1, h2;
 } sba_hh_t;
 
+typedef struct {
+    sba_hh_t *v; /* the sorted hashes of a starred list's ids */
+    unsigned n, seen; /* seen: the sgen they were read at + 1 (0 = never read) */
+    int ok; /* the file was readable; 0: apply nothing */
+} sba_set_t;
+
 static struct {
     int loaded; /* the conf was read (or set) */
     char url[SBA_CONF_URL], user[SBA_CONF_USER], auth[SBA_CONF_PASS];
@@ -121,17 +135,21 @@ static struct {
      * Guarded by ov_lock (the page side sets and reads it, the worker drops it). */
     struct {
         char id[SBA_ID];
-        unsigned char on, pend;
+        unsigned char on, pend, what; /* what: SBA_FAV_* (some servers number albums and songs alike) */
     } ov[SBA_OV];
     volatile int ov_lock;
     volatile unsigned
         agen; /* moves whenever a sync replaced albcov.idx or the cache was cleared: the page side reads it again */
     /* The starred ids (starred.idx is the truth for every heart; page side only): the sorted hashes, their count, the sgen they were read at + 1 (0 = never read) and whether the file was readable
      * (sset_ok 0: apply nothing). sgen moves whenever the worker commits starred.idx (the sync's store, sba_track_edit) and on a cache clear. */
-    sba_hh_t *sset;
-    unsigned sset_n, sset_seen;
-    int sset_ok;
+    sba_set_t set[3]; /* SBA_FAV_*: tracks, albums, artists */
     volatile unsigned sgen;
+    volatile unsigned lgen; /* lyrics requests over, kept apart from gen */
+    /* Finished playlist edits: the worker appends at tail, the UI takes from head. */
+    struct {
+        unsigned char op, code, some;
+    } pl_done[SBA_PL_DONE];
+    volatile unsigned pl_head, pl_tail;
 } sba __attribute__((section(".scratch")));
 
 /* Small helpers */
@@ -169,6 +187,7 @@ static void sba_cbump(void) {
 }
 
 unsigned sba_gen(void) { return sba.gen; }
+unsigned sba_lyrics_gen(void) { return sba.lgen; }
 unsigned sba_cover_gen(void) { return sba.cgen; }
 
 /* "<dir>/<id><ext>" with the id made filename-safe: an id with anything but letters, digits, '-' and '_' (or one that is too long) is replaced by x<hash>. */
@@ -198,6 +217,11 @@ static void sba_dirs(void) {
     mkdir(SBA_DIR "/nd", 0755);
     mkdir(SBA_FOLDER_DIR, 0755);
     mkdir(SBA_COVER_DIR, 0755);
+    mkdir(SBA_DIR "/gn", 0755);
+    mkdir(SBA_DIR "/top", 0755);
+    mkdir(SBA_DIR "/sim", 0755);
+    mkdir(SBA_DIR "/bio", 0755);
+    mkdir(SBA_DIR "/lyrics", 0755);
 }
 
 static int sba_read_all(int fd, void *buf, unsigned n) {
@@ -366,31 +390,28 @@ static int sba_track_flag(const char *path, const char *id, int on) {
     return bad ? -1 : changed ? 1 : 0;
 }
 
-/* Walk starred.idx and copy it to path.tmp without the rows with that id and, when on, with add (a track) at the end. Commits only when something changed. 1 changed, 0 not, -1 failed. The
+/* Walk a Favorites list and copy it to path.tmp without the rows with that id and with add (a row, NULL: none) at the end. Commits only when something changed. 1 changed, 0 not, -1 failed. The
  * Favorites list is small (SBA_STARRED_MAX rows) and rows come and go, so it is replaced whole. */
-static int sba_track_edit(const char *path, const char *id, int on, const sba_track_t *add) {
-    sba_track_t *rows;
+static int sba_row_edit(const char *path, unsigned kind, unsigned rowsize, const char *id, const void *add) {
+    char *rows;
     sba_w_t w;
     unsigned n, flags, i, changed = 0;
     int fd = open(path, O_RDONLY, 0), code;
-    if (fd < 0 || !sba_head(fd, SBK_TRACK, sizeof *rows, &n, &flags)) {
+    if (fd < 0 || !sba_head(fd, kind, rowsize, &n, &flags)) {
         if (fd >= 0) close(fd);
-        if (on && add) { /* a list not there yet: it starts with this track */
-            sba_track_t one;
-            memcpy(&one, add, sizeof one);
-            one.starred = 1;
-            if (sba_wlist(path, SBK_TRACK, sizeof one, 0, &one, 1) != SBA_OK) return -1;
+        if (add) { /* a list not there yet: it starts with this row */
+            if (sba_wlist(path, kind, rowsize, 0, add, 1) != SBA_OK) return -1;
             sba_sbump();
             return 1;
         }
         return 0;
     }
-    rows = calloc(SBA_CHUNK, sizeof *rows);
+    rows = calloc(SBA_CHUNK, rowsize);
     if (!rows) {
         close(fd);
         return -1;
     }
-    code = sba_wopen(&w, path, SBK_TRACK, sizeof *rows, flags);
+    code = sba_wopen(&w, path, kind, rowsize, flags);
     if (code) {
         free(rows);
         close(fd);
@@ -398,26 +419,23 @@ static int sba_track_edit(const char *path, const char *id, int on, const sba_tr
     }
     while (n && !code) {
         unsigned take = n < SBA_CHUNK ? n : SBA_CHUNK, keep = 0;
-        if (!sba_read_all(fd, rows, take * (unsigned)sizeof *rows)) {
+        if (!sba_read_all(fd, rows, take * rowsize)) {
             code = SBA_STORAGE;
             break;
         }
         for (i = 0; i < take; ++i) {
-            if (sba_row_is(&rows[i], id)) {
+            if (sba_row_is(rows + i * rowsize, id)) {
                 ++changed;
             } else {
-                if (i != keep) memcpy(&rows[keep], &rows[i], sizeof rows[i]);
+                if (i != keep) memcpy(rows + keep * rowsize, rows + i * rowsize, rowsize);
                 ++keep;
             }
         }
-        if (!sba_wput(&w, rows, keep * (unsigned)sizeof *rows)) code = SBA_STORAGE;
+        if (!sba_wput(&w, rows, keep * rowsize)) code = SBA_STORAGE;
         n -= take;
     }
-    if (!code && on && add) {
-        sba_track_t one;
-        memcpy(&one, add, sizeof one);
-        one.starred = 1;
-        if (!sba_wput(&w, &one, sizeof one)) code = SBA_STORAGE;
+    if (!code && add) {
+        if (!sba_wput(&w, add, rowsize)) code = SBA_STORAGE;
         ++changed;
     }
     close(fd);
@@ -450,12 +468,18 @@ static void sba_empty_dir(const char *dir, int remove, int keep_dl) {
 
 /* Sign Out and a changed server: the cache goes, the downloaded music and its manifest (dl.*) stay. */
 static void sba_cache_clear(void) {
+    sbc_clear();
     sba_empty_dir(SBA_DIR "/al", 1, 0);
     sba_empty_dir(SBA_DIR "/ar", 1, 0);
     sba_empty_dir(SBA_DIR "/pl", 1, 0);
     sba_empty_dir(SBA_FOLDER_DIR, 1, 0);
     sba_empty_dir(SBA_DIR "/nd", 1, 0);
     sba_empty_dir(SBA_COVER_DIR, 1, 0);
+    sba_empty_dir(SBA_DIR "/gn", 1, 0);
+    sba_empty_dir(SBA_DIR "/top", 1, 0);
+    sba_empty_dir(SBA_DIR "/sim", 1, 0);
+    sba_empty_dir(SBA_DIR "/bio", 1, 0);
+    sba_empty_dir(SBA_DIR "/lyrics", 1, 0);
     sba_empty_dir(SBA_DIR, 0, 1);
     ++sba.agen;
     sba_sbump();
@@ -596,12 +620,29 @@ static int sba_url_clean(const char *url, char *out) {
     return 1;
 }
 
+unsigned sba_account(void) {
+    unsigned h = m1_fnv_bytes(m1_fnv(FNV_SEED, sba_url()), (const unsigned char *)"\n", 1);
+    return m1_fnv(h, sba_user()) | 1u;
+}
+
+/* Another account: the ids of the queue's songs and of what was asked mean nothing to it. A request that still runs was
+ * cancelled, and its entry is the worker's. */
+static void sba_ids_forget(void) {
+    int i;
+    for (i = 0; i < SBA_STATS; ++i)
+        if (sba.st[i].state != SBA_ST_LOAD) sba.st[i].kind = 0;
+    sba_queue_keep();
+    free(sba.map);
+    sba.map = (sba_map_t *)0, sba.map_n = sba.map_cap = 0;
+}
+
 int sba_conf_url_set(const char *url) {
     char clean[SBA_CONF_URL], old[SBA_CONF_URL];
     int code;
     sba_conf_load();
     if (!url || !sba_url_clean(url, clean)) return SBA_PARSE;
     if (!strcmp(clean, sba.url)) return SBA_OK;
+    if (sba.url[0] && !sba_dl_claim()) return SBA_STORAGE;
     sba_copy(old, sizeof old, sba.url);
     sba_copy(sba.url, sizeof sba.url, clean);
     code = sba_conf_save();
@@ -612,6 +653,7 @@ int sba_conf_url_set(const char *url) {
     sba.loaded = 1;
     if (old[0]) { /* another server: what was cached belongs to the first */
         sba_cancel();
+        sba_ids_forget();
         sba_cache_clear();
     }
     return SBA_OK;
@@ -623,6 +665,7 @@ int sba_conf_user_set(const char *user) {
     sba_conf_load();
     if (!user || !sba_text_ok(user, 0, SBA_CONF_USER)) return SBA_PARSE;
     if (!strcmp(user, sba.user)) return SBA_OK;
+    if (sba.user[0] && !sba_dl_claim()) return SBA_STORAGE;
     sba_copy(old, sizeof old, sba.user);
     sba_copy(sba.user, sizeof sba.user, user);
     code = sba_conf_save();
@@ -633,6 +676,7 @@ int sba_conf_user_set(const char *user) {
     sba.loaded = 1;
     if (old[0]) {
         sba_cancel();
+        sba_ids_forget();
         sba_cache_clear();
     }
     return SBA_OK;
@@ -656,7 +700,9 @@ int sba_conf_password_set(const char *password) {
 
 int sba_conf_clear(void) {
     int bad = 0;
+    if (sba_configured()) (void)sba_dl_claim();
     sba_cancel();
+    sba_ids_forget();
     if (m1_card_mounted() && access(SBA_CONF, 0) == 0 && unlink(SBA_CONF)) bad = 1;
     unlink(SBA_CONF ".tmp");
     sba.loaded = 1;
@@ -719,8 +765,16 @@ static void sba_stat_set(int kind, const char *id, int state, int code) {
     s->state = state;
 }
 
+/* A genre's name may not fit a slot's id: its status and slot go by two hashes of it. */
+static const char *sba_key(const char *id, char *buf) {
+    if (sba_len(id) < SBA_ID) return id;
+    snprintf(buf, SBA_ID, "#%08x%08x", sba_fnv(id), sba_hash2(id));
+    return buf;
+}
+
 int sba_state(int kind, const char *id, int *code) {
-    sba_stat_t *s = sba_stat_find(kind, id ? id : "");
+    char key[SBA_ID];
+    sba_stat_t *s = sba_stat_find(kind, sba_key(id ? id : "", key));
     if (code) *code = s ? s->code : 0;
     return s ? s->state : SBA_ST_NONE;
 }
@@ -737,7 +791,7 @@ static int sba_pick(void);
 static int sba_sync_read(unsigned v[4]);
 static void sba_bg_reset(void);
 static int sba_xfer(void *sink, long long total, long long now, long long up_total, long long up_now) {
-    if (sba_dl_xfer(sink, total, now, up_total, up_now)) return 1;
+    if (sba_dl_xfer(sink, total, now, up_total, up_now) || sbc_xfer(sink)) return 1;
     /* a request of phase 2 is cut off when a page's request waits (phase 2 is the lowest priority) */
     return sink == sba.sink && (sba.cancel != sba.mine || (sba.bg_run && sba_pick() >= 0));
 }
@@ -758,9 +812,7 @@ int sba_net_open(char *base, unsigned bcap, char *user, unsigned ucap, char *aut
 }
 
 /* The result of the transfer sbn_get / sbn_http just ran. */
-static int sba_net_code(const sba_wk_t *w, int rc) {
-    const sbn_sink_t *s = w->sink;
-    if (sba.cancel != w->mine) return SBA_CANCELLED;
+static int sba_sink_code(const sbn_sink_t *s, int rc) {
     if (rc == 0) return SBA_OK;
     if (rc == SBN_E_URL) return SBA_PARSE;
     if (rc == SBN_E_INIT) return SBA_MEM;
@@ -780,10 +832,18 @@ static int sba_net_code(const sba_wk_t *w, int rc) {
     return SBA_NET;
 }
 
-static int sba_get(sba_wk_t *w, const char *view, const char *id, const char *extra) {
+static int sba_net_code(const sba_wk_t *w, int rc) {
+    return sba.cancel != w->mine ? SBA_CANCELLED : sba_sink_code(w->sink, rc);
+}
+
+static sbn_server_t sba_srv(const sba_wk_t *w) {
     sbn_server_t srv;
     srv.base = w->url, srv.user = w->user, srv.auth = w->auth;
-    return sba_net_code(w, sbn_get(srv, view, id, extra, w->sink));
+    return srv;
+}
+
+static int sba_get(sba_wk_t *w, const char *view, const char *id, const char *extra) {
+    return sba_net_code(w, sbn_get(sba_srv(w), view, id, extra, w->sink));
 }
 
 /* A Subsonic response that carries no rows (ping, star): SBA_OK for status ok, else the error it names (sbparse.c). */
@@ -980,6 +1040,10 @@ static int sba_run_sync(sba_wk_t *w) {
                              SBA_PLAYLISTS_MAX);
     if (!code) {
         code = sba_sync_list(w, "getStarred2", SBA_DIR "/starred.idx", SBK_TRACK, sizeof(sba_track_t), SBA_STARRED_MAX);
+        if (!code) { /* the same answer's albums and artists; one that does not parse keeps the file from before */
+            (void)sba_store(w, SBA_DIR "/starred-al.idx", SBK_ALBUM, sizeof(sba_album_t), SBA_STARRED_MAX, 0, 0);
+            (void)sba_store(w, SBA_DIR "/starred-ar.idx", SBK_ARTIST, sizeof(sba_artist_t), SBA_STARRED_MAX, 0, 0);
+        }
         sba_sbump(); /* (whatever the answer: the file may be new, or an empty one made) */
     }
     if (code) return code;
@@ -1054,6 +1118,143 @@ static int sba_run_search(sba_wk_t *w, const char *term) {
     if (!code) code = sba_store(w, SBA_DIR "/search.idx", SBK_TRACK, sizeof(sba_track_t), SBA_SEARCH_N, 0, 0);
     if (!code) code = sba_store(w, SBA_DIR "/search-al.idx", SBK_ALBUM, sizeof(sba_album_t), SBA_SEARCH_N, 0, 0);
     if (!code) code = sba_store(w, SBA_DIR "/search-ar.idx", SBK_ARTIST, sizeof(sba_artist_t), SBA_SEARCH_N, 0, 0);
+    return code;
+}
+
+/* 1 for an optional request the server will not answer (no such thing, no such method, an error of its own): an empty answer, not a failure of the library. */
+static int sba_refused(const sbn_sink_t *s, int code) {
+    long status = s->http_status;
+    if (code == SBA_NOTFOUND) return 1;
+    if (code == SBA_HTTP) return status == 400 || status == 405 || status == 410 || status == 501;
+    return code == SBA_PARSE && sblyr_refused(s->data, s->used);
+}
+
+/* A refused list: the file from before stays, else an empty one. */
+static int sba_opt_empty(sba_wk_t *w, const char *path, unsigned kind, unsigned rowsize) {
+    char none = 0;
+    int code = sba_stop(w);
+    if (code || !access(path, 0)) return code;
+    return sba_wlist(path, kind, rowsize, 0, &none, 0);
+}
+
+static int sba_parse_g(const char *j, unsigned n, void *out, int max, int *err) {
+    return sba_parse_genres(j, n, (sba_genre_t *)out, max, err);
+}
+
+static int sba_opt_list(sba_wk_t *w, const char *view, const char *id, const char *extra, sba_parse_fn fn,
+                        const char *path, unsigned kind, unsigned rowsize, int max) {
+    int code = sba_get(w, view, id, extra);
+    if (!code) code = sba_store_fn(w, fn, path, kind, rowsize, max, 0, 0);
+    return sba_refused(w->sink, code) ? sba_opt_empty(w, path, kind, rowsize) : code;
+}
+
+static int sba_genre_path(char *out, unsigned cap, const char *name) {
+    return (unsigned)snprintf(out, cap, SBA_DIR "/gn/%08x.idx", sba_fnv(name)) < cap ? 0 : -1;
+}
+
+/* "&<key>=<value>" escaped, then tail: 0, or -1 when it does not fit. */
+static int sba_param(char *out, unsigned cap, const char *key, const char *value, const char *tail) {
+    unsigned o = (unsigned)snprintf(out, cap, "%s", key);
+    if (o >= cap || !(o = m1_urlenc(out, cap, o, value))) return -1;
+    return (unsigned)snprintf(out + o, cap - o, "%s", tail) < cap - o ? 0 : -1;
+}
+
+static int sba_run_genre(sba_wk_t *w, const char *name) {
+    char path[SBA_PATH], extra[SBA_TEXT * 3 + 64];
+    if (sba_genre_path(path, sizeof path, name) ||
+        sba_param(extra, sizeof extra, "&type=byGenre&genre=", name, "&size=500"))
+        return SBA_PARSE;
+    return sba_opt_list(w, "getAlbumList2", 0, extra, sba_parse_a, path, SBK_ALBUM, sizeof(sba_album_t),
+                        SBA_GENRE_ALBUMS);
+}
+
+static int sba_run_top(sba_wk_t *w, const char *id, const char *name) {
+    char path[SBA_PATH], extra[SBA_TEXT * 3 + 64];
+    if (sba_idpath(path, sizeof path, SBA_DIR "/top", id, ".idx") ||
+        sba_param(extra, sizeof extra, "&artist=", name, "&count=50"))
+        return SBA_PARSE;
+    return sba_opt_list(w, "getTopSongs", 0, extra, sba_parse_t, path, SBK_TRACK, sizeof(sba_track_t), SBA_TOP_MAX);
+}
+
+/* Similar songs, else random ones, in one request of the worker. */
+static int sba_run_similar(sba_wk_t *w, const char *id) {
+    char path[SBA_PATH];
+    sba_track_t *rows;
+    int code, n = 0, err = 0;
+    if (sba_idpath(path, sizeof path, SBA_DIR "/sim", id, ".idx")) return SBA_PARSE;
+    if (!(rows = calloc(SBA_SIMILAR_MAX, sizeof *rows))) return SBA_MEM;
+    code = sba_get(w, "getSimilarSongs2", id, "&count=50");
+    if (!code && (n = sba_parse_tracks(w->sink->data, w->sink->used, rows, SBA_SIMILAR_MAX, &err)) < 0)
+        code = err ? err : SBA_PARSE;
+    if (sba_refused(w->sink, code)) code = 0, n = 0;
+    if (!code && n > 0 && !(code = sba_stop(w))) code = sba_wlist(path, SBK_TRACK, sizeof *rows, 0, rows, (unsigned)n);
+    free(rows);
+    if (code || n > 0) return code;
+    return sba_opt_list(w, "getRandomSongs", 0, "&size=50", sba_parse_t, path, SBK_TRACK, sizeof(sba_track_t),
+                        SBA_SIMILAR_MAX);
+}
+
+/* A text file of the optional requests, with the cache's free-space floor; empty = the server has none. */
+static int sba_wfile(sba_wk_t *w, const char *path, const char *text, unsigned n) {
+    unsigned kb = 0;
+    int code = sba_stop(w);
+    if (code) return code;
+    sba_dirs();
+    if (m1_free_kb(SBA_DIR, &kb) && kb < SBA_CACHE_RESERVE_KB) return SBA_CARDFULL;
+    return m1_save(path, 0644, text, n) ? SBA_OK : SBA_STORAGE;
+}
+
+/* One text answer into out (SBA_LYRICS_CAP bytes): SBA_OK with *n its length, or why not. */
+static int sba_get_text(sbn_server_t srv, sbn_sink_t *sink, const char *view, const char *id, const char *extra,
+                        int (*parse)(const char *, unsigned, char *, unsigned), char *out, int *n) {
+    int code = sba_sink_code(sink, sbn_get(srv, view, id, extra, sink));
+    if (code) return code;
+    *n = parse(sink->data, sink->used, out, SBA_LYRICS_CAP);
+    if (*n >= 0) return SBA_OK;
+    code = sba_reply_code(sink);
+    return code ? code : SBA_PARSE;
+}
+
+static int sba_run_bio(sba_wk_t *w, const char *id) {
+    char path[SBA_PATH], *out;
+    int code, n = 0;
+    if (sba_idpath(path, sizeof path, SBA_DIR "/bio", id, ".txt")) return SBA_PARSE;
+    if (!(out = calloc(1, SBA_LYRICS_CAP))) return SBA_MEM;
+    code = sba_get_text(sba_srv(w), w->sink, "getArtistInfo2", id, 0, sblyr_bio, out, &n);
+    if (sba.cancel != w->mine) code = SBA_CANCELLED;
+    if (sba_refused(w->sink, code))
+        code = access(path, 0) ? sba_wfile(w, path, "", 0) : SBA_OK;
+    else if (!code)
+        code = sba_wfile(w, path, out, (unsigned)n < SBA_BIO ? (unsigned)n : sblyr_cut(out, SBA_BIO - 1));
+    free(out);
+    return code;
+}
+
+int sba_lyrics_get(sbn_server_t srv, sbn_sink_t *sink, const char *id, const char *artist, const char *title, char *out,
+                   int *n) {
+    char extra[SBA_TEXT * 6 + 32];
+    unsigned o;
+    int code = sba_get_text(srv, sink, "getLyricsBySongId", id, "&enhanced=true", sblyr_song, out, n);
+    if (!sba_refused(sink, code)) return code;
+    *n = 0, code = SBA_OK;
+    if (title[0] && !sba_param(extra, sizeof extra, "&artist=", artist, "&title=")) {
+        o = sba_len(extra);
+        if (m1_urlenc(extra, sizeof extra, o, title))
+            code = sba_get_text(srv, sink, "getLyrics", 0, extra, sblyr_plain, out, n);
+        if (sba_refused(sink, code)) *n = 0, code = SBA_OK;
+    }
+    return code;
+}
+
+static int sba_run_lyrics(sba_wk_t *w, const char *id, const sba_args_t *t) {
+    char path[SBA_PATH], *out;
+    int code, n = 0;
+    if (sba_idpath(path, sizeof path, SBA_DIR "/lyrics", id, ".lrc")) return SBA_PARSE;
+    if (!(out = calloc(1, SBA_LYRICS_CAP))) return SBA_MEM;
+    code = sba_lyrics_get(sba_srv(w), w->sink, id, t->a, t->b, out, &n);
+    if (sba.cancel != w->mine) code = SBA_CANCELLED;
+    if (!code) code = sba_wfile(w, path, out, (unsigned)n);
+    free(out);
     return code;
 }
 
@@ -1133,20 +1334,21 @@ static void sba_ov_lock(void) {
 static void sba_ov_unlock(void) { __sync_lock_release(&sba.ov_lock); }
 
 /* Hold a star: 1, or 0 when the overlay is full (the caller refuses the star). */
-static int sba_ov_hold(const char *id, int on) {
+static int sba_ov_hold(int what, const char *id, int on) {
     int i, free_at = -1, ok = 1;
     sba_ov_lock();
     for (i = 0; i < SBA_OV; ++i) {
         if (!sba.ov[i].id[0]) {
             if (free_at < 0) free_at = i;
-        } else if (!strcmp(sba.ov[i].id, id))
+        } else if (sba.ov[i].what == what && !strcmp(sba.ov[i].id, id))
             break;
     }
     if (i == SBA_OV) i = free_at;
     if (i < 0 || sba.ov[i].pend == 255)
         ok = 0;
     else {
-        if (!sba.ov[i].id[0]) sba_copy(sba.ov[i].id, sizeof sba.ov[i].id, id), sba.ov[i].pend = 0;
+        if (!sba.ov[i].id[0])
+            sba_copy(sba.ov[i].id, sizeof sba.ov[i].id, id), sba.ov[i].pend = 0, sba.ov[i].what = (unsigned char)what;
         sba.ov[i].on = (unsigned char)(on != 0);
         ++sba.ov[i].pend;
     }
@@ -1155,11 +1357,11 @@ static int sba_ov_hold(const char *id, int on) {
 }
 
 /* One request of that id is over (the files are final, or it never ran): the entry goes when it was the last. */
-static void sba_ov_release(const char *id) {
+static void sba_ov_release(int what, const char *id) {
     int i;
     sba_ov_lock();
     for (i = 0; i < SBA_OV; ++i)
-        if (sba.ov[i].id[0] && !strcmp(sba.ov[i].id, id)) {
+        if (sba.ov[i].id[0] && sba.ov[i].what == what && !strcmp(sba.ov[i].id, id)) {
             if (sba.ov[i].pend > 1)
                 --sba.ov[i].pend;
             else
@@ -1169,17 +1371,19 @@ static void sba_ov_release(const char *id) {
     sba_ov_unlock();
 }
 
-int sba_star_pending(const char *id) {
+static int sba_ov_get(int what, const char *id) {
     int i, r = -1;
     sba_ov_lock();
     for (i = 0; i < SBA_OV; ++i)
-        if (sba.ov[i].id[0] && !strcmp(sba.ov[i].id, id)) {
+        if (sba.ov[i].id[0] && sba.ov[i].what == what && !strcmp(sba.ov[i].id, id)) {
             r = sba.ov[i].on;
             break;
         }
     sba_ov_unlock();
     return r;
 }
+
+int sba_star_pending(const char *id) { return sba_ov_get(SBA_FAV_TRACK, id); }
 
 /* Show the held stars on a list read from a file. */
 static void sba_ov_apply(sba_track_t *v, int n) {
@@ -1191,7 +1395,7 @@ static void sba_ov_apply(sba_track_t *v, int n) {
     int held = 0;
     sba_ov_lock();
     for (i = 0; i < SBA_OV; ++i)
-        if (sba.ov[i].id[0])
+        if (sba.ov[i].id[0] && sba.ov[i].what == SBA_FAV_TRACK)
             sba_copy(snap[held].id, sizeof snap[held].id, sba.ov[i].id), snap[held++].on = sba.ov[i].on;
     sba_ov_unlock();
     if (!held) return;
@@ -1214,17 +1418,58 @@ static void sba_star_files(const sba_track_t *t, int on) {
     sba_track_flag(SBA_DIR "/search.idx", t->id, on);
     if (t->album_id[0] && !sba_idpath(path, sizeof path, SBA_DIR "/al", t->album_id, ".idx"))
         sba_track_flag(path, t->id, on);
-    sba_track_edit(SBA_DIR "/starred.idx", t->id, on, t);
+    if (on) {
+        sba_track_t one;
+        memcpy(&one, t, sizeof one);
+        one.starred = 1;
+        sba_row_edit(SBA_DIR "/starred.idx", SBK_TRACK, sizeof one, t->id, &one);
+    } else
+        sba_row_edit(SBA_DIR "/starred.idx", SBK_TRACK, sizeof *t, t->id, 0);
+}
+
+/* An album's or artist's star in its list; the rows are only read for their ids. */
+static void sba_item_files(int what, const char *id, int on) {
+    union {
+        sba_album_t al;
+        sba_artist_t ar;
+    } row;
+    int album = what == SBA_FAV_ALBUM;
+    memset(&row, 0, sizeof row);
+    sba_copy(row.al.id, SBA_ID, id);
+    if (album)
+        row.al.starred = 1;
+    else
+        row.ar.starred = 1;
+    sba_row_edit(album ? SBA_DIR "/starred-al.idx" : SBA_DIR "/starred-ar.idx", album ? SBK_ALBUM : SBK_ARTIST,
+                 album ? sizeof row.al : sizeof row.ar, id, on ? &row : 0);
 }
 
 static void *sba_main(void *arg);
 
 typedef struct {
-    sba_track_t row;
-    int on;
+    sba_track_t row; /* an album or artist: its id alone */
+    int on, what; /* what: SBA_FAV_* */
 } sba_star_arg_t;
 
+typedef struct {
+    int op, index; /* op: SBA_PL_* */
+    char *ids; /* into text[], after the first string */
+    char text[];
+} sba_pl_arg_t;
+
+static int sba_heap_arg(int kind) {
+    return kind == SBA_K_PING || kind == SBA_K_STAR || kind == SBA_K_TOP || kind == SBA_K_GENRE ||
+           kind == SBA_K_LYRICS || kind == SBA_K_PLAYLIST_EDIT;
+}
+
+static void sba_arg_free(sba_slot_t *s) {
+    if (!sba_heap_arg(s->kind) || !s->arg) return;
+    free((void *)(unsigned long)s->arg);
+    s->arg = 0;
+}
+
 static void sba_fin(sba_slot_t *s, int code) {
+    int lyrics = s->kind == SBA_K_LYRICS;
     int cover = s->kind == SBA_K_COVER; /* (read before the slot is free: a new request may take it) */
     if (s->kind == SBA_K_SEARCH && code != SBA_CANCELLED) sba.search_done = sba_fnv(s->term);
     int quiet = s->kind == SBA_K_SCROBBLE; /* no status record and no list behind it */
@@ -1234,7 +1479,10 @@ static void sba_fin(sba_slot_t *s, int code) {
         sba_stat_set(s->kind, s->id, code ? SBA_ST_FAIL : SBA_ST_OK, code);
     __sync_synchronize();
     s->state = SLOT_FREE;
-    if (cover)
+    if (lyrics) {
+        __sync_synchronize();
+        ++sba.lgen;
+    } else if (cover)
         sba_cbump();
     else if (!quiet)
         sba_bump();
@@ -1251,6 +1499,123 @@ static int sba_pick(void) {
             best = i;
     }
     return best >= 0 ? best : cover;
+}
+
+/* A write: its answer carries no rows. */
+static int sba_write(sba_wk_t *w, const char *view, const char *id, const char *extra) {
+    int code = sba_get(w, view, id, extra);
+    return code ? code : sba_reply_code(w->sink);
+}
+
+static int sba_pl_fetch(sba_wk_t *w, const char *id) {
+    char path[SBA_PATH];
+    int code;
+    if (sba_idpath(path, sizeof path, SBA_DIR "/pl", id, ".idx")) return SBA_PARSE;
+    code = sba_get(w, "getPlaylist", id, 0);
+    return code ? code : sba_store(w, path, SBK_TRACK, sizeof(sba_track_t), SBA_ALBUM_TRACKS, 0, 0);
+}
+
+/* updatePlaylist with playlistId and one more parameter. */
+static int sba_pl_update(sba_wk_t *w, const char *id, const char *key, const char *value) {
+    char extra[SBA_ID * 3 + SBA_TEXT * 3 + 64];
+    unsigned o;
+    if (sba_param(extra, sizeof extra, "&playlistId=", id, key)) return SBA_PARSE;
+    o = sba_len(extra);
+    if (!m1_urlenc(extra, sizeof extra, o, value)) return SBA_PARSE;
+    return sba_write(w, "updatePlaylist", 0, extra);
+}
+
+/* The next line of the list into out: 0 at the end. */
+static int sba_next_id(const char **list, char *out) {
+    const char *p = *list;
+    unsigned n = 0;
+    while (*p == '\n') ++p;
+    for (; *p && *p != '\n'; ++p)
+        if (n + 1 < SBA_ID) out[n++] = *p;
+    out[n] = 0;
+    *list = p;
+    return n != 0;
+}
+
+static int sba_pl_add(sba_wk_t *w, const char *id, const char *ids, int *some) {
+    sba_tracks_t have;
+    char one[SBA_ID], path[SBA_PATH];
+    const char *at = ids;
+    int code = sba_pl_fetch(w, id), i, n;
+    if (code) return code;
+    if (sba_idpath(path, sizeof path, SBA_DIR "/pl", id, ".idx")) return SBA_PARSE;
+    n = sba_load(path, SBK_TRACK, sizeof(sba_track_t), SBA_ALBUM_TRACKS, (void **)&have.v, (unsigned *)0);
+    if (n < 0) return SBA_MEM;
+    while (!code && sba_next_id(&at, one)) {
+        for (i = 0; i < n && strcmp(have.v[i].id, one); ++i) {
+        }
+        if (i < n) continue;
+        code = sba_pl_update(w, id, "&songIdToAdd=", one);
+        if (!code) *some = 1;
+    }
+    free(have.v);
+    return code;
+}
+
+static int sba_pl_remove(sba_wk_t *w, const char *id, const char *track, int index) {
+    char number[16];
+    int code = sba_get(w, "getPlaylist", id, 0);
+    if (!code) code = sba_reply_code(w->sink);
+    if (code) return code;
+    index = sba_playlist_place(w->sink->data, w->sink->used, index, track);
+    if (index < 0) return SBA_NOTFOUND; /* changed elsewhere: the index is another track's now */
+    snprintf(number, sizeof number, "%d", index);
+    return sba_pl_update(w, id, "&songIndexToRemove=", number);
+}
+
+static int sba_pl_create(sba_wk_t *w, const char *name, const char *ids) {
+    char extra[SBA_TEXT * 3 + SBA_ID * 3 * 4 + 64], one[SBA_ID];
+    const char *at = ids;
+    unsigned o = (unsigned)snprintf(extra, sizeof extra, "&name=");
+    if (!(o = m1_urlenc(extra, sizeof extra, o, name))) return SBA_PARSE;
+    while (sba_next_id(&at, one)) {
+        o += (unsigned)snprintf(extra + o, sizeof extra - o, "&songId=");
+        if (o >= sizeof extra || !(o = m1_urlenc(extra, sizeof extra, o, one))) return SBA_PARSE;
+    }
+    return sba_write(w, "createPlaylist", 0, extra);
+}
+
+static int sba_pl_run(sba_wk_t *w, const char *id, const sba_pl_arg_t *a) {
+    char path[SBA_PATH];
+    int some = 0, code;
+    unsigned tail;
+    switch (a->op) {
+    case SBA_PL_CREATE:
+        code = sba_pl_create(w, a->text, a->ids);
+        break;
+    case SBA_PL_RENAME:
+        code = sba_pl_update(w, id, "&name=", a->text);
+        break;
+    case SBA_PL_DELETE:
+        code = sba_write(w, "deletePlaylist", id, 0);
+        if (!code && !sba_idpath(path, sizeof path, SBA_DIR "/pl", id, ".idx")) unlink(path);
+        break;
+    case SBA_PL_ADD:
+        code = sba_pl_add(w, id, a->ids, &some);
+        break;
+    default:
+        code = sba_pl_remove(w, id, a->text, a->index);
+        break;
+    }
+    if (sba.cancel != w->mine) return SBA_CANCELLED;
+    /* The server's lists are the truth, whatever the write answered. */
+    if (a->op != SBA_PL_CREATE && !(a->op == SBA_PL_DELETE && !code)) (void)sba_pl_fetch(w, id);
+    (void)sba_sync_list(w, "getPlaylists", SBA_DIR "/playlists.idx", SBK_PLAYLIST, sizeof(sba_playlist_t),
+                        SBA_PLAYLISTS_MAX);
+    tail = sba.pl_tail;
+    if (tail - sba.pl_head < SBA_PL_DONE) {
+        sba.pl_done[tail % SBA_PL_DONE].op = (unsigned char)a->op;
+        sba.pl_done[tail % SBA_PL_DONE].code = (unsigned char)code;
+        sba.pl_done[tail % SBA_PL_DONE].some = (unsigned char)some;
+        __sync_synchronize();
+        sba.pl_tail = tail + 1;
+    }
+    return code;
 }
 
 /* One request on the worker. A star's row travels in a heap block (the slot's arg), freed here. */
@@ -1285,6 +1650,34 @@ static int sba_run(sba_wk_t *w, sba_slot_t *s) {
     }
     case SBA_K_FOLDER:
         return sba_run_folder(w, s->id);
+    case SBA_K_ALBUM_LIST: {
+        int frequent = s->id[0] == 'f';
+        return sba_opt_list(w, "getAlbumList2", 0, frequent ? "&type=frequent&size=15" : "&type=recent&size=15",
+                            sba_parse_a, frequent ? SBA_DIR "/frequent.idx" : SBA_DIR "/recent.idx", SBK_ALBUM,
+                            sizeof(sba_album_t), SBA_ALIST_MAX);
+    }
+    case SBA_K_GENRES:
+        return sba_opt_list(w, "getGenres", 0, 0, sba_parse_g, SBA_DIR "/genres.idx", SBK_GENRE, sizeof(sba_genre_t),
+                            SBA_GENRES_MAX);
+    case SBA_K_GENRE:
+    case SBA_K_TOP:
+    case SBA_K_LYRICS: {
+        sba_args_t *t = (sba_args_t *)(unsigned long)s->arg;
+        int code = s->kind == SBA_K_GENRE ? sba_run_genre(w, t->a)
+                   : s->kind == SBA_K_TOP ? sba_run_top(w, s->id, t->a)
+                                          : sba_run_lyrics(w, s->id, t);
+        sba_arg_free(s);
+        return code;
+    }
+    case SBA_K_PLAYLIST_EDIT: {
+        int code = sba_pl_run(w, s->id, (sba_pl_arg_t *)(unsigned long)s->arg);
+        sba_arg_free(s);
+        return code;
+    }
+    case SBA_K_SIMILAR:
+        return sba_run_similar(w, s->id);
+    case SBA_K_BIO:
+        return sba_run_bio(w, s->id);
     case SBA_K_SONGS:
         return sba_run_songs(w, s->arg);
     case SBA_K_SEARCH:
@@ -1297,16 +1690,28 @@ static int sba_run(sba_wk_t *w, sba_slot_t *s) {
     }
     case SBA_K_STAR: {
         sba_star_arg_t *st = (sba_star_arg_t *)(unsigned long)s->arg;
-        int code;
-        sba_star_files(&st->row,
-                       st->on); /* the cache changes first, here: the page already shows the heart (the overlay) */
-        code = sba_get(w, st->on ? "star" : "unstar", s->id, 0);
-        if (!code) code = sba_reply_code(w->sink);
-        if (code && code != SBA_CANCELLED)
-            sba_star_files(
-                &st->row,
-                !st->on); /* refused or failed: the heart goes back (not after a cancel: the cache is being cleared, and putting an unstar back would write a starred.idx of the old server) */
-        sba_ov_release(st->row.id);
+        char extra[SBA_ID * 3 + 16];
+        const char *view = st->on ? "star" : "unstar";
+        int code, what = st->what;
+        /* the cache changes first, here: the page already shows the heart (the overlay) */
+        if (what)
+            sba_item_files(what, st->row.id, st->on);
+        else
+            sba_star_files(&st->row, st->on);
+        if (!what)
+            code = sba_write(w, view, s->id, 0);
+        else if (sba_param(extra, sizeof extra, what == SBA_FAV_ALBUM ? "&albumId=" : "&artistId=", st->row.id, ""))
+            code = SBA_PARSE;
+        else
+            code = sba_write(w, view, 0, extra);
+        /* refused or failed: the heart goes back (not after a cancel: the cache is being cleared, and putting an unstar back would write a list of the old server) */
+        if (code && code != SBA_CANCELLED) {
+            if (what)
+                sba_item_files(what, st->row.id, !st->on);
+            else
+                sba_star_files(&st->row, !st->on);
+        }
+        sba_ov_release(what, st->row.id);
         free(st);
         s->arg = 0;
         return code;
@@ -1894,8 +2299,7 @@ static void *sba_main(void *arg) {
             continue;
         }
         if (!w || !sink) {
-            if (s->kind == SBA_K_PING && s->arg) free((void *)(unsigned long)s->arg), s->arg = 0;
-            if (s->kind == SBA_K_STAR && s->arg) free((void *)(unsigned long)s->arg), s->arg = 0;
+            sba_arg_free(s);
             sba_fin(s, SBA_MEM);
             continue;
         }
@@ -1914,10 +2318,11 @@ static void *sba_main(void *arg) {
             w->mine) { /* cancelled before it ran: a star's block and overlay entry go (the trial ping's block was freed above) */
             if (s->kind == SBA_K_STAR && s->arg) {
                 sba_star_arg_t *st = (sba_star_arg_t *)(unsigned long)s->arg;
-                sba_ov_release(st->row.id);
+                sba_ov_release(st->what, st->row.id);
                 free(st);
                 s->arg = 0;
             }
+            sba_arg_free(s);
             sba_fin(s, SBA_CANCELLED);
         } else
             sba_fin(s, sba_run(w, s));
@@ -1946,9 +2351,13 @@ static int sba_enqueue(int kind, const char *id, unsigned arg, const char *term,
         }
         if (sba.q[i].kind == SBA_K_COVER) ++covers;
         if ((st == SLOT_WAIT || st == SLOT_ACTIVE) && sba.q[i].kind == kind && kind != SBA_K_STAR &&
-            !strcmp(sba.q[i].id, id) && (kind != SBA_K_SEARCH || !strcmp(sba.q[i].term, term ? term : "")) &&
-            (kind != SBA_K_SONGS || sba.q[i].arg == arg) && (kind != SBA_K_PING || sba.q[i].arg == arg))
+            kind != SBA_K_PLAYLIST_EDIT && !strcmp(sba.q[i].id, id) &&
+            (kind != SBA_K_SEARCH || !strcmp(sba.q[i].term, term ? term : "")) &&
+            (kind != SBA_K_SONGS || sba.q[i].arg == arg) && (kind != SBA_K_PING || sba.q[i].arg == arg)) {
+            if (sba_heap_arg(kind) && kind != SBA_K_PING && arg)
+                free((void *)(unsigned long)arg); /* (the waiting one has its own) */
             return SBA_OK;
+        }
     }
     if (slot < 0 || (covers_cap && covers >= SBA_SLOTS - 2)) return SBA_QFULL;
     s = &sba.q[slot];
@@ -1962,8 +2371,8 @@ static int sba_enqueue(int kind, const char *id, unsigned arg, const char *term,
     }
     __sync_synchronize();
     s->state = SLOT_WAIT;
-    if (kind != SBA_K_COVER && kind != SBA_K_SCROBBLE)
-        sba_bump(); /* (a cover or a scrobble is not a change of any list: the pages poll for their covers) */
+    if (kind != SBA_K_COVER && kind != SBA_K_SCROBBLE && kind != SBA_K_LYRICS)
+        sba_bump(); /* (a cover, lyrics or a scrobble is not a change of any list: the pages poll for their covers) */
     if (__sync_bool_compare_and_swap(&sba.busy, 0, 1) && pthread_create(&th, (const void *)0, sba_main, (void *)0)) {
         unsigned st = SLOT_WAIT;
         sba.busy = 0;
@@ -1988,18 +2397,16 @@ void sba_cancel(void) {
     __sync_synchronize();
     for (i = 0; i < SBA_SLOTS; ++i)
         if (__sync_bool_compare_and_swap(&sba.q[i].state, SLOT_WAIT, SLOT_FREE)) {
-            if (sba.q[i].kind == SBA_K_PING && sba.q[i].arg) {
-                free((void *)(unsigned long)sba.q[i].arg);
-                sba.q[i].arg = 0;
-            }
             if (sba.q[i].kind == SBA_K_STAR && sba.q[i].arg) {
                 sba_star_arg_t *st = (sba_star_arg_t *)(unsigned long)sba.q[i].arg;
                 sba_ov_release(
+                    st->what,
                     st->row
                         .id); /* a star not sent is taken back: the worker never edited the files, so only the overlay goes */
                 free(st);
                 sba.q[i].arg = 0;
             }
+            sba_arg_free(&sba.q[i]);
             sba_stat_set(sba.q[i].kind, sba.q[i].id, SBA_ST_NONE, 0);
         }
     sba_bump();
@@ -2072,10 +2479,104 @@ int sba_scrobble(const char *id) { return id && id[0] ? sba_ask(SBA_K_SCROBBLE, 
 int sba_search(const char *term) { return term && term[0] ? sba_ask(SBA_K_SEARCH, "", 0, term, 0) : SBA_PARSE; }
 int sba_search_is(const char *term) { return term && sba.search_done == sba_fnv(term); }
 
+static int sba_ask_args(int kind, const char *id, const char *a, const char *b) {
+    char key[SBA_ID];
+    int code;
+    sba_args_t *t = calloc(1, sizeof *t);
+    if (!t) return SBA_MEM;
+    sba_copy(t->a, sizeof t->a, a ? a : "");
+    sba_copy(t->b, sizeof t->b, b ? b : "");
+    code = sba_ask(kind, sba_key(id, key), (unsigned)(unsigned long)t, 0, 0);
+    if (code) free(t);
+    return code;
+}
+
+static int sba_ask_id(int kind, const char *id) { return id && id[0] ? sba_ask(kind, id, 0, 0, 0) : SBA_NOTFOUND; }
+
+int sba_fetch_album_list(int which) {
+    return sba_ask(SBA_K_ALBUM_LIST, which == SBA_AL_FREQUENT ? "frequent" : "recent", 0, 0, 0);
+}
+int sba_fetch_genres(void) { return sba_ask(SBA_K_GENRES, "", 0, 0, 0); }
+int sba_fetch_genre(const char *name) {
+    return name && name[0] ? sba_ask_args(SBA_K_GENRE, name, name, 0) : SBA_NOTFOUND;
+}
+int sba_fetch_top(const char *artist_id, const char *name) {
+    return artist_id && artist_id[0] && name && name[0] ? sba_ask_args(SBA_K_TOP, artist_id, name, 0) : SBA_NOTFOUND;
+}
+int sba_fetch_similar(const char *id) { return sba_ask_id(SBA_K_SIMILAR, id); }
+int sba_fetch_bio(const char *artist_id) { return sba_ask_id(SBA_K_BIO, artist_id); }
+
+static int sba_lyrics_path(char *out, unsigned cap, const char *id) {
+    return id && id[0] ? sba_idpath(out, cap, SBA_DIR "/lyrics", id, ".lrc") : -1;
+}
+
+int sba_fetch_lyrics(const char *track_id, const char *artist, const char *title) {
+    char path[SBA_PATH];
+    if (sba_lyrics_path(path, sizeof path, track_id)) return SBA_NOTFOUND;
+    if (!access(path, 0)) { /* cached for good: no request, offline too */
+        sba_stat_make(SBA_K_LYRICS, track_id);
+        sba_stat_set(SBA_K_LYRICS, track_id, SBA_ST_OK, 0);
+        return SBA_OK;
+    }
+    return sba_ask_args(SBA_K_LYRICS, track_id, artist, title);
+}
+
+/* A cache text file on the heap, NUL terminated, at most max bytes: NULL when it is missing, empty or there is no memory. */
+static char *sba_text_at(const char *path, unsigned max, unsigned *n) {
+    long size;
+    char *text = 0;
+    int fd = open(path, O_RDONLY, 0);
+    *n = 0;
+    if (fd < 0) return 0;
+    size = lseek(fd, 0, 2);
+    if (size > 0 && lseek(fd, 0, 0) == 0) {
+        unsigned take = (unsigned)size < max ? (unsigned)size : max;
+        text = calloc(1, take + 1);
+        if (text && sba_read_all(fd, text, take))
+            *n = take;
+        else
+            free(text), text = 0;
+    }
+    close(fd);
+    return text;
+}
+
+char *sba_lyrics(const char *track_id, unsigned *n) {
+    char path[SBA_PATH];
+    unsigned got = 0;
+    char *text = sba_lyrics_path(path, sizeof path, track_id) ? 0 : sba_text_at(path, SBA_LYRICS_CAP, &got);
+    if (n) *n = got;
+    return text;
+}
+
+int sba_bio(const char *artist_id, char *out, unsigned cap) {
+    char path[SBA_PATH], *text;
+    unsigned n = 0;
+    if (!out || !cap) return 0;
+    out[0] = 0;
+    if (!artist_id || !artist_id[0] || sba_idpath(path, sizeof path, SBA_DIR "/bio", artist_id, ".txt")) return 0;
+    if (!(text = sba_text_at(path, SBA_BIO, &n))) return 0;
+    if (n >= cap) n = sblyr_cut(text, cap - 1);
+    memcpy(out, text, n);
+    out[n] = 0;
+    free(text);
+    return (int)n;
+}
+
+/* The playlists were written by a release whose rows had another size: none would show until the next sync. */
+static int sba_old_playlists(void) {
+    unsigned n;
+    int old, fd = open(SBA_DIR "/playlists.idx", O_RDONLY, 0);
+    if (fd < 0) return 0;
+    old = !sba_head(fd, SBK_PLAYLIST, sizeof(sba_playlist_t), &n, (unsigned *)0);
+    close(fd);
+    return old;
+}
+
 int sba_sync_due(void) {
     unsigned songs, when, now = (unsigned)time((long *)0);
     int trunc;
-    if (!sba_summary(&songs, &when, &trunc)) return 1;
+    if (!sba_summary(&songs, &when, &trunc) || sba_old_playlists()) return 1;
     return now < M1_MIN_EPOCH || now < when || now - when >= SBA_SYNC_MAX_AGE;
 }
 
@@ -2108,6 +2609,7 @@ int sba_bg_progress(unsigned *done, unsigned *total) {
 }
 
 unsigned sba_bg_gen(void) { return sba.bg_gen; }
+unsigned sba_albums_gen(void) { return sba.agen; }
 
 /* sync.txt: "<when> <songs> <truncated> <signature>" (the signature is phase 2's; a file without it reads 0). 1 when there is a finished sync. */
 static int sba_sync_read(unsigned v[4]) {
@@ -2138,7 +2640,7 @@ int sba_summary(unsigned *songs, unsigned *when, int *truncated) {
     return 1;
 }
 
-int sba_star(const sba_track_t *t, int on) {
+static int sba_star_ask(int what, const sba_track_t *t, int on) {
     sba_star_arg_t *st;
     int code = sba_guard();
     if (code) return code;
@@ -2146,19 +2648,66 @@ int sba_star(const sba_track_t *t, int on) {
     st = calloc(1, sizeof *st);
     if (!st) return SBA_MEM;
     memcpy(&st->row, t, sizeof st->row);
-    st->on = on != 0;
-    if (!sba_ov_hold(t->id, on != 0)) { /* the heart flips at once through the overlay; the worker edits the files */
+    st->on = on != 0, st->what = what;
+    if (!sba_ov_hold(what, t->id,
+                     on != 0)) { /* the heart flips at once through the overlay; the worker edits the files */
         free(st);
         return SBA_QFULL;
     }
     sba_bump();
     code = sba_ask(SBA_K_STAR, t->id, (unsigned)(unsigned long)st, 0, 0);
     if (code) {
-        sba_ov_release(t->id);
+        sba_ov_release(what, t->id);
         sba_bump();
         free(st);
     }
     return code;
+}
+
+int sba_star(const sba_track_t *t, int on) { return sba_star_ask(SBA_FAV_TRACK, t, on); }
+
+int sba_star_item(int what, const char *id, int on) {
+    sba_track_t t;
+    memset(&t, 0, sizeof t);
+    sba_copy(t.id, sizeof t.id, id ? id : "");
+    return sba_star_ask(what, &t, on);
+}
+
+int sba_playlist_edit(int op, const char *id, const char *text, const char *ids, int index) {
+    unsigned nt, ni;
+    sba_pl_arg_t *a;
+    int code;
+    if (op != SBA_PL_CREATE && (!id || !id[0])) return SBA_NOTFOUND;
+    if (!text) text = "";
+    if (!ids) ids = "";
+    nt = sba_len(text) + 1, ni = sba_len(ids) + 1;
+    a = calloc(1, sizeof *a + nt + ni);
+    if (!a) return SBA_MEM;
+    a->op = op, a->index = index;
+    memcpy(a->text, text, nt);
+    a->ids = a->text + nt;
+    memcpy(a->ids, ids, ni);
+    code = sba_ask(SBA_K_PLAYLIST_EDIT, id ? id : "", (unsigned)(unsigned long)a, 0, 0);
+    if (code) free(a);
+    return code;
+}
+
+int sba_playlist_result(int *op, int *code, int *some) {
+    unsigned head = sba.pl_head;
+    if (head == sba.pl_tail) return 0;
+    __sync_synchronize();
+    *op = sba.pl_done[head % SBA_PL_DONE].op;
+    *code = sba.pl_done[head % SBA_PL_DONE].code;
+    *some = sba.pl_done[head % SBA_PL_DONE].some;
+    sba.pl_head = head + 1;
+    return 1;
+}
+
+int sba_playlist_busy(void) {
+    int i;
+    for (i = 0; i < SBA_SLOTS; ++i)
+        if (sba.q[i].state != SLOT_FREE && sba.q[i].kind == SBA_K_PLAYLIST_EDIT) return 1;
+    return 0;
 }
 
 /* Covers */
@@ -2334,57 +2883,74 @@ static void sba_sset_sort(sba_hh_t *a, unsigned n) {
     }
 }
 
-static void sba_sset_load(void) {
+static void sba_set_load(sba_set_t *set, const char *path, unsigned kind, unsigned rowsize) {
     unsigned seen = sba.sgen + 1u, rows = 0, n = 0, left, i;
-    sba_track_t *buf = (sba_track_t *)0;
+    char *buf = (char *)0;
     int fd, ok = 0;
-    if (sba.sset_seen == seen) return;
-    free(sba.sset);
-    sba.sset = (sba_hh_t *)0, sba.sset_n = 0, sba.sset_ok = 0, sba.sset_seen = seen;
-    fd = open(SBA_DIR "/starred.idx", O_RDONLY, 0);
+    if (set->seen == seen) return;
+    free(set->v);
+    set->v = (sba_hh_t *)0, set->n = 0, set->ok = 0, set->seen = seen;
+    fd = open(path, O_RDONLY, 0);
     if (fd < 0) return;
-    if (sba_head(fd, SBK_TRACK, sizeof *buf, &rows, (unsigned *)0)) {
+    if (sba_head(fd, kind, rowsize, &rows, (unsigned *)0)) {
         if (rows > SBA_STARRED_MAX) rows = SBA_STARRED_MAX;
-        buf = calloc(SBA_CHUNK, sizeof *buf);
-        if (rows) sba.sset = calloc(rows, sizeof *sba.sset);
-        ok = buf && (!rows || sba.sset);
+        buf = calloc(SBA_CHUNK, rowsize);
+        if (rows) set->v = calloc(rows, sizeof *set->v);
+        ok = buf && (!rows || set->v);
     }
     for (left = rows; ok && left;) {
         unsigned take = left < SBA_CHUNK ? left : SBA_CHUNK;
-        if (!sba_read_all(fd, buf, take * (unsigned)sizeof *buf)) {
+        if (!sba_read_all(fd, buf, take * rowsize)) {
             ok = 0;
             break;
         }
-        for (i = 0; i < take; ++i) sba.sset[n].h1 = sba_fnv(buf[i].id), sba.sset[n++].h2 = sba_hash2(buf[i].id);
+        for (i = 0; i < take; ++i) {
+            const char *id = buf + i * rowsize; /* the first member of every row */
+            set->v[n].h1 = sba_fnv(id), set->v[n++].h2 = sba_hash2(id);
+        }
         left -= take;
     }
     close(fd);
     free(buf);
     if (!ok) {
-        free(sba.sset);
-        sba.sset = (sba_hh_t *)0;
+        free(set->v);
+        set->v = (sba_hh_t *)0;
         return;
     }
-    sba_sset_sort(sba.sset, n);
-    sba.sset_n = n, sba.sset_ok = 1;
+    sba_sset_sort(set->v, n);
+    set->n = n, set->ok = 1;
+}
+
+static int sba_set_has(const sba_set_t *set, const char *id) {
+    unsigned h1 = sba_fnv(id), h2 = sba_hash2(id), lo = 0, hi = set->n;
+    while (lo < hi) {
+        unsigned mid = (lo + hi) / 2;
+        if (set->v[mid].h1 < h1 || (set->v[mid].h1 == h1 && set->v[mid].h2 < h2))
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo < set->n && set->v[lo].h1 == h1 && set->v[lo].h2 == h2;
 }
 
 /* Every row's starred flag := its id is in starred.idx; nothing when that file is not usable. */
 static void sba_starred_apply(sba_track_t *v, int n) {
+    sba_set_t *set = &sba.set[SBA_FAV_TRACK];
     int i;
-    sba_sset_load();
-    if (!sba.sset_ok) return;
-    for (i = 0; i < n; ++i) {
-        unsigned h1 = sba_fnv(v[i].id), h2 = sba_hash2(v[i].id), lo = 0, hi = sba.sset_n;
-        while (lo < hi) {
-            unsigned mid = (lo + hi) / 2;
-            if (sba.sset[mid].h1 < h1 || (sba.sset[mid].h1 == h1 && sba.sset[mid].h2 < h2))
-                lo = mid + 1;
-            else
-                hi = mid;
-        }
-        v[i].starred = lo < sba.sset_n && sba.sset[lo].h1 == h1 && sba.sset[lo].h2 == h2;
-    }
+    sba_set_load(set, SBA_DIR "/starred.idx", SBK_TRACK, sizeof *v);
+    if (!set->ok) return;
+    for (i = 0; i < n; ++i) v[i].starred = (unsigned char)sba_set_has(set, v[i].id);
+}
+
+void sba_items_load(void) {
+    sba_set_load(&sba.set[SBA_FAV_ALBUM], SBA_DIR "/starred-al.idx", SBK_ALBUM, sizeof(sba_album_t));
+    sba_set_load(&sba.set[SBA_FAV_ARTIST], SBA_DIR "/starred-ar.idx", SBK_ARTIST, sizeof(sba_artist_t));
+}
+
+int sba_item_starred(int what, const char *id, int row) {
+    int held = sba_ov_get(what, id);
+    if (held >= 0) return held;
+    return sba.set[what].ok ? sba_set_has(&sba.set[what], id) : row;
 }
 
 void sba_hearts(sba_track_t *v, int n) {
@@ -2413,6 +2979,42 @@ int sba_search_albums(sba_albums_t *out) { return sba_albums_at(SBA_DIR "/search
 int sba_starred_tracks(sba_tracks_t *out) { return sba_tracks_at(SBA_DIR "/starred.idx", SBA_STARRED_MAX, out); }
 int sba_search_tracks(sba_tracks_t *out) { return sba_tracks_at(SBA_DIR "/search.idx", SBA_SEARCH_N, out); }
 int sba_songs(sba_tracks_t *out) { return sba_tracks_at(SBA_DIR "/songs.idx", SBA_MAX_TRACKS, out); }
+
+int sba_album_list(int which, sba_albums_t *out) {
+    return sba_albums_at(which == SBA_AL_FREQUENT ? SBA_DIR "/frequent.idx" : SBA_DIR "/recent.idx", out);
+}
+
+int sba_genres(sba_genres_t *out) {
+    int n = sba_load(SBA_DIR "/genres.idx", SBK_GENRE, sizeof(sba_genre_t), SBA_GENRES_MAX, (void **)&out->v,
+                     (unsigned *)0);
+    out->n = n < 0 ? 0 : n;
+    return n;
+}
+
+void sba_free_genres(sba_genres_t *l) {
+    free(l->v);
+    l->v = 0, l->n = 0;
+}
+
+int sba_genre_albums(const char *name, sba_albums_t *out) {
+    char path[SBA_PATH];
+    out->n = 0, out->v = (sba_album_t *)0;
+    if (!name || !name[0] || sba_genre_path(path, sizeof path, name)) return 0;
+    return sba_albums_at(path, out);
+}
+
+static int sba_id_tracks(const char *dir, const char *id, unsigned max, sba_tracks_t *out) {
+    char path[SBA_PATH];
+    out->n = 0, out->v = (sba_track_t *)0;
+    if (!id || !id[0] || sba_idpath(path, sizeof path, dir, id, ".idx")) return 0;
+    return sba_tracks_at(path, max, out);
+}
+int sba_top_tracks(const char *artist_id, sba_tracks_t *out) {
+    return sba_id_tracks(SBA_DIR "/top", artist_id, SBA_TOP_MAX, out);
+}
+int sba_similar_tracks(const char *id, sba_tracks_t *out) {
+    return sba_id_tracks(SBA_DIR "/sim", id, SBA_SIMILAR_MAX, out);
+}
 
 int sba_artists(sba_artists_t *out) {
     int n = sba_load(SBA_DIR "/artists.idx", SBK_ARTIST, sizeof(sba_artist_t), SBA_ARTISTS_MAX, (void **)&out->v,
@@ -2712,6 +3314,12 @@ int sba_queue_add(const sba_track_t *t) {
     sba.map[sba.map_n].seconds = t->seconds;
     ++sba.map_n;
     return rec;
+}
+
+int sba_queue_mark(void) { return sba.map_n; }
+
+void sba_queue_cut(int mark) {
+    if (mark < sba.map_n) sba.map_n = mark;
 }
 
 const char *sba_rec_track(int rec_id) {

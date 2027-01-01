@@ -111,11 +111,11 @@ static int rc_field(const char **pp, const char *stop, char end, char *out, unsi
     return (int)n;
 }
 
-/* 1 for a stream address (Subsonic or TIDAL track's queue path). */
+/* 1 for a stream address (Subsonic or TIDAL track's path). */
 static int rc_is_stream(const char *p) {
-    static const char *const pre[] = {"http://", "https://", "nd://", "td://"};
+    static const char *const pre[] = {"http://", "https://", "nd://", "ndq://", "td://"};
     unsigned k, j;
-    for (k = 0; k < 4; ++k) {
+    for (k = 0; k < sizeof pre / sizeof pre[0]; ++k) {
         for (j = 0; pre[k][j] && p[j] == pre[k][j]; ++j) {
         }
         if (!pre[k][j]) return 1;

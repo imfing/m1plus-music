@@ -1,7 +1,7 @@
 """Navidrome pages against the public demo server's real responses (test/data/navidrome: getAlbum, getAlbumList2, getStarred2 and a search3 sample, fetched from demo.navidrome.org).
 The pages run on the compiled payload under Unicorn with lib_nd (patch/sbsrc.c) and the data layer's worker (patch/sbapi.c) behind a scripted libcurl; the worker is run by the test (SA.drain).
 Sections: artist_pl (the real getArtists / getPlaylists lists: an artist tapped on the Artists page, the artist's albums page, a playlist tapped, its Songs page; each with the queue empty and full of covers), album (the album page opened on an Albums row after the Albums page queued its covers: tracks, the header cover, and a request that failed, was refused by the full queue or by the Wi-Fi guard
-is made again), gen (a cover does not move the list generation; a cover generation of its own does), songs (the Songs paging against a real server's response size), state (lib_nd's state for the whole-library lists)."""
+is made again), gen (a cover does not move the list generation; a cover generation of its own does), songs (the Songs paging against a real server's response size), state (lib_nd's state for the whole-library lists), genre (a genre's albums)."""
 import json, os
 from harness import *   # noqa: F401,F403  (test/patch.py initialises the harness before loading a module)
 
@@ -277,4 +277,30 @@ def state(ctx):
     expect(st(m, LS_SONGS) == FAILED, 'and FAILED when the server did not answer')
 
 
-SECTIONS = [album, gen, songs, artist_pl, state]
+def genre(ctx):
+    """A genre's scope (sbs_genre_scope): lib_nd's Albums of it come from the genre's own list, asked for by the whole name."""
+    expect = ctx.expect
+    F_STATE = 56
+    name = 'Progressive Rock / Post-Rock, Instrumental and other long genre names that no server id would hold'
+    m = page_machine()
+    asked, base = [], m._hook
+
+    def hook(u, address, size, user):
+        if address == PSYMS['sba_fetch_genre']:
+            asked.append(m.read_cstr(u.reg_read(UC_MIPS_REG_A0)))
+            u.reg_write(UC_MIPS_REG_V0, 0); u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA)); return
+        base(u, address, size, user)
+
+    m._hook = hook
+    m.handlers[PSYMS['sba_fetch_genre']] = 'sba_fetch_genre'
+    h = m.call(PSYMS['sbs_genre_scope'], a0=m.cstr(name), count=2000000)
+    row = m.deques[h][0]
+    rec = SS.listing(m, LS_ALBUMS, row, run=False)
+    expect(asked == [name] and rec[1] == [], f'the genre is asked for by name ({asked})')
+    expect(SS.call(m, F_STATE, SS.LIB, LS_ALBUMS, row) == 1, 'nothing yet, Wi-Fi up: loading')
+    m.wifi = -1
+    expect(SS.call(m, F_STATE, SS.LIB, LS_ALBUMS, row) == 3, 'nothing cached and no Wi-Fi: offline')
+    expect(not SS.listing(m, SS.LS_SONGS, row, run=False)[1], 'a genre has albums only')
+
+
+SECTIONS = [album, gen, songs, artist_pl, state, genre]

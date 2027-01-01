@@ -1651,14 +1651,13 @@ static void lvp_build_sheet(void *rec, int brief, lvl_choice *p0, int *n0, lvl_c
     /* Music: 2 swipeable pages on Now Playing, or a trimmed single page from Queue header */
     {
         int st = qp_stream(), sb_st = lvp_stream(), srv = rec && lvp_server(rec);
-        int is_td = rec && ls_rec_source(rec) == &lib_td;
         int can_art = get_wifisignal() > 0 && !srv && !st;
         int no_file = st || sb_st;
         /* Page 1: everyday actions */
         if (!st) {
             lvp_add_row(p0, n0, TR("Go to Album"), (const char *)0, "player_albuminfo", MORE_ALBUM, 0, 0, 0);
             lvp_add_row(p0, n0, TR("Go to Artist"), (const char *)0, "player_songerinfo", MORE_ARTIST, 0, 0, 0);
-            if (is_td) {
+            if (srv) {
                 lvp_add_row(p0, n0, TR("Go to Track Radio"), (const char *)0, "pod_ic_sh_radio", MORE_RADIO, 1, 0, 0);
                 lvp_add_row(p0, n0, TR("Add to Playlist"), (const char *)0, "rm_ic_add", MORE_ADD, 0, 0, 0);
             } else
@@ -1672,7 +1671,7 @@ static void lvp_build_sheet(void *rec, int brief, lvl_choice *p0, int *n0, lvl_c
                     LVM_ROW_VAL | LVM_ROW_STAY);
         lvp_add_row(p1, n1, TR("player_abrepeat"), lvp.ab_val, "p_abrepeat", MORE_AB, 0, 0, LVM_ROW_VAL | LVM_ROW_STAY);
         lvp_add_row(p1, n1, TR("Cover & Lyrics"), (const char *)0, "pod_ic_art", MORE_ART, 1, can_art ? 0 : 2, 0);
-        lvp_add_row(p1, n1, TR("Get Info"), (const char *)0, "rm_ic_info", MORE_INFO, 0, no_file && !is_td ? 2 : 0, 0);
+        lvp_add_row(p1, n1, TR("Get Info"), (const char *)0, "rm_ic_info", MORE_INFO, 0, no_file && !srv ? 2 : 0, 0);
         lvp_add_row(p1, n1, TR("Delete"), (const char *)0, "pod_ic_trash_red", MORE_DELETE, 1, no_file ? 2 : 1, 0);
     }
 }
@@ -1743,11 +1742,18 @@ static void lvp_more_act(int act) {
             if (tds_track(rec, &t) && t.id[0]) lvtd_pl_pick(t.id, "");
             return;
         }
+        if (ls_rec_source(rec) == &lib_nd) {
+            ls_pl_pick(&lib_nd, sbs_queue_id(rec), "");
+            return;
+        }
         if (lvp_stream()) return;
         if (player_addplayList() < 0 || picker_open_rec(CLASS_ALL_SONGS, rec) < 0) pod_toast(TR("msg_addfailed"));
     } else if (act == MORE_RADIO) {
         td_track_t t;
-        if (tds_track(rec, &t) && t.id[0]) tds_open_radio(0, t.id, t.title);
+        if (ls_rec_source(rec) == &lib_nd)
+            sbs_open_radio(sbs_queue_id(rec), cc_str(rec, REC_TITLE));
+        else if (tds_track(rec, &t) && t.id[0])
+            tds_open_radio(0, t.id, t.title);
     } else if (act == MORE_INFO)
         songinfo_open(rec);
     else if (act == MORE_LYRICS)

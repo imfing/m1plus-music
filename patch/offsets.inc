@@ -904,6 +904,7 @@
 #define O_APPEND 0x8
 #define O_CREAT 0x100
 #define O_TRUNC 0x200
+#define O_EXCL 0x400
 #define PROT_READ 1
 #define MAP_SHARED 1
 #define MAP_FAILED ((void *)-1)

@@ -16,6 +16,7 @@
     64 /* bytes of a server id, the NUL included (Navidrome's are 22..36); a row with a longer id is dropped */
 #define SBA_TEXT 192 /* bytes of a title, name or artist kept (cut at a UTF-8 boundary) */
 #define SBA_SUFFIX 12
+#define SBA_OWNER 64 /* bytes of a playlist's owner name */
 #define SBA_URL 1024
 #define SBA_ALBUM_PAGE \
     250 /* albums asked per page of getAlbumList2: a response is about 0.8 KB an album, and one over SBN_RESPONSE_MAX (4 MiB) fails whole; divides SBA_MAX_ALBUMS */
@@ -24,7 +25,7 @@
 #define SBA_MAX_ALBUMS 20000 /* a library with more albums or artists is cut here (sba_summary says so) */
 #define SBA_MAX_TRACKS 50000 /* the Songs list's cap (paged search3) */
 #define SBA_DIR \
-    "/mnt/mmc/.m1plus/subsonic" /* the cache: albums.idx, artists.idx, playlists.idx, starred.idx (tracks), songs.idx, search.idx, search-al.idx, search-ar.idx, al/<id>.idx, ar/<id>.idx, pl/<id>.idx, nd/dir/<key>.idx (Folders levels), covers/, sync.txt, bg.txt, songs.part; dl.idx is the download manifest (sbdl.c), not cache */
+    "/mnt/mmc/.m1plus/subsonic" /* the cache: albums.idx, artists.idx, playlists.idx, starred.idx (tracks), songs.idx, search.idx, search-al.idx, search-ar.idx, al/<id>.idx, ar/<id>.idx, pl/<id>.idx, nd/dir/<key>.idx (Folders levels), covers/, sync.txt, bg.txt, songs.part, the optional lists (recent.idx, frequent.idx, genres.idx, gn/, top/, sim/, bio/, lyrics/); dl.idx is the download manifest (sbdl.c), not cache */
 #define SBA_COVER_DIR \
     SBA_DIR \
     "/covers" /* Navidrome covers only (never Cover Flow's own folder): <hash of the coverArt id>-320.jpg, the Cover Flow cache file format; an empty file = the server has no art */
@@ -111,6 +112,7 @@ typedef struct {
     char cover[SBA_ID]; /* the playlist's own coverArt; "" none (the page then makes a mosaic of its tracks' covers) */
     unsigned songs;
     unsigned seconds;
+    char owner[SBA_OWNER]; /* the user it belongs to; "" when the server does not say */
 } sba_playlist_t;
 
 /* A list read from the cache: n rows in v (heap; NULL when n is 0). The row order is the server's (albums: alphabeticalByName; artists: the server's index order; tracks: disc then
@@ -145,6 +147,7 @@ void sba_free_playlists(sba_playlists_t *l);
 #define SBA_CONF_URL 256 /* bytes, the 0 included */
 #define SBA_CONF_USER 64
 int sba_configured(void);
+unsigned sba_account(void); /* a hash of the server and the user, never 0: ids are only theirs */
 const char *sba_host(void);
 const char *sba_user(void);
 int sba_password_saved(
@@ -175,7 +178,15 @@ enum {
     SBA_K_COVER, /* id = the coverArt id */
     SBA_K_STAR, /* id = the track */
     SBA_K_SCROBBLE, /* id = the track; no status record (nobody waits for it) */
-    SBA_K_FOLDER /* id = a Folders level key (SBA_FOLDER_ROOT, SBA_FOLDER_MF + a music folder id, or a directory id) */
+    SBA_K_FOLDER, /* id = a Folders level key (SBA_FOLDER_ROOT, SBA_FOLDER_MF + a music folder id, or a directory id) */
+    SBA_K_ALBUM_LIST, /* id = "recent" | "frequent" */
+    SBA_K_GENRES, /* `id` ignored */
+    SBA_K_GENRE, /* id = the genre's name (its albums) */
+    SBA_K_TOP, /* id = the artist (its top songs) */
+    SBA_K_SIMILAR, /* id = a track or artist */
+    SBA_K_BIO, /* id = the artist */
+    SBA_K_LYRICS, /* id = the track */
+    SBA_K_PLAYLIST_EDIT /* id = the playlist ("" while it is made); sba_playlist_edit */
 };
 
 unsigned sba_gen(
@@ -225,6 +236,7 @@ int sba_bg_progress(
     unsigned *done,
     unsigned *
         total); /* 0 = idle (or paused), 1 = songs (done of total), 2 = covers, 3 = artist pictures (done of total); read by the root page's status line */
+unsigned sba_albums_gen(void); /* moves when albums.idx is another file: sba_gen moves with every request */
 unsigned sba_bg_gen(void); /* moves with every step of phase 2 (the root page re-reads its status line on it) */
 int sba_fetch_album(const char *id); /* getAlbum: al/<id>.idx */
 int sba_fetch_artist(const char *id); /* getArtist: ar/<id>.idx (the artist's albums) */
@@ -250,6 +262,23 @@ int sba_search(
 int sba_search_is(
     const char *
         term); /* 1 when the search3 that finished last (an answer or a failure) was for this term: the page ignores the state of an older one while a newer one is out */
+/* Favorite / Undo Favorite on an album or an artist, as sba_star for a track: shown at once, taken back if the server refuses. */
+enum { SBA_FAV_TRACK = 0, SBA_FAV_ALBUM, SBA_FAV_ARTIST };
+int sba_star_item(int what, const char *id, int on);
+void sba_items_load(
+    void); /* reads starred-al.idx / starred-ar.idx when they changed; not from a paint: sba_item_starred only reads memory */
+int sba_item_starred(int what, const char *id,
+                     int row); /* `row`: the flag of the row itself, used while there is no usable list */
+
+/* Playlist editing, one request chain on the metadata worker each; the server decides whether the user may. `text`: the name (CREATE, RENAME), the track ids, one a line as an id may hold any other character (ADD; CREATE takes them in `ids`), the track expected
+ * at `index` (REMOVE: nothing is removed when the server's list has another one there). A track already in the playlist is not added again. The playlist and the list of playlists are fetched again afterwards. */
+enum { SBA_PL_CREATE = 0, SBA_PL_RENAME, SBA_PL_DELETE, SBA_PL_ADD, SBA_PL_REMOVE };
+int sba_playlist_edit(int op, const char *id, const char *text, const char *ids, int index);
+int sba_playlist_result(
+    int *op, int *code,
+    int *some); /* the next finished edit not told yet: 1 and its outcome (`some`: part of an ADD went in), 0 none */
+int sba_playlist_busy(void); /* an edit is waiting or running */
+
 int sba_star(
     const sba_track_t *t,
     int on); /* star.view / unstar.view for a track (its row, so starred.idx can gain it): the heart flips at once (a small overlay every track list read applies, sba_star_pending) and the metadata worker edits the files (starred.idx, the row in songs.idx, search.idx and al/<album>.idx; the UI thread never writes the cache) before it asks the server, and puts them back if the server refuses (SBA_ST_FAIL). SBA_QFULL when the overlay is full. sba_state(SBA_K_STAR, t->id) */
@@ -266,6 +295,46 @@ int sba_album_artist(
     const char *album_id, char *out,
     unsigned
         cap); /* the artist of a cached album (albums.idx, read row by row: files only, any thread): 1 and the name, 0 when the album is not there */
+
+/* ---- optional lists: asked when a page wants them, refetched each time. A server that refuses one (error, unknown method) gives an empty answer; a file from before stays. ---- */
+enum { SBA_AL_RECENT, SBA_AL_FREQUENT };
+#define SBA_ALIST_MAX 15
+int sba_fetch_album_list(int which); /* getAlbumList2 type=recent|frequent: recent.idx / frequent.idx */
+int sba_album_list(int which, sba_albums_t *out);
+
+#define SBA_GENRES_MAX 300
+typedef struct {
+    char name[SBA_TEXT];
+    unsigned songs, albums;
+} sba_genre_t;
+typedef struct {
+    int n;
+    sba_genre_t *v;
+} sba_genres_t;
+int sba_fetch_genres(void); /* getGenres: genres.idx, in the server's order */
+int sba_genres(sba_genres_t *out);
+void sba_free_genres(sba_genres_t *l);
+#define SBA_GENRE_ALBUMS 500
+int sba_fetch_genre(const char *name); /* getAlbumList2 type=byGenre: gn/<hash of name>.idx */
+int sba_genre_albums(const char *name, sba_albums_t *out);
+
+#define SBA_TOP_MAX 50
+int sba_fetch_top(const char *artist_id, const char *name); /* getTopSongs by name: top/<artist_id>.idx */
+int sba_top_tracks(const char *artist_id, sba_tracks_t *out);
+#define SBA_SIMILAR_MAX 50
+int sba_fetch_similar(const char *id); /* getSimilarSongs2, random songs when it has none: sim/<id>.idx */
+int sba_similar_tracks(const char *id, sba_tracks_t *out);
+
+#define SBA_BIO 4096
+int sba_fetch_bio(const char *artist_id); /* getArtistInfo2: bio/<id>.txt, plain text */
+int sba_bio(const char *artist_id, char *out, unsigned cap); /* bytes; 0 none */
+
+/* Lyrics as LRC text, lyrics/<id>.lrc, never refetched once cached. Their answers move only sba_lyrics_gen, never sba_gen: lists must not be re-read during playback. */
+#define SBA_LYRICS_CAP 65536 /* the file's cap, the reader's too */
+int sba_fetch_lyrics(const char *track_id, const char *artist,
+                     const char *title); /* artist, title: for a server without getLyricsBySongId */
+char *sba_lyrics(const char *track_id, unsigned *n); /* heap copy, NULL none */
+unsigned sba_lyrics_gen(void); /* moves when a lyrics request is over */
 
 /* A cover: getCoverArt?id=<cover>&size=SBA_COVER_PX stored in SBA_COVER_DIR under a name derived from the coverArt id (sba_cover_path). Navidrome covers have their OWN folder and
  * are never mixed with Cover Flow's files for local albums; the file is the same kind (a JPEG or PNG the loaders read as a cache file: file://<path> through cc_decode). Skipped when the
@@ -350,6 +419,9 @@ void sba_queue_undo(void);
 int sba_queue_add(
     const sba_track_t *
         t); /* one more queued track (Play Next / Play After): its synthetic id (the one it already has when the map knows the track), 0 when the map is full or there is no memory */
+/* What sba_queue_add put in since the mark goes again: those tracks are not in the queue after all. */
+int sba_queue_mark(void);
+void sba_queue_cut(int mark);
 
 /* ---- downloads (patch/sbdl.c: resume, stall and free-space rules; one file at a time; the waiting queue dlq.idx, the files and the manifest dl.idx are on the card) ---- */
 
@@ -382,6 +454,11 @@ int sba_dl_pending(
 int sba_dl_queue(sba_tracks_t *out);
 /* A number that moves when the rows of the Downloaded list do (a track joins or leaves the queue, a download lands in the manifest or leaves it), never with a transfer's progress. Memory only. */
 unsigned sba_dl_rows(void);
+/* The downloads below are the signed-in account's: another account's stay on the card and are seen again when it is back.
+ * Signed out, all of them (of two with one id, the first).
+ * sba_dl_claim: before the account changes, the rows of a manifest from before rows had an account are given this one; 0
+ * the card did not take it. Temporary, with sbd_ent_t.acct == 0. */
+int sba_dl_claim(void);
 /* The path of a finished download of track id (a stat), 1 when there is one. A file deleted by hand is dropped from the manifest. */
 int sba_dl_path(const char *id, char *path, unsigned cap);
 int sba_dl_delete(const char *id); /* the file and its manifest row: 0 gone or never there, -1 could not be removed */
@@ -404,11 +481,15 @@ int sba_parse_tracks(
     const char *json, unsigned n, sba_track_t *out, int max,
     int *
         err); /* getAlbum, getPlaylist, search3 song[], getStarred2 song[] (a getAlbum's songs inherit its album id, cover and year when they omit them) */
+/* The place among all the entries the server sent of the row-th sba_parse_tracks keeps of a getPlaylist; -1 when that is
+ * not `track`. */
+int sba_playlist_place(const char *json, unsigned n, int row, const char *track);
 int sba_parse_albums(const char *json, unsigned n, sba_album_t *out, int max,
                      int *err); /* getAlbumList2, getArtist's album[], search3 and getStarred2 album[] */
 int sba_parse_artists(const char *json, unsigned n, sba_artist_t *out, int max,
                       int *err); /* getArtists (index[].artist[] flattened), search3 and getStarred2 artist[] */
 int sba_parse_playlists(const char *json, unsigned n, sba_playlist_t *out, int max, int *err); /* getPlaylists */
+int sba_parse_genres(const char *json, unsigned n, sba_genre_t *out, int max, int *err); /* getGenres */
 int sba_parse_folders(const char *json, unsigned n, sba_track_t *out, int max,
                       int *err); /* getMusicFolders: dir rows, id = SBA_FOLDER_MF + the folder's id */
 int sba_parse_indexes(

@@ -33,6 +33,7 @@
 #include "xfade.h"
 #include "nextalbum.h"
 #include "tdapi.h"
+#include "sbauto.h"
 #include "songops.h"
 #include "qsave.h"
 #include "lvhost.h"
@@ -440,6 +441,7 @@ int sh_load_playlist(void *queue, int pos, int cls) {
     unsigned n;
     na_on_load(); /* Continue with Next Album: the armed load of an album page keeps its order, every other load drops it */
     td_autoplay_on_load();
+    sb_autoplay_on_load();
     sh_enter();
     r = stock_loadplaylist_trampoline(queue, pos, cls);
     drop_order();

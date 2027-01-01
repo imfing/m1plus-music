@@ -1008,8 +1008,8 @@ SG_CBADGE = ('sg_cbadge', 28, (0x2C, 0x2C, 0x2E))
 SG_STAR = ('sg_star', 10, 1.25)
 TAB_ICONS = {'td_tab_foryou': 'music-2', 'td_tab_discover': 'compass', 'td_tab_collection': 'library'}   # the TIDAL home's bar (patch/lvtdhome.c)
 TAB_GRID, TAB_SW = 22, 1.7   # px
-# The TIDAL pages' tiles (patch/lvtdhome.c, patch/lvtd.c): the menu rows' glyphs, smaller beside a tile's 17 px name; pod_ic_: they take the accent as those do
-TILE_ICONS = {'pod_ic_td_playlists': 'list-music', 'pod_ic_td_albums': 'disc-3', 'pod_ic_td_tracks': 'music', 'pod_ic_td_artists': 'mic-vocal', 'pod_ic_td_downloads': 'download'}
+# The TIDAL and Subsonic pages' tiles (patch/lvtdhome.c, patch/lvtd.c, patch/lvnd.c): the menu rows' glyphs, smaller beside a tile's 17 px name; pod_ic_: they take the accent as those do
+TILE_ICONS = {'pod_ic_td_playlists': 'list-music', 'pod_ic_td_albums': 'disc-3', 'pod_ic_td_tracks': 'music', 'pod_ic_td_artists': 'mic-vocal', 'pod_ic_td_downloads': 'download', 'pod_ic_td_genres': 'guitar', 'pod_ic_td_folders': 'folder', 'pod_ic_td_favorites': 'star'}
 TILE_GRID, TILE_SW = 20, 1.75   # px
 ALBUM += sorted(SONGS_IMAGES) + sorted(TAB_ICONS) + sorted(TILE_ICONS) + [SG_HANDLE[0], SG_CFGHANDLE] + list(SG_ADD) + [SG_CBADGE[0], SG_STAR[0]]
 

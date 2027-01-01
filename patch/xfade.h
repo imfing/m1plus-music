@@ -108,5 +108,7 @@ int xfade_auto_toggle(void); /* toggle smart cross-album; returns new state or -
 void xfade_boot(void); /* remove stale /tmp/m1plus-xfade and /tmp/m1plus-xfout at startup */
 int xfade_out_rate(void); /* Hz the player's output is kept at while it converts the track to it (XFOUT_FILE), 0 none */
 void xfade_on_preload_cancel(void); /* clear runtime state after queue edit / mode change */
+/* The queue index the player goes on to by itself after pos in the play mode, -1: none. */
+int xfade_next_index(void *q, int pos, int mode);
 int xfade_auto_change(void); /* called from rd_auto_change (Hook 36) before stock mclAutoChange */
 #endif

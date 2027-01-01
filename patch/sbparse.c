@@ -167,6 +167,7 @@ static const char *sp_open(const char *json, unsigned n, const char **end, int *
 
 typedef struct {
     const char *p, *end;
+    int at; /* the element's index in the array (sp_find) */
 } sp_it_t;
 
 /* The next object element of the array: its start in *o and its end in *oe; 0 at the end of the array (or a truncation). */
@@ -177,13 +178,15 @@ static int sp_next(sp_it_t *it, const char **o, const char **oe) {
         if (p >= it->end || *p == ']') return 0;
         e = sbn_skip(p, it->end);
         if (!e) return 0;
-        it->p = e;
+        it->p = e, ++it->at;
         if (*p != '{') continue;
         *o = p;
         *oe = e;
         return 1;
     }
 }
+
+static void sp_iter(sp_it_t *it, const char *arr, const char *end) { it->p = arr, it->end = end, it->at = -1; }
 
 /* The array member `key` of the object `cont` of the response. 1 found (it set), 0 not there, -1 malformed. *head gets the container. */
 static int sp_find(const char *resp, const char *end, const char *cont, const char *key, sp_it_t *it,
@@ -194,8 +197,7 @@ static int sp_find(const char *resp, const char *end, const char *cont, const ch
     *head = c;
     r = sbn_array_member(c, end, key, &arr);
     if (r <= 0) return r;
-    it->p = arr;
-    it->end = end;
+    sp_iter(it, arr, end);
     return 1;
 }
 
@@ -287,6 +289,7 @@ static int sp_playlist(sba_playlist_t *p, const char *o, const char *e) {
     sp_id(p->cover, o, e, "coverArt");
     p->songs = sp_num(o, e, "songCount");
     p->seconds = sp_num(o, e, "duration");
+    sp_text(p->owner, SBA_OWNER, o, e, "owner");
     return 1;
 }
 
@@ -302,8 +305,8 @@ int sba_parse_ping(const char *json, unsigned n, int *err) {
 int sba_parse_tracks(const char *json, unsigned n, sba_track_t *out, int max, int *err) {
     static const struct {
         const char *cont, *key;
-    } where[] = {{"album", "song"},    {"playlist", "entry"},   {"searchResult3", "song"},
-                 {"starred2", "song"}, {"randomSongs", "song"}, {"songsByGenre", "song"}};
+    } where[] = {{"album", "song"},       {"playlist", "entry"},    {"searchResult3", "song"}, {"starred2", "song"},
+                 {"randomSongs", "song"}, {"songsByGenre", "song"}, {"similarSongs2", "song"}, {"topSongs", "song"}};
     const char *end, *resp, *head = 0, *o, *oe;
     sp_it_t it;
     sp_head_t hd;
@@ -324,6 +327,16 @@ int sba_parse_tracks(const char *json, unsigned n, sba_track_t *out, int max, in
     while (count < max && sp_next(&it, &o, &oe))
         if (sp_track(&out[count], o, oe, k == 0 ? &hd : 0)) ++count;
     return count;
+}
+
+int sba_playlist_place(const char *json, unsigned n, int row, const char *track) {
+    const char *end, *resp = sp_open(json, n, &end, 0), *head = 0, *o, *oe;
+    char id[SBA_ID];
+    sp_it_t it;
+    if (!resp || row < 0 || sp_find(resp, end, "playlist", "entry", &it, &head) <= 0) return -1;
+    while (sp_next(&it, &o, &oe))
+        if (sp_id(id, o, oe, "id") && !row--) return sbn_eq(id, sbn_len(id), track) ? it.at : -1;
+    return -1;
 }
 
 int sba_parse_albums(const char *json, unsigned n, sba_album_t *out, int max, int *err) {
@@ -371,8 +384,7 @@ int sba_parse_artists(const char *json, unsigned n, sba_artist_t *out, int max, 
                 return -1;
             }
             if (q == 0) continue;
-            in.p = arr;
-            in.end = oe;
+            sp_iter(&in, arr, oe);
             while (count < max && sp_next(&in, &o, &oe))
                 if (sp_artist(&out[count], o, oe)) ++count;
             if (count >= max) break;
@@ -406,6 +418,29 @@ int sba_parse_playlists(const char *json, unsigned n, sba_playlist_t *out, int m
     if (r == 0 || !out || max <= 0) return 0;
     while (count < max && sp_next(&it, &o, &oe))
         if (sp_playlist(&out[count], o, oe)) ++count;
+    return count;
+}
+
+int sba_parse_genres(const char *json, unsigned n, sba_genre_t *out, int max, int *err) {
+    const char *end, *resp, *head = 0, *o, *oe;
+    sp_it_t it;
+    int count = 0, r;
+    if (!(resp = sp_open(json, n, &end, err))) return -1;
+    if (err) *err = SBA_OK;
+    r = sp_find(resp, end, "genres", "genre", &it, &head);
+    if (r < 0) {
+        if (err) *err = SBA_PARSE;
+        return -1;
+    }
+    if (r == 0 || !out || max <= 0) return 0;
+    while (count < max && sp_next(&it, &o, &oe)) {
+        sba_genre_t *g = &out[count];
+        sp_zero(g, sizeof *g);
+        sp_text(g->name, SBA_TEXT, o, oe, "value");
+        g->songs = sp_num(o, oe, "songCount");
+        g->albums = sp_num(o, oe, "albumCount");
+        if (g->name[0]) ++count;
+    }
     return count;
 }
 
@@ -483,8 +518,7 @@ int sba_parse_indexes(const char *json, unsigned n, sba_track_t *out, int max, i
                 return -1;
             }
             if (q == 0) continue;
-            in.p = arr;
-            in.end = oe;
+            sp_iter(&in, arr, oe);
             while (count < max && sp_next(&in, &o, &oe))
                 if (sp_dir(&out[count], o, oe, section)) ++count;
         }
@@ -498,8 +532,7 @@ int sba_parse_indexes(const char *json, unsigned n, sba_track_t *out, int max, i
         return -1;
     }
     if (q > 0) {
-        in.p = arr;
-        in.end = end;
+        sp_iter(&in, arr, end);
         while (count < max && sp_next(&in, &o, &oe)) {
             int i, dup = 0;
             if (!sp_dir(&out[count], o, oe, 0)) continue;
@@ -513,8 +546,7 @@ int sba_parse_indexes(const char *json, unsigned n, sba_track_t *out, int max, i
         return -1;
     }
     if (q > 0) {
-        in.p = arr;
-        in.end = end;
+        sp_iter(&in, arr, end);
         while (count < max && sp_next(&in, &o, &oe))
             if (sp_child(&out[count], o, oe)) ++count;
     }

@@ -3,7 +3,8 @@
  *
  * As the player starts a track on the device, stock's mclLoadExLyric parses its .lrc (or, by patch/lyrics.c's hooks, its
  * embedded or untimed lyrics) into a deque of (second, text). We copy it once through stock's own readers, which take the
- * deque's lock. Stock reads nothing for a TIDAL song (its path has no extension): its lines come from tda_lyrics.
+ * deque's lock. The lines of a TIDAL or Subsonic stream come from lt_track: stock reads
+ * nothing for its path.
  */
 #include "offsets.inc"
 #include "stock.h"
@@ -16,6 +17,9 @@
 #include "lvlyr.h"
 #include "lyrtag.h"
 #include "tdapi.h"
+#include "sbapi.h"
+#include "sbsrc.h"
+#include "sbcache.h"
 
 #define LVLY_SEEK_MS 1500 /* a seek takes the player a moment, and until then it reports the old place */
 #define LVLY_NEAR_S 2
@@ -46,10 +50,12 @@ static int lvly_count(void) {
 
 static int lvly_at(int i) { return lvly.row ? lvly.row[i].ms : mclGetLyricTime(i) * 1000; }
 
+static int lvly_streamed(void) { return tda_playing_stream() || sbs_playing_stream(); }
+
 static void lvly_rows_begin(void) {
     unsigned n = 0;
     int raw;
-    if (!tda_playing_stream() || !(lvly.lrc = lt_track(cc_playing(), &n, &raw))) return;
+    if (!lvly_streamed() || !(lvly.lrc = lt_track(cc_playing(), &n, &raw))) return;
     lvly.row = calloc(LY_MAX, sizeof *lvly.row);
     if (lvly.row) lvly.nrow = ly_lrc_rows(lvly.lrc, lvly.row, LY_MAX, &lvly.row_plain);
 }
@@ -111,7 +117,8 @@ static void lvly_times(lvn_line *line, lvn_word *word, int n) {
 static unsigned lvly_sig(void) {
     int n = lvly_count();
     unsigned h = (FNV_SEED ^ (unsigned)n) * FNV_PRIME;
-    if (tda_playing_stream()) return (h ^ tda_lyrics_gen()) * FNV_PRIME;
+    if (lvly_streamed()) /* (sbc_gen: a cached file may hold lyrics the server does not send) */
+        return (((h ^ tda_lyrics_gen()) * FNV_PRIME ^ sba_lyrics_gen()) * FNV_PRIME ^ sbc_gen()) * FNV_PRIME;
     if (n) h = (h ^ (unsigned)mclGetLyricTime(0)) * FNV_PRIME, h = (h ^ (unsigned)mclGetLyricTime(n - 1)) * FNV_PRIME;
     return h;
 }

@@ -32,7 +32,7 @@ ID, TXT = 64, 192
 TRACK = (ID + TXT * 3 + ID + ID + 12 + 9 * 4 + 2 + 2)   # ..., starred, dir, 2 bytes of padding
 ALBUM = (ID + TXT + TXT + ID + ID + 4 * 4 + 1 + 3)
 ARTIST = (ID + TXT + ID + 4 + 1 + 3)
-PLAYLIST = (ID + TXT + ID + 2 * 4)
+PLAYLIST = (ID + TXT + ID + 2 * 4 + 64)   # ..., owner
 ERR_OK, ERR_AUTH, ERR_NOTFOUND, ERR_PARSE = 0, 7, 8, 10   # the SBA_* enum order of sbapi.h: OK NOCONF NOWIFI NOCLOCK NOCERT CERT NET AUTH NOTFOUND HTTP PARSE
 
 
@@ -210,7 +210,8 @@ def parse(ctx):
     n, err, raw = P.playlists(resp(pls))
     rows = [raw[i * PLAYLIST:(i + 1) * PLAYLIST] for i in range(max(n, 0))]
     expect(n == 2 and cstr(rows[0], ID, TXT) == 'Road 🚗' and cstr(rows[0], ID + TXT, ID) == 'pl-p1'
-           and struct.unpack_from('<2I', rows[0], ID + TXT + ID) == (12, 3000) and cstr(rows[1], 0, ID) == 'p2', 'getPlaylists parses names, covers, counts')
+           and struct.unpack_from('<2I', rows[0], ID + TXT + ID) == (12, 3000) and cstr(rows[1], 0, ID) == 'p2'
+           and cstr(rows[0], ID + TXT + ID + 8, 64) == 'xin' and cstr(rows[1], ID + TXT + ID + 8, 64) == '', 'getPlaylists parses names, covers, counts, owners')
     n, err, raw = P.playlists(resp({"playlists": {}}))
     expect(n == 0 and err == ERR_OK, 'a server with no playlists answers an empty object: zero rows')
 
@@ -329,4 +330,84 @@ def folders_parse(ctx):
         expect(res == [(-1, ERR_AUTH), (-1, ERR_NOTFOUND), (-1, ERR_PARSE), (-1, ERR_PARSE)], f'{fn.__name__}: errors and truncated bodies are refused whole: {res}')
 
 
-SECTIONS = [parser_tests, parse, folders_parse]   # tools/check.py runs each as its own task
+def extras_parse(ctx):
+    """patch/sbparse.c and patch/sblyr.c: genres, top / similar songs, lyrics to LRC, the biography."""
+    expect = ctx.expect
+    P = Parser()
+    m = P.m
+    OUT = REGION + 0x200000
+
+    def text(fn, body, cap=65536):
+        m.u.mem_write(P.BUF, body)
+        m.u.mem_write(OUT, b'?' * 64)
+        n = m.call(PSYMS[fn], a0=P.BUF, a1=len(body), a2=OUT, a3=cap, count=1 << 32)
+        n = n - (1 << 32) if n >= 1 << 31 else n
+        raw = bytes(m.u.mem_read(OUT, max(n, 0) + 1))
+        assert n < 0 or raw[-1] == 0, f'{fn}: NUL terminated'
+        return n, raw[:max(n, 0)].decode()
+
+    GENRE = TXT + 8
+    genres = {"genres": {"genre": [{"value": "Rock", "songCount": 12, "albumCount": 2}, {"value": "\u7235\u58eb", "songCount": 1}, {"songCount": 3}]}}
+    n, err, raw = P.run('sba_parse_genres', resp(genres), GENRE)
+    rows = [(cstr(raw, i * GENRE, TXT), *struct.unpack_from('<2I', raw, i * GENRE + TXT)) for i in range(max(n, 0))]
+    expect(n == 2 and rows == [('Rock', 12, 2), ('爵士', 1, 0)], f'getGenres: names and counts, a nameless one skipped: {rows}')
+    fail = lambda code: resp({"error": {"code": code, "message": "x"}}, status='failed')
+    expect(P.run('sba_parse_genres', resp({"genres": {}}), GENRE)[:2] == (0, ERR_OK)
+           and P.run('sba_parse_genres', fail(40), GENRE)[:2] == (-1, ERR_AUTH)
+           and P.run('sba_parse_genres', resp(genres)[:50], GENRE)[:2] == (-1, ERR_PARSE), 'genres: empty, refused, truncated')
+    for cont in ('similarSongs2', 'topSongs'):
+        n, err, raw = P.tracks(resp({cont: {"song": [{"id": "s1", "title": "T"}]}}))
+        expect(n == 1 and track_at(raw, 0)['id'] == 's1' and P.tracks(resp({cont: {}}))[:2] == (0, ERR_OK), f'{cont} song[] parses, and may be empty')
+
+    lines = [{"start": 100, "value": "[Intro]"}, {"start": 12300, "value": "Hello there"}, {"start": 3725006, "value": "晚安 月亮"}]
+    sl = lambda **kw: dict({"lang": "eng", "synced": True, "line": lines}, **kw)
+    song = lambda *ls: resp({"lyricsList": {"structuredLyrics": list(ls)}})
+    plain = {"synced": False, "line": [{"value": "one"}, {"value": ""}, {"value": "two"}]}
+    expect(text('sblyr_song', song(plain, sl()))[1] == '[00:00.10](Intro)\n[00:12.30]Hello there\n[62:05.00]晚安 月亮\n',
+           'synced lyrics win over unsynced: [mm:ss.xx], brackets as parentheses, CJK kept')
+    expect(text('sblyr_song', song(sl(offset=200)))[1].startswith('[00:00.00](Intro)\n[00:12.10]'), 'a positive offset shows lyrics sooner, floor 0')
+    expect(text('sblyr_song', song(sl(offset=-100)))[1].startswith('[00:00.20](Intro)\n[00:12.40]'), 'a negative offset later')
+    expect(text('sblyr_song', song(plain))[1] == 'one\n\ntwo\n', 'unsynced: plain lines without tags')
+    tr = sl(kind='translation', line=[{"start": 0, "value": "Bonjour"}])
+    expect(text('sblyr_song', song(tr, sl(kind='main')))[1].startswith('[00:00.10]') and text('sblyr_song', song(tr))[0] == 0, 'only main lyrics are taken')
+    value = 'Hello there'
+    cue = {"index": 1, "start": 12300, "end": 13400, "value": value,
+           "cue": [{"start": 12300, "end": 12600, "value": "Hello", "byteStart": 0, "byteEnd": 4},
+                   {"start": 12800, "end": 13400, "value": "there", "byteStart": 6, "byteEnd": 10}]}
+    cjk = {"index": 2, "start": 3725006, "value": "晚安 月亮",
+           "cue": [{"start": 3725006, "value": "晚安", "byteStart": 0, "byteEnd": 5}, {"start": 3725500, "end": 3726000, "value": "月亮", "byteStart": 7, "byteEnd": 12}]}
+    got = text('sblyr_song', song(sl(kind='main', cueLine=[cue, cjk])))[1].split('\n')
+    expect(got[:3] == ['[00:00.10](Intro)', '[00:12.30]<00:12.30>Hello<00:12.60> <00:12.80>there<00:13.40>', '[62:05.00]<62:05.00>晚安 <62:05.50>月亮<62:06.00>'],
+           f'cues become word times, a pause is its own time, blanks no cue covers stay: {got}')
+    bare = {"index": 1, "cue": [{"start": 12300, "value": "Hel"}, {"start": 12500, "value": "lo"}]}
+    expect(text('sblyr_song', song(sl(cueLine=[bare])))[1].split('\n')[1] == '[00:12.30]<00:12.30>Hel<00:12.50>lo', 'cues without byte offsets are joined')
+    expect([text('sblyr_song', b)[0] for b in (resp({}), resp({"lyricsList": {}}), song(), song(sl(line=[])), song({"synced": False, "line": [{"value": " "}]}))] == [0] * 5,
+           'no lyrics in its several shapes is 0')
+    expect([text('sblyr_song', b)[0] for b in (fail(70), song(sl())[:-20], b'<html>404</html>', b'')] == [-1] * 4, 'refused, truncated, foreign and empty bodies are -1')
+    n, t = text('sblyr_song', song(sl(line=[{"start": i * 1000, "value": "歌" * 60} for i in range(600)])))
+    expect(0 < n < 65536 and t.endswith('歌' * 60 + '\n'), f'oversize lyrics stop after a whole line under 64 KB: {n}')
+
+    gl = lambda v: resp({"lyrics": {"artist": "a", "title": "t", "value": v}})
+    expect(text('sblyr_plain', gl('a\nb [x]\n'))[1] == 'a\nb [x]\n' and text('sblyr_plain', gl('[00:01.00]a\n[00:02.00]b'))[1] == '[00:01.00]a\n[00:02.00]b',
+           'getLyrics: plain or LRC text as it is')
+    expect(text('sblyr_plain', resp({"lyrics": {}}))[0] == 0 and text('sblyr_plain', gl(''))[0] == 0 and text('sblyr_plain', fail(0))[0] == -1
+           and text('sblyr_plain', gl('abc')[:-9])[0] == -1, 'getLyrics: none, refused, truncated')
+    n, t = text('sblyr_plain', gl('line\n' * 20000))
+    expect(0 < n < 65536 and t.endswith('line\n'), 'getLyrics oversize: whole lines')
+
+    bio = lambda v: resp({"artistInfo2": {"biography": v}})
+    got = text('sblyr_bio', bio('A &amp; B &quot;q&quot; &#39;s &lt;i&gt; &#x4E2D;<br/>next <b>bold</b>. <a target="_blank" href="http://x">Read more on Last.fm</a>'))[1]
+    expect(got == 'A & B "q" \'s <i> 中\nnext bold.', f'biography: tags out, entities decoded, the Last.fm line gone: {got!r}')
+    expect(text('sblyr_bio', bio('<a href="x">Read more on Last.fm</a>.'))[0] == 0 and text('sblyr_bio', resp({"artistInfo2": {}}))[0] == 0
+           and text('sblyr_bio', fail(70))[0] == -1, 'biography: only the link, none, refused')
+    n, t = text('sblyr_bio', bio('音' * 3000), cap=4096)
+    expect(n == 4095 and t == '音' * 1365, f'a long biography is cut on a character: {n}')
+
+    def refused(b):
+        m.u.mem_write(P.BUF, b)
+        return m.call(PSYMS['sblyr_refused'], a0=P.BUF, a1=len(b))
+    expect([refused(b) for b in (fail(70), fail(0), fail(40), fail(41), resp({}), fail(70)[:-5], b'<html></html>')] == [1, 1, 0, 0, 0, 0, 0],
+           'refused: a complete failed answer other than a login error')
+
+
+SECTIONS = [parser_tests, parse, folders_parse, extras_parse]   # tools/check.py runs each as its own task

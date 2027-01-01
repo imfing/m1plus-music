@@ -9,6 +9,7 @@
 #include "podcasts.h"
 #include "books.h"
 #include "sbapi.h"
+#include "sbauto.h"
 #include "libsrc.h"
 #include "entries.h"
 #include "rowmenu.h"
@@ -105,7 +106,7 @@ void qp_next_repeat(void) {
 
 int qp_do_clear(void) {
     int r = pod_clear_upnext(1);
-    if (r == 1) na_drop_source(), td_autoplay_stop(1);
+    if (r == 1) na_drop_source(), td_autoplay_stop(1), sb_autoplay_stop(1);
     return r;
 }
 
@@ -237,6 +238,6 @@ int qp_row_act(unsigned at, unsigned base, unsigned count, unsigned n, int act) 
             : act == RMQ_AFTER ? pod_queue_move(at, count - 1)
                                : pod_queue_remove(at, 1);
     qp_edit_toast(r);
-    if (act == RMQ_REMOVE && r == POD_EDIT_OK && n == 1) na_drop_source(), td_autoplay_stop(1);
+    if (act == RMQ_REMOVE && r == POD_EDIT_OK && n == 1) na_drop_source(), td_autoplay_stop(1), sb_autoplay_stop(1);
     return r;
 }

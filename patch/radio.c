@@ -31,6 +31,7 @@
 #include "fnv.h"
 #include "songops.h"
 #include "tdapi.h"
+#include "sbcache.h"
 #include "lift.h"
 #include "storage.h"
 
@@ -1180,8 +1181,11 @@ int rd_start_player(void) {
     }
     rd.owns = 0; /* local music takes the mini bar back */
     so_started(); /* a new song: a run of missing files that was over lets the idle pass go again (patch/songops.c) */
-    if (td_start_player()) return 1;
-    return stock_start_player_trampoline();
+    if (td_start_player()) {
+        sbc_left();
+        return 1;
+    }
+    return sbc_start_player(stock_start_player_trampoline);
 }
 
 /* The output changes under a running station (a jack, a USB DAC, Bluetooth, the DSD mode): stock runs save_stop_player, set_outputchannel (and the volume), save_start_player in one

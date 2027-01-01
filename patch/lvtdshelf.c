@@ -107,11 +107,13 @@ int lvtd_shelf_h(const lvtd_shelf *s) {
     return LVC_SHELF_H + (s->data.over ? LVC_SHELF_OVER_H : 0) + (s->years == LVTD_YEAR_UNDER ? LVC_SHELF_NOTE_H : 0);
 }
 
-void lvtd_shelf_set_mixed(lvtd_shelf *s, const char *head, const td_album_t *fresh, const unsigned char *kinds, int n) {
+void lvtd_shelf_set_cells(lvtd_shelf *s, const char *head, const lvtd_cell_t *fresh, const unsigned char *kinds,
+                          int n) {
     unsigned char art[LVC_SHELF_MAX], kn[LVC_SHELF_MAX];
     const unsigned *px[LVC_SHELF_MAX];
     int slot[LVC_SHELF_MAX], k, j, used = 0, fresh_ones = 0;
     n = m1_min(n, s->max ? s->max : LVC_SHELF_MAX);
+    if (n > 0 && !s->album && !(s->album = calloc(LVC_SHELF_MAX, sizeof *s->album))) n = 0;
     if (n > 0 && !place_px) shelf_placeholder(s);
     memset(art, ART_ASK, sizeof art);
     memset(px, 0, sizeof px);
@@ -141,6 +143,24 @@ void lvtd_shelf_set_mixed(lvtd_shelf *s, const char *head, const td_album_t *fre
     s->data.head = head;
     s->data.over = s->over[0] ? s->over : (const char *)0;
     shelf_cells(s);
+}
+
+void lvtd_shelf_set_mixed(lvtd_shelf *s, const char *head, const td_album_t *fresh, const unsigned char *kinds, int n) {
+    lvtd_cell_t *c = n > 0 ? calloc(LVC_SHELF_MAX, sizeof *c) : (lvtd_cell_t *)0;
+    int k;
+    n = c ? m1_min(n, LVC_SHELF_MAX) : 0;
+    for (k = 0; k < n; ++k) {
+        const td_album_t *a = &fresh[k];
+        td_str_copy(c[k].id, sizeof c[k].id, a->id);
+        td_str_copy(c[k].title, sizeof c[k].title, a->title);
+        td_str_copy(c[k].artist, sizeof c[k].artist, a->artist);
+        td_str_copy(c[k].artist_id, sizeof c[k].artist_id, a->artist_id);
+        td_str_copy(c[k].cover, sizeof c[k].cover, a->cover);
+        c[k].tracks = a->tracks, c[k].seconds = a->seconds, c[k].year = a->year;
+        c[k].hires = a->hires, c[k].flags = a->flags;
+    }
+    lvtd_shelf_set_cells(s, head, c, kinds, n);
+    free(c);
 }
 
 void lvtd_shelf_set(lvtd_shelf *s, const char *head, const td_album_t *fresh, int n) {
@@ -196,7 +216,7 @@ static int shelf_over_work(lvtd_shelf *s) {
     char url[80] = "file://";
     int r;
     if (!s->data.over || !s->over_cover[0] || s->over_art != ART_ASK) return 0;
-    r = tda_cover_get(s->over_cover, url + 7, sizeof url - 7);
+    r = (s->src ? s->src->cover : tda_cover_get)(s->over_cover, url + 7, sizeof url - 7);
     if (!r && ls_cover_wait(&s->covers)) {
         s->over_art = ART_WAIT;
         return -1;
@@ -215,7 +235,7 @@ static int shelf_cover(lvtd_shelf *s, int k) {
     char url[80] = "file://";
     int r, i;
     if (s->art[k] != ART_ASK || (i = pool_pick()) < 0) return 0;
-    r = tda_cover_get(s->album[k].cover, url + 7, sizeof url - 7);
+    r = (s->src ? s->src->cover : tda_cover_get)(s->album[k].cover, url + 7, sizeof url - 7);
     if (r != 1) {
         s->art[k] = !r && ls_cover_wait(&s->covers) ? ART_WAIT : ART_NONE;
         return -1;
@@ -296,7 +316,23 @@ void lvtd_open_rec(const td_album_t *a, int kind) {
 }
 
 void lvtd_shelf_open(const lvtd_shelf *s, int cell) {
-    if (cell >= 0 && cell < s->data.n) lvtd_open_rec(&s->album[cell], s->kind[cell]);
+    const lvtd_cell_t *c;
+    td_album_t a;
+    if (cell < 0 || cell >= s->data.n) return;
+    c = &s->album[cell];
+    if (s->src) {
+        s->src->open(c, s->kind[cell]);
+        return;
+    }
+    memset(&a, 0, sizeof a);
+    td_str_copy(a.id, sizeof a.id, c->id);
+    td_str_copy(a.title, sizeof a.title, c->title);
+    td_str_copy(a.artist, sizeof a.artist, c->artist);
+    td_str_copy(a.artist_id, sizeof a.artist_id, c->artist_id);
+    td_str_copy(a.cover, sizeof a.cover, c->cover);
+    a.tracks = c->tracks, a.seconds = c->seconds, a.year = c->year;
+    a.hires = c->hires, a.flags = c->flags;
+    lvtd_open_rec(&a, s->kind[cell]);
 }
 
 void lvtd_tap_from(int arg) {
@@ -309,6 +345,7 @@ void lvtd_shelf_end(lvtd_shelf *s) {
     if (!s->win) return; /* never begun, or ended */
     for (i = 0; i < SHELF_POOL; ++i)
         if (pool[i].of == s) pool[i].of = (lvtd_shelf *)0;
+    free(s->album);
     free(s->over_px);
     memset(s, 0, sizeof *s);
     if (--shelves > 0) return;
@@ -327,12 +364,12 @@ static void songs_rows(lvtd_songs *s) {
         void *r = lvtd_songs_row(s, k);
         ls_row_t x;
         memset(&x, 0, sizeof x);
-        lib_td.row(&lib_td, r, &x);
+        s->s.src->row(s->s.src, r, &x);
         s->data.row[k].px = song_px(s, s->art[k] == ART_YES ? k : LVC_SONGS_MAX);
         s->data.row[k].title = songs_name(r);
         s->data.row[k].sub = cc_str(r, REC_ARTIST);
         s->data.row[k].star = x.fav;
-        if (lib_td.playing(&lib_td, r)) s->data.playing = k;
+        if (s->s.src->playing(s->s.src, r)) s->data.playing = k;
     }
 }
 
@@ -375,7 +412,7 @@ int lvtd_songs_tap(lvtd_songs *s, int sub, lvp_start_t start) {
     if (sub & LVC_SONGS_DOTS) {
         rowmenu_t *rm = lvt_sheet(s->win);
         rowmenu_set_remove(rm, (rowmenu_remove_fn)0);
-        return rowmenu_open_src(rm, k, rec, (rowmenu_add_fn)0, &lib_td);
+        return rowmenu_open_src(rm, k, rec, (rowmenu_add_fn)0, s->s.src);
     }
     if (lsrc_cover(&s->s, rec, cc_album_key(rec), url) != 1) url[0] = 0;
     lvp_lend(url);

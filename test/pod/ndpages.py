@@ -71,7 +71,7 @@ def server(ctx):
 
 
 ROOT_NAMES = ('btn_return', 'btn_backtoplayer', 'btn_more', 'btn_search', 'nd_list', 'nd_status', 'nd_st_icon', 'nd_st_spin', 'nd_foot', 'pod_scrollview', 'label_title', 'img_nb_fade', 'vs_scrim', 'vs_card', 'vs_hair', 'nd_es_big', 'nd_es_icon', 'nd_es_title', 'nd_es_text', 'nd_es_pill', 'nd_es_dl') + tuple(f'pod_row{i}' for i in range(7)) + tuple(f'vs_item{i}' for i in range(8)) + tuple(f'vs_label{i}' for i in range(8)) + tuple(f'vs_sub{i}' for i in range(4)) + tuple(f'vs_tick{i}' for i in range(6)) + tuple(f'vs_glyph{i}' for i in range(4, 8))
-ROOT_KEYS = ('Downloading 1 song', 'Downloading %d songs', '1 download waiting', '%d downloads waiting', 'Subsonic', 'Albums', 'Artists', 'Songs', 'Playlists', 'Folders', 'Favorites', 'Downloaded', 'Not Connected', 'Syncing…', 'Updating library… %d/%d', 'Loading covers… %d/%d', 'Loading artist images… %d/%d', 'Synced %s', 'Synced just now', 'Not synced yet', '%d song', '%d songs', 'Sync Now', 'Server Settings',
+ROOT_KEYS = ('Downloading 1 song', 'Downloading %d songs', '1 download waiting', '%d downloads waiting', 'Subsonic', 'Albums', 'Artists', 'Songs', 'Playlists', 'Genres', 'Folders', 'Favorites', 'Downloaded', 'Recently Added', 'Recently Played', 'Most Played', 'Random Albums', '%d Album', '%d Albums', 'No genres', 'Not Connected', 'Syncing…', 'Updating library… %d/%d', 'Loading covers… %d/%d', 'Loading artist images… %d/%d', 'Synced %s', 'Synced just now', 'Not synced yet', '%d song', '%d songs', 'Sync Now', 'Server Settings',
              'Navidrome, Gonic, Airsonic and other Subsonic servers', 'Add Server', 'Just now', '%dm ago', '%dh ago', '%dd ago')
 
 

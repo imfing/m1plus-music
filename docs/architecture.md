@@ -109,7 +109,8 @@ binary. See [workflow](workflow.md) for commands, [UI](ui.md) for layout and ass
 | [Podcast data](modules/podcasts-data.md) | Card files, episode model, archive, feeds, downloads |
 | [Audiobooks](modules/audiobooks.md) | Book model, LibriVox find and download |
 | [Radio](modules/radio.md) | Stations, directory, hciplayer playback |
-| [Subsonic](modules/subsonic.md) | Remote library, streaming, downloads |
+| [Subsonic](modules/subsonic.md) | Remote library, streaming, audio cache, playlists |
+| [Subsonic downloads](modules/subsonic-downloads.md) | The download queue, files and manifest |
 | [Subsonic folders](modules/subsonic-folders.md) | Server directory browser and its data |
 | [TIDAL](modules/tidal.md) | LVGL TIDAL client, OAuth2 QR sign-in, JIT streaming |
 | [Wi-Fi](modules/wifi.md) | hostap 2.12, own Wi-Fi page |

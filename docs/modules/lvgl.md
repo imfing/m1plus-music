@@ -33,7 +33,7 @@ Each page's own behaviour is in its feature doc. `patch/lv<x>.c` is the stock si
 | Radio | `patch/lvradio.c` | [Radio](radio.md) |
 | Podcasts | `patch/lvpods.c` | [Podcasts](podcasts.md) |
 | Audiobooks | `patch/lvbooks.c` | [Audiobooks](audiobooks.md) |
-| Subsonic root, folders, server | `patch/lvnd.c`, `patch/lvndsrv.c` | [Subsonic](subsonic.md) |
+| Subsonic root, genres, folders, server | `patch/lvnd.c`, `patch/lvndsrv.c` | [Subsonic](subsonic.md) |
 | Listening Stats | `patch/lvstats.c`, `patch/lvgl/lvst.c` | [Listening Stats](listens.md) |
 | Settings | `patch/lvset.c`, `patch/lvgl/lvcard.c` | [Settings](settings.md) |
 | Control Center | `patch/lvcc.c`, `patch/lvgl/lvcc.c` | [Pull-down](pulldown.md) |

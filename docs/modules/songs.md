@@ -225,5 +225,5 @@ downloads, or a playlist's or artist's tracks ([server lists](lvgl-lists.md#a-se
 `0xf001` with the source set, so the sort card, `*pdeq_showlist`, delete and add do not apply, and there is no
 Select. A source playlist's "..." card has **Download** once loaded. Sections and the rail show only
 when `src->complete` is NULL or 1; a growing paged list has no song count either. Downloaded's rows still to
-download form a "Downloading" section with a Clear button ([subsonic](subsonic.md) "Downloads"). A source artist's
+download form a "Downloading" section with a Clear button ([subsonic-downloads](subsonic-downloads.md)). A source artist's
 All Songs has the album as the grey line.

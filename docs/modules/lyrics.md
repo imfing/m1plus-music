@@ -26,7 +26,8 @@ embedded lyrics. `patch/lyrics.c` has the wrapping, spring, opacity and clock ma
 - With no lines the side shows "No lyrics". For music with Wi-Fi up and a track `onlineart_can()` accepts, it also
   shows the **Find Lyrics** link, which opens [Cover & Lyrics](onlineart.md) on its Lyrics tab.
 - Podcasts and audiobooks show [episode notes](lvgl-player.md#episode-notes-page) instead.
-- Subsonic: downloaded files have lyrics, streams show "No lyrics".
+- Subsonic: a stream shows the server's lyrics ([subsonic](subsonic.md)), else its cached file's tags; a download has a
+  file of its own.
 
 ## Word timing
 

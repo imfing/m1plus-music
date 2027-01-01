@@ -14,6 +14,7 @@
 #include "upnext.h"
 #include "sbapi.h"
 #include "tdapi.h"
+#include "sbcache.h"
 
 #define I(w, off) (*(int *)((char *)(w) + (off)))
 
@@ -57,10 +58,7 @@ int upnext_add(void *rows, int after) {
     for (i = 0; i < n; ++i) { /* every row: a local song whose file is there */
         const char *path = cc_str(deque_at(rows, i), REC_PATH);
         if (pc_is_path(path)) return UPNEXT_PODCAST;
-        if ((path[0] == 'h' && path[1] == 't' && path[2] == 't' && path[3] == 'p' &&
-             sba_rec_track(I(deque_at(rows, i), REC_ID))[0]) ||
-            td_is_path(path))
-            continue; /* a Navidrome or TIDAL row's stream address: nothing on the card to find */
+        if (sbc_is_path(path) || td_is_path(path)) continue; /* a server's song: nothing on the card to find */
         if (!*path || access(path, F_OK)) return UPNEXT_MISSING;
     }
     if (up_playing()) {

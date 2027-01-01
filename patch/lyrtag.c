@@ -10,6 +10,8 @@
 #include "common.h"
 #include "lyrtag.h"
 #include "tdapi.h"
+#include "sbapi.h"
+#include "sbcache.h"
 
 #define LT_HEADS 512 /* frame, block, comment and atom headers read in one file */
 #define LT_IN (2 * LT_CAP + 64) /* the bytes of one lyrics text read: UTF-16 takes two a character */
@@ -437,6 +439,11 @@ char *lt_track(void *rec, unsigned *n, int *raw) {
     if (td_is_path(p)) {
         *raw = 0;
         return tda_lyrics(p + 5, n);
+    }
+    if (sbc_is_path(p)) { /* the server's, else the cached file's own */
+        char *t = sba_lyrics(sbc_path_id(p), n), file[512];
+        *raw = 0;
+        return t ? t : sbc_file(rec, file, sizeof file) ? lt_read(file, n, raw) : (char *)0;
     }
     return p[0] == '/' ? lt_read(p, n, raw) : (char *)0;
 }
