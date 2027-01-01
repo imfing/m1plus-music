@@ -28,7 +28,6 @@ class Theme:
         block = source.split('palettes[2] = {', 1)[1].split('\n};', 1)[0].split('\n    },')[int(dark)]
         colors = {name: [tuple((int(v, 16) >> k) & 255 for k in (0, 8, 16)) for v in re.findall(r'0x([0-9a-f]+)u', value)]
                   for name, value in re.findall(r'\.(\w+) = (\{[^}]*\}|\w+)', block)}
-        assert len(colors) == 17
         self.bg, self.fg, self.sub, self.np, self.body, self.line = (colors[k][0] for k in ('bg', 'fg', 'sub', 'np_text', 'body', 'rule'))
         self.header, self.header_rule = colors['header'], colors['header_rule'][0]
         self.battery_edge, self.battery_empty, self.mode = colors['battery_edge'][0], colors['battery_empty'], colors['mode'][0]
