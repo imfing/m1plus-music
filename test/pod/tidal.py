@@ -813,6 +813,81 @@ def tabs_tests(ctx):
     expect(note > 60, f'For You says why it is empty ({note})')
     m.destroy()
 
+    # Glass blur: scrolling & bar hide/show use 2x2 blur (never full-res lv_draw_sw_blur); stationary bar reuses cache
+    m = open_home(expect, site, tab=0)
+    m.call(PSYMS['lvc_scroll_to'], a0=0, count=BIG); m.settle()
+    m.watch[PSYMS['lvu_blur_2x']] = 'lvu_blur_2x'
+    m.watch[PSYMS['lv_draw_sw_blur']] = 'lv_draw_sw_blur'
+    def step_count(n):
+        c2 = cf = 0
+        areas = []
+        for _ in range(n):
+            m.tick(1)
+            areas.extend(a for a in m.areas if a is not None)
+            c2 += sum(1 for c in m.calls if c[0] == 'lvu_blur_2x')
+            cf += sum(1 for c in m.calls if c[0] == 'lv_draw_sw_blur')
+        return c2, cf, areas
+    # Stationary tab press/release at off=0 uses cached glass with zero blur on EVERY frame
+    m.point('down', TAB_X[0], TAB_Y)
+    p2a, pfa, pa1 = step_count(3)
+    m.point('up', TAB_X[0], TAB_Y)
+    p2b, pfb, pa2 = step_count(6)
+    press_blurs, press_full, press_areas = p2a + p2b, pfa + pfb, pa1 + pa2
+    expect(press_blurs == 0 and press_full == 0 and press_areas and all(a[1] >= O['MB_Y'] for a in press_areas),
+           f'stationary tab press/release blits cached glass without blur (2x={press_blurs}, full={press_full}, areas={press_areas[:3]})')
+    # Switching tabs blurs the new tab once, then pill slide frames blit cached glass with zero blur
+    m.tap_at(TAB_X[2], TAB_Y); m.tick(1)   # frame 1 redraws Collection and captures cache
+    pill_blurs, pill_full, pill_areas = step_count(10)
+    expect(pill_blurs == 0 and pill_full == 0 and pill_areas and all(a[1] >= O['MB_Y'] for a in pill_areas),
+           f'stationary tab pill slide blits cached glass without blur (2x={pill_blurs}, full={pill_full}, areas={pill_areas[:3]})')
+    m.tap_at(TAB_X[0], TAB_Y); m.settle()
+    # Sliding the bar away and returning to the exact previous scroll offset must NOT reuse an uncomposited blur buffer
+    m.call(PSYMS['lvc_scroll_to'], a0=O['SG_TITLE_H'], count=BIG); m.settle()
+    m.call(PSYMS['lvc_scroll_to'], a0=130, count=BIG); m.tick(2)   # starts sliding bar down (tb.pos > 0 -> overwrites tb.buf)
+    m.call(PSYMS['lvc_scroll_to'], a0=O['SG_TITLE_H'], count=BIG); m.settle()  # returns to SG_TITLE_H as bar slides back to tb.pos=0
+    returned = m.frame()
+    m.call(PSYMS['lvc_redraw'], count=BIG); m.tick(2)
+    expect(returned == m.frame(), 'sliding tab bar out and back to same offset keeps composited glass (not raw blur)')
+    # Scrolling down (hiding bar) and back up (bringing bar back) uses lvu_blur_2x and never lv_draw_sw_blur
+    scroll_2x = scroll_full = 0
+    m.point('down', 160, 350); m.tick(1)
+    for y in (310, 260, 210, 160):
+        m.point('move', 160, y)
+        c2, cf, _ = step_count(1); scroll_2x += c2; scroll_full += cf
+    m.point('up', 160, 160)
+    c2, cf, _ = step_count(25); scroll_2x += c2; scroll_full += cf
+    m.point('down', 160, 200); m.tick(1)
+    for y in (225, 250, 275):
+        m.point('move', 160, y)
+        c2, cf, _ = step_count(1); scroll_2x += c2; scroll_full += cf
+    m.point('up', 160, 275)
+    c2, cf, _ = step_count(25); scroll_2x += c2; scroll_full += cf
+    expect(scroll_2x > 0 and scroll_full == 0,
+           f'TIDAL scroll and tab bar slide use lvu_blur_2x with zero full-res blur (2x={scroll_2x}, full={scroll_full})')
+    # Live relight to Light mode (reloading palette from BG_FILE + lvh_relight at rest) rebuilds and caches Light glass
+    m.settle()
+    expect(m.call(PSYMS['pal_light'], count=1000) == 0, 'starts in Dark mode before relight')
+    dark_px = pixel(m, TAB_X[1], 402)
+    m.fs[sibling('lvextra_pages').BG_FILE] = b'2\n'
+    m.setword(PSYMS['pal'], 0)
+    expect(m.call(PSYMS['pal_light'], count=10000) == 1, 'palette switched to Light mode')
+    m.call(PSYMS['lvh_relight'], count=BIG)
+    relight_2x, relight_full, _ = step_count(2)
+    light_px = pixel(m, TAB_X[1], 402)
+    m.call(PSYMS['lvc_scroll_to'], a0=0, count=BIG); m.settle()
+    m.point('down', TAB_X[0], TAB_Y)
+    la, lfa, _ = step_count(2)
+    m.point('up', TAB_X[0], TAB_Y)
+    lb, lfb, _ = step_count(4)
+    light_hit_2x, light_hit_full = la + lb, lfa + lfb
+    expect(relight_2x > 0 and relight_full == 0 and light_hit_2x == 0 and light_hit_full == 0 and
+           min(light_px) > 180 and max(dark_px) < 100,
+           f'Light relight rebuilds and caches Light tab glass via lvu_blur_2x (2x={relight_2x}, full={relight_full}, hit={light_hit_2x}/{light_hit_full}, dark={dark_px}, light={light_px})')
+    tab_buf_sz = (176 * 44 + 2 * 88 * 22) * 4
+    expect(tab_buf_sz in m.owned.values(), 'tab glass buffer is allocated while TIDAL home is open')
+    m.destroy()
+    expect(tab_buf_sz not in m.owned.values(), f'closing TIDAL home frees tab glass buffer ({list(m.owned.values())})')
+
 
 def views_tests(ctx):
     """For You and Discover: what a tile, a shelf, its heading, a chip and a link open."""

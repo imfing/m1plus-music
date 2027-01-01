@@ -674,8 +674,63 @@ void lvu_put_glass(lv_layer_t *l, int x, int y, int w, int h, int radius, int op
     lv_draw_rect(l, &d, &a);
 }
 
-void lvu_put_bar_glass(lv_layer_t *l, int x, int y, int w, int h, int lit) {
-    lvu_put_glass(l, x, y, w, h, h / 2, lvu_host.light ? 218 : 188, lit, 10, 16, 4, lvu_host.light ? 28 : 64);
+int lvu_put_glass_2x(lv_layer_t *l, int x, int y, int w, int h, int radius, int opa, int pressed, int blur_opa,
+                     int shadow_w, int shadow_y, int shadow_opa, unsigned *buf, const lv_image_dsc_t *dsc,
+                     int capture) {
+    lv_area_t a = {x, y, x + w - 1, y + h - 1}, was = l->_clip_area;
+    int hw = w >> 1, hh = h >> 1;
+    if (blur_opa <= 0 || lvu_freeze_active() || !buf || !l->draw_buf || !l->draw_buf->data || hw < 4 || hh < 4 ||
+        l->buf_area.x1 > 0 || l->buf_area.y1 > 0 || l->buf_area.x2 < LVU_W - 1 || l->buf_area.y2 < LVU_H - 1) {
+        lvu_put_glass(l, x, y, w, h, radius, opa, pressed, blur_opa > 0 ? LV_MAX(2, blur_opa * 10 / 255) : 0, shadow_w,
+                      shadow_y, shadow_opa);
+        return 0;
+    }
+    {
+        int pitch = (int)(l->draw_buf->header.stride / 4);
+        int sh_opa = lvu_alpha < 255 ? shadow_opa * lvu_alpha / 255 : shadow_opa;
+        int b_opa = lvu_alpha < 255 ? blur_opa * lvu_alpha / 255 : blur_opa;
+        unsigned *fb = (unsigned *)l->draw_buf->data - l->buf_area.y1 * pitch - l->buf_area.x1;
+        if (shadow_w > 0 && sh_opa > 0) {
+            lv_draw_box_shadow_dsc_t s;
+            lv_draw_box_shadow_dsc_init(&s);
+            s.color = lvu_rgb(0x000000);
+            s.width = shadow_w, s.ofs_y = shadow_y, s.opa = (lv_opa_t)sh_opa, s.radius = radius, s.bg_cover = false;
+            lv_draw_box_shadow(l, &s, &a);
+        }
+        lvu_flush_layer(l);
+        lvu_blur_2x(buf, fb, pitch, LVU_W, LVU_H, x, y, w, h, buf + w * h, buf + w * h + hw * hh);
+        if (b_opa > 0) {
+            lv_draw_image_dsc_t img;
+            lv_draw_image_dsc_init(&img);
+            img.src = dsc;
+            img.opa = (lv_opa_t)b_opa;
+            img.clip_radius = radius;
+            lv_draw_image(l, &img, &a);
+        }
+        lvu_put_glass(l, x, y, w, h, radius, opa, pressed, 0, 0, 0, 0);
+        if (capture && lvu_alpha == 255 && x >= 0 && y >= 0 && x + w <= LVU_W && y + h <= LVU_H && was.x1 <= x &&
+            was.y1 <= y && was.x2 >= x + w - 1 && was.y2 >= y + h - 1) {
+            int row;
+            lvu_flush_layer(l);
+            for (row = 0; row < h; ++row) lv_memcpy(buf + row * w, fb + (y + row) * pitch + x, (size_t)w * 4u);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void lvu_put_glass_cached(lv_layer_t *l, int x, int y, int w, int h, int radius, int shadow_w, int shadow_y,
+                          int shadow_opa, const lv_image_dsc_t *dsc) {
+    lv_area_t was = l->_clip_area;
+    if (shadow_w > 0 && shadow_opa > 0 && (was.x1 < x || was.y1 < y || was.x2 >= x + w || was.y2 >= y + h)) {
+        lv_area_t a = {x, y, x + w - 1, y + h - 1};
+        lv_draw_box_shadow_dsc_t s;
+        lv_draw_box_shadow_dsc_init(&s);
+        s.color = lvu_rgb(0x000000);
+        s.width = shadow_w, s.ofs_y = shadow_y, s.opa = (lv_opa_t)shadow_opa, s.radius = radius, s.bg_cover = false;
+        lv_draw_box_shadow(l, &s, &a);
+    }
+    lvu_put_image(l, dsc, x, y, 256, 255);
 }
 
 static int seg_moving(void) {
@@ -1783,6 +1838,8 @@ void lvu_close(void) {
     lvn_reset();
     lyq_reset();
     lve_reset();
+    lvcf_reset();
+    lvc_tabs_reset();
     lvc_numpad_reset();
     lvpix_reset();
     if (core.pool) release(core.pool);

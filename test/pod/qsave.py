@@ -43,6 +43,7 @@ class QSaveMachine(Machine):
         self.dir_rows = {}
         self.stock_memory_ret = -1
         self.start_seek = None
+        self.ui_busy = False
         self.handlers[PSYMS['stock_save_stop_trampoline']] = 'stock_save_stop'
 
     def _hook(self, u, address, size, _):
@@ -84,6 +85,10 @@ class QSaveMachine(Machine):
         if name == 'save_memoryplay_info' and self.route_savemem:
             self.calls.append(('save_memoryplay_info',))
             u.reg_write(UC_MIPS_REG_PC, PSYMS['qsave_poweroff'])
+            return
+        if name == 'lvh_busy':
+            u.reg_write(UC_MIPS_REG_V0, 1 if self.ui_busy else 0)
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
             return
         super()._hook(u, address, size, _)
 
@@ -621,6 +626,110 @@ def edit_integration_tests(ctx):
            f'Clear Up Next persisted as 1-song queue ({snap2["tracks"]})')
 
 
+def motion_defer_tests(ctx):
+    """qsave_tick defers synchronous card fsync while m1_screen_lit() && lvh_busy() up to 5 s,
+    flushing on the first idle tick; screen off and qsave_flush (Standby/Power Off/Reboot) write at once."""
+    expect = ctx.expect
+    m = QSaveMachine(mem=2)
+    m.handlers[PSYMS['lvh_busy']] = 'lvh_busy'
+    recs = [mk_song(m, f'/mnt/mmc/Music/{i}.flac') for i in range(4)]
+    set_queue(m, recs, pos=0, elapsed=10, status=2)
+    m.call(PSYMS['qsave_mark_dirty'])
+
+    # 1. Dirty queue snapshot deferred while lit & busy, flushed on first idle tick
+    m.ui_busy = True
+    tick(m, 1000)   # stamps dirty_at
+    m.calls.clear()
+    tick(m, DIRTY_MS + 1000)
+    expect(QFILE not in m.fs and not any(c[0] == 'fsync' for c in m.calls),
+           'dirty snapshot write is deferred while UI is busy')
+    m.ui_busy = False
+    tick(m, 1000)
+    expect(QFILE in m.fs and PFILE in m.fs, 'deferred dirty snapshot flushes on first idle tick')
+
+    # 2. Track change checkpoint deferred while busy, flushed on very next 1 s idle tick (no extra POLL_MS wait)
+    m.play_pos = 1
+    m.play_time = (22, 240)
+    tick(m, POLL_MS)   # notes chg_pos = 1
+    m.ui_busy = True
+    m.calls.clear()
+    pos_before = m.fs[PFILE]
+    tick(m, max(POS_MS, POLL_MS))
+    expect(m.fs[PFILE] == pos_before and not any(c[0] == 'fsync' for c in m.calls),
+           'track-change checkpoint is deferred while UI is busy')
+    m.ui_busy = False
+    tick(m, 1000)
+    cp = QM.decode_pos(m.fs[PFILE])
+    expect((cp['pos'], cp['elapsed']) == (1, 22), f'deferred track-change checkpoint flushed on first idle tick ({cp})')
+
+    # 2b. Track change while another deferred track change is pending still respects QSAVE_POS_MS debounce
+    m.play_pos = 2
+    m.play_time = (8, 240)
+    tick(m, POLL_MS)   # notes chg_pos = 2
+    m.ui_busy = True
+    pos_before = m.fs[PFILE]
+    tick(m, max(POS_MS, POLL_MS))   # defers pos=2 (qs.pend = 1)
+    expect(m.fs[PFILE] == pos_before, 'pos=2 checkpoint deferred while busy')
+    m.play_pos = 3   # skip to track 3 @ 0 s while deferred
+    m.play_time = (0, 240)
+    m.ui_busy = False
+    tick(m, 1000)   # must NOT bypass debounce and write track 3 @ 0 s immediately
+    expect(m.fs[PFILE] == pos_before, 'resuming from deferral re-checks track stability instead of writing new track at 0 s')
+    tick(m, max(POS_MS, POLL_MS))
+    cp_deb = QM.decode_pos(m.fs[PFILE])
+    expect((cp_deb['pos'], cp_deb['elapsed']) == (3, 0), f'track 3 written once stable for QSAVE_POS_MS ({cp_deb})')
+    # Reset back to pos=1 for subsequent periodic check
+    m.play_pos = 1
+    m.play_time = (22, 240)
+    m.call(PSYMS['qsave_flush'], count=80000000)
+
+    # 3. Periodic playback checkpoint deferred while busy, force-flushed at 5 s deferral cap
+    m.play_time = (55, 240)
+    m.ui_busy = True
+    m.calls.clear()
+    pos_before = m.fs[PFILE]
+    tick(m, PLAY_MS)
+    expect(m.fs[PFILE] == pos_before and not any(c[0] == 'fsync' for c in m.calls),
+           'periodic checkpoint is deferred while UI is busy')
+    for _ in range(4):
+        tick(m, 1000)
+    expect(m.fs[PFILE] == pos_before, 'periodic checkpoint remains deferred under 5 s cap')
+    tick(m, 1000)
+    cp2 = QM.decode_pos(m.fs[PFILE])
+    expect((cp2['pos'], cp2['elapsed']) == (1, 55), f'5 s deferral cap force-flushes checkpoint even while busy ({cp2})')
+    m.ui_busy = False
+    tick(m, 1000)   # idle tick resets deferral timer for subsequent gestures
+
+    # 4. Screen off writes immediately even if lvh_busy() reports 1
+    m.play_time = (95, 240)
+    m.ui_busy = True
+    m.screen(0)
+    tick(m, PLAY_MS)
+    cp3 = QM.decode_pos(m.fs[PFILE])
+    expect((cp3['pos'], cp3['elapsed']) == (1, 95), f'screen off writes checkpoint immediately ({cp3})')
+    m.screen(1)
+
+    # 5. Standby / Power Off / Reboot flush immediately even while lit & busy
+    m.ui_busy = True
+    m.play_pos = 2
+    m.play_time = (11, 240)
+    m.call(PSYMS['rd_save_stop'], count=80000000)
+    cp4 = QM.decode_pos(m.fs[PFILE])
+    expect((cp4['pos'], cp4['elapsed']) == (2, 11), f'Standby rd_save_stop flushes immediately while busy ({cp4})')
+
+    m.play_pos = 3
+    m.play_time = (33, 240)
+    m.call(PSYMS['qsave_poweroff'], count=80000000)
+    cp5 = QM.decode_pos(m.fs[PFILE])
+    expect((cp5['pos'], cp5['elapsed']) == (3, 33), f'Power Off flushes immediately while busy ({cp5})')
+
+    m.route_savemem = True
+    m.play_time = (44, 240)
+    m.call(PSYMS['qsave_reboot'], count=80000000)
+    cp6 = QM.decode_pos(m.fs[PFILE])
+    expect((cp6['pos'], cp6['elapsed']) == (3, 44), f'Reboot flushes immediately while busy ({cp6})')
+
+
 SECTIONS = (
     save_roundtrip_tests,
     checkpoint_and_debounce_tests,
@@ -629,4 +738,5 @@ SECTIONS = (
     missing_and_fallback_tests,
     guard_and_corruption_tests,
     edit_integration_tests,
+    motion_defer_tests,
 )

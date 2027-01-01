@@ -376,46 +376,12 @@ static void put_bar(lv_layer_t *l) {
     sa.x1 -= 16, sa.y1 -= 16, sa.x2 += 16, sa.y2 += 20;
     if (!lv_area_intersect(&in, &was, &sa)) return;
     if (bar_cache_valid(lit_bar)) {
-        if (was.x1 < MB_X || was.y1 < MB_Y || was.x2 >= MB_X + MB_W || was.y2 >= MB_Y + MB_H) {
-            int sh_opa = lvu_host.light ? 28 : 64;
-            lv_draw_box_shadow_dsc_t s;
-            lv_draw_box_shadow_dsc_init(&s);
-            s.color = lvu_rgb(0x000000);
-            s.width = 16, s.ofs_y = 4, s.opa = (lv_opa_t)sh_opa, s.radius = MB_R, s.bg_cover = false;
-            lv_draw_box_shadow(l, &s, &a);
-        }
-        lvu_put_image(l, &hom.bar_dsc, MB_X, y, 256, 255);
-    } else if (!lvu_freeze_active() && l->draw_buf && l->draw_buf->data && bar_ensure_buf()) {
-        int pitch = (int)(l->draw_buf->header.stride / 4);
-        int sh_opa = lvu_host.light ? 28 : 64;
-        unsigned *fb = (unsigned *)l->draw_buf->data - l->buf_area.y1 * pitch - l->buf_area.x1;
-        if (lvu_alpha < 255) sh_opa = sh_opa * lvu_alpha / 255;
-        if (sh_opa > 0) {
-            lv_draw_box_shadow_dsc_t s;
-            lv_draw_box_shadow_dsc_init(&s);
-            s.color = lvu_rgb(0x000000);
-            s.width = 16, s.ofs_y = 4, s.opa = (lv_opa_t)sh_opa, s.radius = MB_R, s.bg_cover = false;
-            lv_draw_box_shadow(l, &s, &a);
-        }
-        lvu_flush_layer(l);
-        lvu_blur_2x(hom.bar_buf, fb, pitch, LVU_W, LVU_H, MB_X, y, MB_W, MB_H, hom.bar_buf + MB_W * MB_H,
-                    hom.bar_buf + MB_W * MB_H + MB_HW * MB_HH);
-        {
-            lv_draw_image_dsc_t img;
-            lv_draw_image_dsc_init(&img);
-            img.src = &hom.bar_dsc;
-            img.opa = (lv_opa_t)lvu_alpha;
-            img.clip_radius = MB_R;
-            lv_draw_image(l, &img, &a);
-        }
-        lvu_put_glass(l, MB_X, y, MB_W, MB_H, MB_R, lvu_host.light ? 218 : 188, lit_bar, 0, 0, 0, 0);
-        if (!hom.bar_y && lvu_alpha == 255 && l->buf_area.x1 <= MB_X && l->buf_area.y1 <= MB_Y &&
-            l->buf_area.x2 >= MB_X + MB_W - 1 && l->buf_area.y2 >= MB_Y + MB_H - 1 && was.x1 <= MB_X &&
-            was.y1 <= MB_Y && was.x2 >= MB_X + MB_W - 1 && was.y2 >= MB_Y + MB_H - 1) {
-            int row;
-            lvu_flush_layer(l);
-            for (row = 0; row < MB_H; ++row)
-                lv_memcpy(hom.bar_buf + row * MB_W, fb + (MB_Y + row) * pitch + MB_X, MB_W * 4);
+        lvu_put_glass_cached(l, MB_X, y, MB_W, MB_H, MB_R, 16, 4, lvu_host.light ? 28 : 64, &hom.bar_dsc);
+    } else {
+        hom.bar_cache_ok = 0; /* lvu_put_glass_2x overwrites hom.bar_buf before any capture */
+        if (lvu_put_glass_2x(l, MB_X, y, MB_W, MB_H, MB_R, lvu_host.light ? 218 : 188, lit_bar, 255, 16, 4,
+                             lvu_host.light ? 28 : 64, bar_ensure_buf() ? hom.bar_buf : NULL, &hom.bar_dsc,
+                             !hom.bar_y)) {
             hom.bar_cache_ok = 1;
             hom.bar_cache_off = hom.s.off;
             hom.bar_cache_lit = lit_bar;
@@ -423,8 +389,6 @@ static void put_bar(lv_layer_t *l) {
             hom.bar_cache_tinted = lvu_host.tinted;
             hom.bar_cache_accent = lvu_pal.accent;
         }
-    } else {
-        lvu_put_bar_glass(l, MB_X, y, MB_W, MB_H, lit_bar);
     }
     px = hom.out == LVE_BAR + 1 ? NULL : m->pic(LVE_BAR);
     if (px) lvu_put_image(l, art_of(px, MB_ART, MB_ART, 1), MB_X + MB_ART_X, y + MB_ART_Y, 256, 255);

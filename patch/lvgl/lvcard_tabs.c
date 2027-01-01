@@ -3,6 +3,7 @@
  * view of the page draws it last, over the content.
  */
 #include "lvcore.h"
+#include "src/misc/lv_area_private.h" /* lv_area_intersect */
 
 #define TAB_H 44
 #define TAB_Y (MB_Y + MB_H - TAB_H) /* its foot is the mini player's */
@@ -20,12 +21,20 @@ static struct {
     int turn; /* the page's offset where it last turned back */
     int pill; /* the pill's place, in 256ths of a tab */
     int down, lit; /* the contact is the bar's; the tab pressed, -1 none */
+    /* Cached composited glass pill backdrop + 2x2 blur scratch. */
+    unsigned *buf;
+    lv_image_dsc_t dsc;
+    int buf_w, cache_ok, cache_n, cache_off, cache_light, cache_tinted;
+    unsigned cache_accent;
 } tb = {.at = -1, .lit = -1};
 
 void lvc_tabs_reset(void) {
+    if (tb.buf) lvu_host.release(tb.buf);
     lv_memzero(&tb, sizeof tb);
     tb.at = tb.lit = -1;
 }
+
+void lvc_tabs_invalidate(void) { tb.cache_ok = 0; }
 
 static int tab_y(void) { /* slow at both ends */
     int p = tb.pos;
@@ -35,10 +44,57 @@ static int tab_y(void) { /* slow at both ends */
 static int bar_w(const lvc_tabs *t) { return TAB_W * t->n + 2 * TAB_IN; }
 static int bar_x(const lvc_tabs *t) { return (LVU_W - bar_w(t)) / 2; }
 
-void lvc_tabs_draw(lv_layer_t *l, const lvc_tabs *t) {
-    int y = tab_y(), w = TAB_W, x0 = bar_x(t) + TAB_IN, k;
-    if (tb.pos >= 256) return;
-    lvu_put_bar_glass(l, x0 - TAB_IN, y, bar_w(t), TAB_H, 0);
+static int tab_cache_valid(const lvc_tabs *t, int off) {
+    return tb.cache_ok && tb.buf && !tb.pos && lvu_alpha == 255 && !lvu_freeze_active() && tb.cache_n == t->n &&
+           tb.cache_off == off && tb.cache_light == lvu_host.light && tb.cache_tinted == lvu_host.tinted &&
+           tb.cache_accent == lvu_pal.accent;
+}
+
+static int tab_ensure_buf(int w) {
+    int hw = w >> 1, hh = TAB_H >> 1;
+    if (tb.buf && tb.buf_w == w) return 1;
+    if (tb.buf) lvu_host.release(tb.buf), tb.buf = NULL, tb.buf_w = 0, tb.cache_ok = 0;
+    tb.buf = lvu_host.alloc((unsigned)(w * TAB_H + 2 * hw * hh) * 4u);
+    if (!tb.buf) return 0;
+    tb.buf_w = w;
+    lvu_image_dsc(&tb.dsc, w, TAB_H, tb.buf, 0);
+    return 1;
+}
+
+int lvc_tabs_cache_only(const lv_layer_t *l, const lvc_tabs *t, int off) {
+    int x = bar_x(t), w = bar_w(t);
+    return tab_cache_valid(t, off) && l->_clip_area.x1 >= x && l->_clip_area.y1 >= TAB_Y && l->_clip_area.x2 < x + w &&
+           l->_clip_area.y2 < TAB_Y + TAB_H;
+}
+
+void lvc_tabs_dirty(lv_obj_t *view, const lvc_tabs *t, int off) {
+    if (!view) return;
+    if (tab_cache_valid(t, off)) {
+        lv_area_t a = {bar_x(t), TAB_Y, bar_x(t) + bar_w(t) - 1, TAB_Y + TAB_H - 1};
+        lv_obj_invalidate_area(view, &a);
+    } else {
+        lv_obj_invalidate(view);
+    }
+}
+
+void lvc_tabs_draw(lv_layer_t *l, const lvc_tabs *t, int off) {
+    int y = tab_y(), bw = bar_w(t), bx = bar_x(t), w = TAB_W, x0 = bx + TAB_IN, k;
+    lv_area_t sa = {bx - 16, y - 16, bx + bw - 1 + 16, y + TAB_H - 1 + 20}, in;
+    if (tb.pos >= 256 || !lv_area_intersect(&in, &l->_clip_area, &sa)) return;
+    if (tab_cache_valid(t, off)) {
+        lvu_put_glass_cached(l, bx, y, bw, TAB_H, TAB_H / 2, 16, 4, lvu_host.light ? 28 : 64, &tb.dsc);
+    } else {
+        tb.cache_ok = 0; /* lvu_put_glass_2x overwrites tb.buf before any capture */
+        if (lvu_put_glass_2x(l, bx, y, bw, TAB_H, TAB_H / 2, lvu_host.light ? 218 : 188, 0, 255, 16, 4,
+                             lvu_host.light ? 28 : 64, tab_ensure_buf(bw) ? tb.buf : NULL, &tb.dsc, !tb.pos)) {
+            tb.cache_ok = 1;
+            tb.cache_n = t->n;
+            tb.cache_off = off;
+            tb.cache_light = lvu_host.light;
+            tb.cache_tinted = lvu_host.tinted;
+            tb.cache_accent = lvu_pal.accent;
+        }
+    }
     lvu_put_fill(l, x0 + (tb.at < 0 ? t->at * 256 : tb.pill) * w / 256, y + TAB_IN, w, TAB_H - 2 * TAB_IN,
                  lvu_pal.pair_down, 255, TAB_H / 2 - TAB_IN);
     for (k = 0; k < t->n; ++k) {
@@ -85,7 +141,8 @@ int lvc_tabs_step(unsigned dt, const lvc_tabs *t, int off, int end) {
         int d = to - tb.pill, go = d * (int)LV_MIN(dt, 60) / 60;
         tb.pill = LV_ABS(d) < 6 || !go ? to : tb.pill + go;
     }
-    return tb.pos != pos || tb.pill != pill;
+    if (tb.pos != pos) return 1;
+    return tb.pill != pill ? 2 : 0;
 }
 
 int lvc_tabs_moving(void) { return tb.pos != (tb.away ? 256 : 0) || (tb.at >= 0 && tb.pill != tb.at * 256); }

@@ -150,7 +150,7 @@ can update without interrupting a press. Step buttons require release on the sam
   Folder Picker (`lvlupick_open`) and Cover/Lyrics/Artist Photo search (`lvonlineart_open*`).
 - **TIDAL (`patch/lvtdhome.c`, `patch/lvtdartist.c`, `patch/lvtdauth.c`, `patch/lvgl/lvcard_tiles.c`)**: status line, cover shelf, tiles, chips, sign-in
   hero. The bar that switches the home's views (`lvc_model.tabs`, `patch/lvgl/lvcard_tabs.c`) is the glass of Home's
-  mini player (`lvu_put_bar_glass`), only as wide as its words need; beside it the page takes the touch. It leaves on the way down and is back on the way up. The shelf is an `lvu_scroll` with `across` set, so it moves as the lists do. An artist's page
+  mini player (`lvu_put_glass_2x`), only as wide as its words need; beside it the page takes the touch. It leaves on the way down and is back on the way up. The shelf is an `lvu_scroll` with `across` set, so it moves as the lists do. An artist's page
   has its photo blurred behind it (`lvc_model.photo`); another photo needs another buffer or a new page.
 - **Wi-Fi, Bluetooth, Subsonic & EQ (`patch/lvwifi.c`, `patch/lvbt.c`, `patch/lvndsrv.c`, `patch/lvpeq.c`,
   `patch/lvgl/lvpeq_draw.c`)**: single-window suites with scan spinners, `lvkb` forms, live PEQ curve

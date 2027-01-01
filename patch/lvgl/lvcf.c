@@ -17,6 +17,7 @@
 #define CFV_CANCEL_H 42
 #define CFV_CANCEL_X ((LVU_W - CFV_CANCEL_W) / 2)
 #define CFV_CANCEL_Y 248
+#define CFV_BUB_HW (SG_BUBBLE >> 1)
 
 static const unsigned char cfv_bell_tab[49] = {
     255, 226, 199, 176, 155, 137, 121, 107, 94, 83, 73, 65, 57, 50, 44, 39, 35, 31, 27, 24, 21, 19, 16, 14, 13,
@@ -42,7 +43,26 @@ static struct {
     int last_bub_small;
     int roll_on;
     char title_fit[96];
+    /* Cached SG_BUBBLE x SG_BUBBLE composited scrub bubble glass + 2x2 blur scratch. */
+    unsigned *bub_buf;
+    lv_image_dsc_t bub_dsc;
+    int bub_cache_ok, bub_cache_c, bub_cache_frac, bub_cache_by, bub_cache_light, bub_cache_tinted;
+    unsigned bub_cache_accent;
 } cfv;
+
+void lvcf_reset(void) {
+    if (cfv.bub_buf) lvu_host.release(cfv.bub_buf);
+    cfv.bub_buf = NULL;
+    cfv.bub_cache_ok = 0;
+}
+
+static int cfv_bub_ensure_buf(void) {
+    if (cfv.bub_buf) return 1;
+    cfv.bub_buf = lvu_host.alloc((unsigned)(SG_BUBBLE * SG_BUBBLE + 2 * CFV_BUB_HW * CFV_BUB_HW) * 4u);
+    if (!cfv.bub_buf) return 0;
+    lvu_image_dsc(&cfv.bub_dsc, SG_BUBBLE, SG_BUBBLE, cfv.bub_buf, 0);
+    return 1;
+}
 
 static int cfv_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int cfv_fdiv(int a, int b) { return a / b - (a % b < 0); }
@@ -268,8 +288,27 @@ static void cfv_on_draw(lv_layer_t *l) {
                 if (*bub) {
                     int bx = (LVU_W - SG_BUBBLE) / 2;
                     int by = CF_COVER_Y + CF_TOP + (ART_SIZE - SG_BUBBLE) / 2 + (256 - pop) * 8 / 256;
-                    lvu_put_glass(l, bx, by, SG_BUBBLE, SG_BUBBLE, CFL_BUBBLE_R, 232 * pop / 256, 0,
-                                  pop > 24 ? LV_MAX(2, 10 * pop / 256) : 0, 14, 4, 34 * pop / 256);
+                    int blur_opa = pop > 24 ? pop * 255 / 256 : 0;
+                    if (cfv.bub_cache_ok && cfv.bub_buf && pop == 256 && lvu_alpha == 255 && !lvu_freeze_active() &&
+                        cfv.bub_cache_c == c && cfv.bub_cache_frac == frac && cfv.bub_cache_by == by &&
+                        cfv.bub_cache_light == lvu_host.light && cfv.bub_cache_tinted == lvu_host.tinted &&
+                        cfv.bub_cache_accent == lvu_pal.accent) {
+                        lvu_put_glass_cached(l, bx, by, SG_BUBBLE, SG_BUBBLE, CFL_BUBBLE_R, 14, 4, 34, &cfv.bub_dsc);
+                    } else {
+                        cfv.bub_cache_ok = 0; /* lvu_put_glass_2x overwrites cfv.bub_buf before any capture */
+                        if (lvu_put_glass_2x(l, bx, by, SG_BUBBLE, SG_BUBBLE, CFL_BUBBLE_R, 232 * pop / 256, 0,
+                                             blur_opa, 14, 4, 34 * pop / 256,
+                                             blur_opa > 0 && cfv_bub_ensure_buf() ? cfv.bub_buf : NULL, &cfv.bub_dsc,
+                                             pop == 256)) {
+                            cfv.bub_cache_ok = 1;
+                            cfv.bub_cache_c = c;
+                            cfv.bub_cache_frac = frac;
+                            cfv.bub_cache_by = by;
+                            cfv.bub_cache_light = lvu_host.light;
+                            cfv.bub_cache_tinted = lvu_host.tinted;
+                            cfv.bub_cache_accent = lvu_pal.accent;
+                        }
+                    }
                     lvu_put_text(l, bub, bx, by, SG_BUBBLE, SG_BUBBLE, bsmall ? SG_BUBBLE_PX_YEAR : SG_BUBBLE_PX,
                                  ((unsigned)fade << 24) | lvu_pal.text, LV_TEXT_ALIGN_CENTER, 1);
                 }
@@ -418,12 +457,14 @@ static void cfv_on_root(lv_event_t *e) {
 
 /* View lifecycle & public API. */
 void lvcf_give(const lvcf_model *m) {
+    lvcf_reset();
     lv_memzero(&cfv, sizeof cfv);
     cfv.m = m;
 }
 
 static void cfv_build(void) {
     const lvcf_model *m = cfv.m;
+    lvcf_reset();
     lv_memzero(&cfv, sizeof cfv);
     cfv.m = m;
     cfv.val = m && m->count > 0 ? cfv_clamp(m->start, 0, m->count - 1) : 0;
@@ -491,6 +532,7 @@ void lvcf_reload(int album, int rebuild_nav) {
     lv_anim_delete(&cfv.scrub_pop, NULL);
     cfv.snapping = 0, cfv.off = 0, cfv.scrub = 0, cfv.scrub_pop = 0, cfv.scrub_has_x = 0;
     cfv.last_bub[0] = cfv.last_cnt[0] = 0, cfv.last_bub_small = 0;
+    cfv.bub_cache_ok = 0;
     if (album >= 0 && cfv.m->count > 0) cfv.val = cfv_clamp(album, 0, cfv.m->count - 1);
     if (rebuild_nav) cfv_rebuild_nav();
     cfv_sync_captions();
@@ -499,6 +541,7 @@ void lvcf_reload(int album, int rebuild_nav) {
 
 void lvcf_redraw(void) {
     if (!lvu_indev || lvu_host.view != &lvcf_view || !cfv.root) return;
+    cfv.bub_cache_ok = 0;
     cfv_sync_captions();
     lv_obj_invalidate(cfv.root);
 }

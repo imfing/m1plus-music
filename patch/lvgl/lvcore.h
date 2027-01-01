@@ -98,9 +98,15 @@ void lvu_put_text(lv_layer_t *l, const char *t, int x, int y, int w, int h, unsi
                   lv_text_align_t align, int lines); /* one line is centred in h; the colour's top byte: transparency */
 void lvu_put_fill(lv_layer_t *l, int x, int y, int w, int h, unsigned colour, int opa, int radius);
 void lvu_put_top_fade(lv_layer_t *l, int y, int h, unsigned rgb, int off, int max_opa);
-void lvu_put_bar_glass(lv_layer_t *l, int x, int y, int w, int h, int lit); /* the mini player's glass */
 void lvu_put_glass(lv_layer_t *l, int x, int y, int w, int h, int radius, int opa, int pressed, int blur, int shadow_w,
                    int shadow_y, int shadow_opa);
+/* Liquid Glass using 2x2 downsampled separable box blur (lvu_blur_2x) instead of full-res lv_draw_blur.
+ * `buf` holds w*h + 2*(w/2)*(h/2) pixels; `dsc` points at (w, h, buf). Returns 1 when `capture` saved the composited
+ * pill back into `buf` for lvu_put_glass_cached. Falls back to lvu_put_glass when frozen or without a draw_buf. */
+int lvu_put_glass_2x(lv_layer_t *l, int x, int y, int w, int h, int radius, int opa, int pressed, int blur_opa,
+                     int shadow_w, int shadow_y, int shadow_opa, unsigned *buf, const lv_image_dsc_t *dsc, int capture);
+void lvu_put_glass_cached(lv_layer_t *l, int x, int y, int w, int h, int radius, int shadow_w, int shadow_y,
+                          int shadow_opa, const lv_image_dsc_t *dsc);
 extern int lvu_alpha; /* 0..255 global opacity multiplier for lvu_put_* during hero morph */
 extern int lvu_morph_accepted, lvu_morph_closed;
 /* A page that comes out of a picture of the one below (lvu_host.morph), p from 0 to 1: its ground is solid at MORPH_SOLID, its
@@ -237,6 +243,7 @@ void lvu_freeze_drop(const void *owner);
 void lvu_blur_2x(unsigned *dst, const unsigned *fb, int pitch, int fb_w, int fb_h, int x, int y, int w, int h,
                  unsigned *a, unsigned *b);
 void lve_reset(void);
+void lvcf_reset(void);
 void lvc_update_sync(const lvc_update_data *d, lv_obj_t *after);
 
 /* For the rows above Now Playing: the Queue drawn there too, and hero cover morph between them. */
@@ -287,11 +294,14 @@ int lvc_tiles_moving(void);
 int lvc_tiles_box(const lvc_item *it, int sub, int *x, int *y, int *side, int *card);
 int lvc_morphing(void); /* the artist's photo is on its way: the page draws it */
 void lvc_tabs_reset(void); /* patch/lvgl/lvcard_tabs.c */
-void lvc_tabs_draw(lv_layer_t *l, const lvc_tabs *t);
+void lvc_tabs_invalidate(void);
+int lvc_tabs_cache_only(const lv_layer_t *l, const lvc_tabs *t, int off);
+void lvc_tabs_dirty(lv_obj_t *view, const lvc_tabs *t, int off);
+void lvc_tabs_draw(lv_layer_t *l, const lvc_tabs *t, int off);
 /* A contact's event; 0: not the bar's. LVC_TABS_HIT + k: tab k was tapped. */
 #define LVC_TABS_HIT 2
 int lvc_tabs_touch(int kind, int x, int y, const lvc_tabs *t);
-int lvc_tabs_step(unsigned dt, const lvc_tabs *t, int off, int end); /* 1: draw again */
+int lvc_tabs_step(unsigned dt, const lvc_tabs *t, int off, int end); /* 1: bar moved; 2: pill only */
 int lvc_tabs_moving(void);
 void lvc_tabs_box(const lvc_tabs *t, int *x, int *y, int *w, int *h); /* on the screen; w 0: it has left */
 int lvc_tabs_reach(lv_area_t *a); /* a box to draw again takes the whole bar in when it touches it: it is blurred */

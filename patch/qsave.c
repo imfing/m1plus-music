@@ -35,6 +35,7 @@
 #include "entries.h"
 #include "podcasts.h"
 #include "books.h"
+#include "lvhost.h"
 #include "qsave.h"
 
 extern int stock_memory_trampoline(void *out);
@@ -66,6 +67,8 @@ static struct {
     unsigned char save_failed; /* last write failed: retry after QSAVE_RETRY_MS */
     unsigned char have_sum; /* saved_sum matches a snapshot written (or restored) on disk */
     unsigned char resume_wait; /* boot restore succeeded: keep resume_elapsed until player reports > 0 */
+    unsigned char pend; /* tick-driven save deferred while UI is actively moving */
+    unsigned defer_ms; /* first tick a card write was deferred while m1_screen_lit() && lvh_busy() */
     unsigned dirty_at; /* time_now_ms when dirty was first seen on a tick */
     unsigned chg_at; /* time_now_ms when chg_pos was first seen */
     int chg_pos; /* raw play position awaiting the track-change debounce (-1: none) */
@@ -183,6 +186,7 @@ static void qsave_save(void) {
     unsigned now;
 
     if (!qsave_enabled() || rd_running() || airplayGetFlag() == 2) return;
+    qs.pend = 0;
     if (!m1_card_mounted()) { /* USB mode / no card: no buffer, retry later */
         qs.stamp = time_now_ms();
         qs.save_failed = 1;
@@ -383,11 +387,35 @@ static int qs_queue_changed(void) {
     return !qs.have_sum || h != qs.saved_qhash;
 }
 
+#define QS_DEFER_MS 5000u
+
+static int qs_ui_busy(unsigned now) {
+    if (!m1_screen_lit() || !lvh_busy()) {
+        qs.defer_ms = 0;
+        return 0;
+    }
+    if (!qs.defer_ms) {
+        qs.defer_ms = now ? now : 1u;
+        return 1;
+    }
+    return (unsigned)(now - qs.defer_ms) < QS_DEFER_MS;
+}
+
+static void qs_try_save(unsigned now) {
+    if (qs_ui_busy(now)) {
+        qs.pend = 1;
+        return;
+    }
+    qs.pend = 0;
+    qsave_save();
+}
+
 void qsave_tick(void) {
     unsigned now;
     int sec = 0, total = 0, status, pos;
     if (!qsave_enabled() || rd_running() || airplayGetFlag() == 2) return;
     now = time_now_ms();
+    if (qs.defer_ms && (!m1_screen_lit() || !lvh_busy())) qs.defer_ms = 0;
     if (qs.dirty) {
         if (!qs.dirty_set) {
             qs.dirty_at = now;
@@ -396,18 +424,20 @@ void qsave_tick(void) {
         }
         if (qs.save_failed && now - qs.stamp < QSAVE_RETRY_MS) return;
         if (!qs.save_failed && now - qs.dirty_at < QSAVE_DIRTY_MS) return;
-        qsave_save();
+        qs_try_save(now);
         return;
     }
     if (qs.save_failed) {
         if (now - qs.stamp < QSAVE_RETRY_MS) return;
-        qsave_save();
+        qs_try_save(now);
         return;
     }
-    if (now - qs.poll_stamp < QSAVE_POLL_MS) return;
+    if (!qs.pend && now - qs.poll_stamp < QSAVE_POLL_MS) return;
+    if (qs.pend && qs_ui_busy(now)) return;
+    qs.pend = 0;
     qs.poll_stamp = now;
     if (qs_queue_changed()) {
-        qsave_save();
+        qs_try_save(now);
         return;
     }
     if (!qs.have_sum) return;
@@ -422,19 +452,21 @@ void qsave_tick(void) {
             qs.chg_at = now;
             return;
         }
-        if (now - qs.chg_at >= QSAVE_POS_MS) qsave_save();
+        if (now - qs.chg_at >= QSAVE_POS_MS) qs_try_save(now);
         return;
     }
     qs.chg_pos = -1;
     if (status == 2) {
-        if (now - qs.stamp >= QSAVE_PLAY_MS || (unsigned)(sec - qs.saved_elapsed) > 35u) qsave_save();
+        if (now - qs.stamp >= QSAVE_PLAY_MS || (unsigned)(sec - qs.saved_elapsed) > 35u) qs_try_save(now);
     } else if (status == 3 && sec != qs.saved_elapsed && now - qs.stamp >= QSAVE_POS_MS) {
-        qsave_save();
+        qs_try_save(now);
     }
 }
 
 void qsave_flush(void) {
     if (!qsave_enabled() || home_off()) return;
+    qs.pend = 0;
+    qs.defer_ms = 0;
     qsave_save();
 }
 

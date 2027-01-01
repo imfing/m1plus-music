@@ -15,7 +15,9 @@ Mix, podcasts and the rest) survive restarts, Auto-Shutdown, Standby power loss 
 ## When saved
 
 - Queue mutators mark it dirty; the status-bar tick (`bp_capacity`, UI thread, synchronous writes) writes after
-  `QSAVE_DIRTY_MS`. A 5 s hash check catches unhooked stock edits (More sheet Delete).
+  `QSAVE_DIRTY_MS`. A 5 s hash check catches unhooked stock edits (More sheet Delete). Tick-driven writes defer while
+  the screen is lit and an LVGL page is actively moving (`m1_screen_lit() && lvh_busy()`, capped at `QS_DEFER_MS`) and
+  flush on the next idle tick.
 - A track change writes only the checkpoint, after the position is stable (`QSAVE_POS_MS`, so holding Next writes
   nothing); so does steady playback every 30 s.
 - A write is skipped while the card is unmounted (USB) and retried (`QSAVE_RETRY_MS`).
