@@ -452,15 +452,20 @@ static unsigned se_song_key(void *rec, unsigned *key, unsigned *pn, int py, int 
     return se_cat_ex(cc_str(rec, REC_ALBUM), key, n, SE_KEY, py, seen);
 }
 
-static unsigned se_key(void *rec, int kind, unsigned *key, unsigned *pn, int py) {
+static unsigned se_key_ex(void *rec, int kind, unsigned *key, unsigned *pn, int py, int *seen) {
     unsigned n;
-    if (kind == SE_ARTIST || kind == SE_PLAYLIST) return *pn = se_cat(cc_str(rec, REC_TITLE), key, 0, SE_KEY, py);
+    if (kind == SE_ARTIST || kind == SE_PLAYLIST)
+        return *pn = se_cat_ex(cc_str(rec, REC_TITLE), key, 0, SE_KEY, py, seen);
     if (kind == SE_ALBUM) {
         const char *al = cc_str(rec, REC_ALBUM);
-        n = *pn = se_cat(*al ? al : cc_str(rec, REC_TITLE), key, 0, SE_KEY, py);
-        return se_cat(cc_str(rec, REC_ARTIST), key, n, SE_KEY, py);
+        n = *pn = se_cat_ex(*al ? al : cc_str(rec, REC_TITLE), key, 0, SE_KEY, py, seen);
+        return se_cat_ex(cc_str(rec, REC_ARTIST), key, n, SE_KEY, py, seen);
     }
-    return se_song_key(rec, key, pn, py, &se.seen);
+    return se_song_key(rec, key, pn, py, seen);
+}
+
+static unsigned se_key(void *rec, int kind, unsigned *key, unsigned *pn, int py) {
+    return se_key_ex(rec, kind, key, pn, py, &se.seen);
 }
 
 /* Titles: the same folding, terms and initials for a list of titles that is not the library (the Podcasts page's search inside one show, patch/pcfind.c / patch/lvpods.c). The state is this file's `se`, so
@@ -578,16 +583,20 @@ static int se_filter_test(const search_filter_t *f, const unsigned *key, unsigne
     return 1;
 }
 
-int search_filter_song(const search_filter_t *f, void *rec) {
+static int se_filter_rec(const search_filter_t *f, void *rec, int kind) {
     unsigned key[SE_KEY + 2], n, pn;
     int seen = 0;
     if (!f || !f->nterms || !rec) return 0;
-    n = se_song_key(rec, key, &pn, 0, &seen);
+    n = se_key_ex(rec, kind, key, &pn, 0, &seen);
     if (se_filter_test(f, key, n)) return 1;
     if (!f->py || !seen) return 0;
-    n = se_song_key(rec, key, &pn, 1, &seen);
+    n = se_key_ex(rec, kind, key, &pn, 1, &seen);
     return se_filter_test(f, key, n);
 }
+
+int search_filter_song(const search_filter_t *f, void *rec) { return se_filter_rec(f, rec, SE_SONG); }
+int search_filter_album(const search_filter_t *f, void *rec) { return se_filter_rec(f, rec, SE_ALBUM); }
+int search_filter_name(const search_filter_t *f, void *rec) { return se_filter_rec(f, rec, SE_ARTIST); }
 
 /* The library: read once (step-by-step on idle ticks or finished on demand), searched in memory */
 static void se_free_data(void) {
@@ -775,10 +784,22 @@ static void se_build(void) {
     unsigned j;
     se.nrows = 0;
     if (se.chip == CH_TOP) {
-        for (t = 0; t < 3; ++t)
-            for (o = 0; o < SE_KINDS; ++o)
-                for (j = 0, k = se_top_order[o]; j < se.nc[k] && se.nrows < SE_CAP_TOP; ++j)
-                    if (se.sc[k][j] == t) se_add(k, se.cand[k][j]);
+        if (se.src) {
+            /* Remote hits share one tier; interleave across types in server order so one type cannot fill the page. */
+            for (j = 0; se.nrows < SE_CAP_TOP; ++j) {
+                int any = 0;
+                for (o = 0; o < SE_KINDS && se.nrows < SE_CAP_TOP; ++o) {
+                    k = se_top_order[o];
+                    if (j < se.nc[k]) se_add(k, se.cand[k][j]), any = 1;
+                }
+                if (!any) break;
+            }
+        } else {
+            for (t = 0; t < 3; ++t)
+                for (o = 0; o < SE_KINDS; ++o)
+                    for (j = 0, k = se_top_order[o]; j < se.nc[k] && se.nrows < SE_CAP_TOP; ++j)
+                        if (se.sc[k][j] == t) se_add(k, se.cand[k][j]);
+        }
     } else {
         k = se_chip_kind[se.chip], cap = (int)se_cap[k];
         for (t = 0; t < 3; ++t)

@@ -1,7 +1,9 @@
 /* What the pages with a list drawn by LVGL share on the stock side (patch/lvlists.c, docs/modules/lvgl.md): the
  * pictures of the items near the view, the worker that makes missing cover files, and the pages over a list. */
 #pragma once
+#include "keyboard.h"
 #include "lvhost.h"
+#include "search.h"
 #include "selmode.h"
 
 #define LVS_TILES 48 /* the most tiles a list has */
@@ -82,3 +84,28 @@ void lvs_select(lvl_model *m, lvs_head *h, const m1_sel_t *s, int grips, int don
 
 /* A choice's words in the UI's language. */
 #define LVS_CHOICE(word, glyph, i, ticks, line) {TR(word), (const char *)0, glyph, i, ticks, line, 0, 0}
+
+/* In-list search (pull-down local filter over a loaded collection): shared by Albums, Artists and Playlists. */
+enum { LVS_FIND_ALBUM = 0, LVS_FIND_NAME = 1 };
+
+typedef struct {
+    lvk_cfg kb;
+    search_filter_t filt;
+    lvu_nav nav[2];
+    int on, off, woke, was_shown;
+    unsigned *rows, cap, n;
+    int nterms;
+    char q[KB_MAX + 1], saved[KB_MAX + 1];
+} lvs_find_t;
+
+void lvs_find_close(lvs_find_t *f);
+void lvs_find_hold(lvs_find_t *f, void *list, unsigned count, int kind);
+int lvs_find_match(lvs_find_t *f, void *list, const unsigned *order, unsigned count, int kind);
+int lvs_find_idx(const lvs_find_t *f, int item);
+int lvs_find_enter(lvs_find_t *f, lvl_model *m, lvs_t *art, void *list, unsigned count, int kind,
+                   const char *placeholder, int back_ask);
+void lvs_find_change(lvs_find_t *f, lvl_model *m, lvs_t *art, void *list, const unsigned *order, unsigned count,
+                     int kind, const char *empty);
+void lvs_find_suspend(lvs_find_t *f);
+void lvs_find_wake(lvs_find_t *f);
+void lvs_find_front(lvs_find_t *f);

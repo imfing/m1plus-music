@@ -32,11 +32,13 @@ enum {
     LVQ_EXPORT,
     LVQ_DELETE,
     LVQ_SEARCH,
+    LVQ_FIND,
     LVQ_PL_REN,
     LVQ_PL_DEL,
     LVQ_ROW = 32
 };
 #define LVQ_ACTIONS LVL_OWN /* the navbar's list-plus button */
+#define LVQ_NAV_BACK (LVL_OWN + 1)
 #define LVQ_MISS 2 /* read, but an album had no cover file: read again when the page is back */
 
 /* What is known of a playlist, by its place in the stock list. */
@@ -54,6 +56,9 @@ static struct {
     lvq_info *info;
     lvl_model m;
     lvs_t art;
+    int count; /* unfiltered count of lvq.pls / lvq.info */
+    const char *empty; /* normal empty string when not filtering */
+    lvs_find_t sf; /* in-collection local search (TIDAL Collection -> Playlists) */
     int list, sort, rev;
     int have; /* sig is the database's state as the list was read */
     unsigned sig[PL_SIG], msig[3];
@@ -75,7 +80,13 @@ static struct {
 static const lib_src_t *lvq_want __attribute__((section(".scratch")));
 static void *lvq_want_scope __attribute__((section(".scratch"))); /* the caller's row */
 
-static int lvq_slot(int item) { return lvq.order ? (int)lvq.order[item] : item; }
+static int lvq_td_col(void) { return lvq.s.src == &lib_td && !lvq.scope; }
+
+static int lvq_slot(int item) {
+    int i = lvs_find_idx(&lvq.sf, item);
+    if (i < 0) return 0;
+    return lvq.order ? (int)lvq.order[i] : i;
+}
 static void *lvq_rec(int item) { return deque_at(lvq.pls, (unsigned)lvq_slot(item)); }
 static int lvq_id(void *rec) { return I(rec, REC_DISC); }
 
@@ -198,7 +209,7 @@ static int lvq_shape(void) {
 
 /* The list and its order. */
 static unsigned *lvq_order(int *unplayed) {
-    return playlists_order(lvq.pls, (unsigned)lvq.m.count, lvq.sort, lvq.rev, unplayed);
+    return playlists_order(lvq.pls, (unsigned)lvq.count, lvq.sort, lvq.rev, unplayed);
 }
 
 /* Another order of the same playlists: what is known of them stays, the pictures are made again. */
@@ -211,8 +222,8 @@ static void lvq_reorder(unsigned *order) {
 
 static int lvq_reordered(const unsigned *order) {
     int i;
-    for (i = 0; i < lvq.m.count; ++i)
-        if ((order ? (int)order[i] : i) != lvq_slot(i)) return 1;
+    for (i = 0; i < lvq.count; ++i)
+        if ((order ? (int)order[i] : i) != (lvq.order ? (int)lvq.order[i] : i)) return 1;
     return 0;
 }
 
@@ -261,6 +272,8 @@ static int lvq_retry(void) {
     return 0;
 }
 
+static void lvq_chrome(void);
+
 /* The server's playlists again. 0: the same ones, their counts and covers too; 1: others. */
 static int lvq_read_src(void) {
     const lib_src_t *src = lvq.s.src;
@@ -272,22 +285,37 @@ static int lvq_read_src(void) {
     if (n > PL_MAX) n = PL_MAX;
     if (!n && src->state) st = src->state(src, LS_PLAYLISTS, scope);
     lvq.m.spin = st == LS_ST_LOADING;
-    lvq.m.empty = TR(ls_empty_key(st, "No playlists"));
-    same = lvq.info && n && n == lvq.m.count && ls_same_list(lvq.pls, (unsigned)n, fresh, (unsigned)n);
+    lvq.empty = lvq.m.empty = TR(ls_empty_key(st, "No playlists"));
+    same = lvq.info && n && n == lvq.count && ls_same_list(lvq.pls, (unsigned)n, fresh, (unsigned)n);
     for (i = 0; same && i < n; ++i)
         same =
             !strcmp(cc_str(deque_at(lvq.pls, (unsigned)i), REC_META), cc_str(deque_at(fresh, (unsigned)i), REC_META));
     if (lvq.pls) deque_destroy(lvq.pls);
     lvq.pls = fresh;
-    if (same) return 0;
+    if (same) {
+        if (lvq.sf.on && lvq.sf.nterms) lvq.m.empty = TR("No results");
+        return 0;
+    }
     free(lvq.info);
     lvq.info = n ? calloc((unsigned)n, sizeof *lvq.info) : (lvq_info *)0;
-    lvq.m.count = lvq.art.count = lvq.info ? n : 0;
+    lvq.count = lvq.info ? n : 0;
     lvq.rev = lvq.sort ? 0 : lvq.rev, lvq.sort = 0; /* (Title alone) */
-    lvq_reorder(scope ? (unsigned *)0 : playlists_order(lvq.pls, (unsigned)lvq.m.count, 0, lvq.rev, &unplayed));
+    lvq_reorder(scope ? (unsigned *)0 : playlists_order(lvq.pls, (unsigned)lvq.count, 0, lvq.rev, &unplayed));
+    if (lvq.sf.on && !lvq.count) {
+        lvs_find_close(&lvq.sf);
+        lvq.m.kb = (const lvk_cfg *)0, lvq.m.can_edge_pop = 0, lvq.m.head = LVL_TITLE;
+        lvq.m.empty = lvq.empty;
+    }
+    if (lvq.sf.on) {
+        lvs_find_hold(&lvq.sf, lvq.pls, (unsigned)lvq.count, LVS_FIND_NAME);
+        lvq.m.count = lvq.art.count = lvs_find_match(&lvq.sf, lvq.pls, lvq.order, (unsigned)lvq.count, LVS_FIND_NAME);
+        lvq.m.empty = lvq.sf.nterms ? TR("No results") : lvq.empty;
+    } else {
+        lvq.m.count = lvq.art.count = lvq.count;
+        lvq_chrome();
+    }
     return 1;
 }
-static void lvq_chrome(void);
 
 /* Reads the stock list. 0: the same rows where they were; 1: other rows; 2: another order. */
 static int lvq_read(void) {
@@ -297,7 +325,7 @@ static int lvq_read(void) {
     void *fresh = playlists_stock_list();
     n = fresh ? (int)deque_size(fresh) : 0;
     if (n > PL_MAX) n = PL_MAX;
-    same = have && lvq.have && lvq.info && n == lvq.m.count && playlists_same(lvq.pls, fresh, (unsigned)n);
+    same = have && lvq.have && lvq.info && n == lvq.count && playlists_same(lvq.pls, fresh, (unsigned)n);
     for (i = 0; same && i < PL_SIG; ++i) same = sig[i] == lvq.sig[i];
     if (lvq.pls) deque_destroy(lvq.pls);
     lvq.pls = fresh, lvq.have = have;
@@ -315,7 +343,7 @@ static int lvq_read(void) {
         }
         free(lvq.info);
         lvq.info = n ? calloc((unsigned)n, sizeof *lvq.info) : (lvq_info *)0;
-        lvq.m.count = lvq.art.count = lvq.info ? n : 0;
+        lvq.count = lvq.m.count = lvq.art.count = lvq.info ? n : 0;
         lvq_reorder(lvq_order(&unplayed));
         return turned ? 2 : 1;
     }
@@ -331,8 +359,10 @@ static int lvq_read(void) {
 }
 
 static void lvq_refresh(void) {
-    int r = lvq_read();
-    if (r)
+    int was_find = lvq.sf.on, r = lvq_read();
+    if (was_find && !lvq.sf.on)
+        lvl_again_slide(&lvq.m, 0, -1);
+    else if (r)
         lvl_changed(r == 1);
     else
         lvl_redraw();
@@ -355,15 +385,42 @@ static const lvu_nav lvq_src_nav[3] = {{7, 44, LVU_BACK, "ah_nav_back", "ah_nav_
 static void lvq_chrome(void) {
     static const lvl_tool one = LVS_ONE;
     memset(lvq.m.bar, 0, sizeof lvq.m.bar);
+    if (lvq.sf.on) {
+        lvq.m.select = lvq.m.bar_on = 0, lvq.m.seltitle = lvq.m.selall = (const char *)0;
+        lvq.m.nav = lvq.sf.nav, lvq.m.nnav = 2, lvq.m.title_end = 260, lvq.m.tail = LVL_CHEVRON;
+        lvq.m.search = (const char *)0, lvq.m.search_id = 0;
+        return;
+    }
     if (lvq.selecting) {
         lvs_select(&lvq.m, &lvq.head, &lvq.sel, 0, 0);
         lvq.m.bar[0] = one, lvq.m.bar_on = lvq.sel.nsel != 0, lvq.m.tail = LVL_BARE;
+        lvq.m.search = (const char *)0, lvq.m.search_id = 0;
     } else {
         lvq.m.select = lvq.m.bar_on = 0, lvq.m.seltitle = lvq.m.selall = (const char *)0;
         lvq.m.nav = lvq_nav, lvq.m.nnav = 4, lvq.m.title_end = NAV_CF_X, lvq.m.tail = LVL_CHEVRON;
         if (lvq.s.src && !(ls_pl(lvq.s.src) && !lvq.scope))
             lvq.m.nav = lvq_src_nav, lvq.m.nnav = 3, lvq.m.title_end = NAV_VIEW_X;
+        if (lvq_td_col())
+            lvq.m.search = lvq.count ? TR("Search") : (const char *)0, lvq.m.search_id = LVQ_FIND;
+        else if (!lvq.s.src || (!lvq.scope && (lvq.s.src->caps & LS_CAP_SEARCH_PLAYLISTS)))
+            lvq.m.search = TR("Search"), lvq.m.search_id = LVQ_SEARCH;
+        else
+            lvq.m.search = (const char *)0, lvq.m.search_id = 0;
     }
+}
+
+static void lvq_find_leave(void) {
+    int off;
+    if (!lvq.sf.on) return;
+    off = lvq.sf.off;
+    lvs_find_close(&lvq.sf);
+    lvq.m.kb = (const lvk_cfg *)0, lvq.m.can_edge_pop = 0, lvq.m.head = LVL_TITLE;
+    lvq.m.empty = lvq.empty;
+    lvq.m.count = lvq.art.count = lvq.count;
+    lvq_chrome();
+    lvq.mos.making = 0;
+    lvs_empty(&lvq.art);
+    lvl_again_slide(&lvq.m, off, -1);
 }
 
 static void lvq_select(int on) {
@@ -566,7 +623,11 @@ static void lvq_pick(int id) {
         }
     } else if (id == LVQ_IMPORT || id == LVQ_EXPORT)
         lvq_dialog(id == LVQ_EXPORT);
-    else if (id == LVQ_SEARCH) {
+    else if (id == LVQ_FIND) {
+        lvq.mos.making = 0;
+        lvs_find_enter(&lvq.sf, &lvq.m, &lvq.art, lvq.pls, (unsigned)lvq.count, LVS_FIND_NAME, TR("Search"),
+                       LVQ_NAV_BACK);
+    } else if (id == LVQ_SEARCH) {
         if (lvq.s.src)
             search_open_src_in(lvq.s.src, SEARCH_PLAYLISTS);
         else if (search_open_in(SEARCH_PLAYLISTS) < 0)
@@ -602,6 +663,7 @@ static void lvq_act(int what, int arg) {
     case LVL_OPEN:
         if (item) {
             int x, y, side;
+            if (lvq.sf.on && lvkb_shown()) lvkb_show(0);
             if (lvl_item_box(arg, &x, &y, &side)) lvh_morph_arm(x, y, side);
             if (lvq.s.src)
                 lvq_open_src(lvq_rec(arg));
@@ -627,6 +689,18 @@ static void lvq_act(int what, int arg) {
         break;
     case LVL_BAR:
         if (lvq.selecting) lvq_delete();
+        break;
+    case LVQ_NAV_BACK:
+        lvq_find_leave();
+        break;
+    case LVK_CHANGE:
+        lvq.mos.making = 0;
+        lvs_find_change(&lvq.sf, &lvq.m, &lvq.art, lvq.pls, lvq.order, (unsigned)lvq.count, LVS_FIND_NAME, lvq.empty);
+        break;
+    case LVK_GO:
+        if (lvq.sf.on) lvkb_show(0);
+        break;
+    case LVK_HIDE:
         break;
     default:
         lvp_act(what, arg);
@@ -660,6 +734,7 @@ static int lvq_work(void) {
 }
 
 static void lvq_front(void) {
+    lvs_find_front(&lvq.sf);
     if (lvs_layers_front()) {
         lvq.stale = 1;
         return;
@@ -681,10 +756,16 @@ static int lvq_menu(void) {
     return 0;
 }
 
-static void lvq_suspend(void) { lvq.off = lvl_off(); }
+static lvh_park_mode lvq_park(void) { return lvq.sf.on ? LVH_PARK_INTERNAL : LVH_PARK_READY; }
+
+static void lvq_suspend(void) {
+    lvq.off = lvl_off();
+    lvs_find_suspend(&lvq.sf);
+}
 
 static void lvq_wake(void) {
     lvq.mos.making = 0;
+    lvs_find_wake(&lvq.sf);
     lvl_give(&lvq.m, lvq.off);
 }
 
@@ -696,6 +777,7 @@ static int lvq_log(char *line, unsigned size, int part) {
 
 static void lvq_end(void) {
     playlists_over_end();
+    lvs_find_close(&lvq.sf);
     lvs_free(&lvq.art);
     lvt_end(lvq.win);
     lsrc_end(&lvq.s);
@@ -722,9 +804,7 @@ static int lvq_begin(void *win) {
     lvq_read();
     lvq.m.cover = lvq_cover, lvq.m.item = lvq_item;
     lvq.m.title = lvq.scope ? cc_str(deque_at(lvq.scope, 0), REC_TITLE) : TR("Playlists"), lvq.m.foot = "";
-    if (!lvq.s.src) lvq.m.empty = TR("No playlists");
-    if (!lvq.s.src || (!lvq.scope && (lvq.s.src->caps & LS_CAP_SEARCH_PLAYLISTS)))
-        lvq.m.search = TR("Search"), lvq.m.search_id = LVQ_SEARCH;
+    if (!lvq.s.src) lvq.empty = lvq.m.empty = TR("No playlists");
     lvq.m.mark = lvq_mark;
     lvq_chrome();
     if (!lvq_shape()) return -1;
@@ -746,6 +826,7 @@ static int lvq_open(const lib_src_t *src, void *scope) {
         .end = lvq_end,
         .menu = lvq_menu,
         .dark = lvp_dark,
+        .park = lvq_park,
         .suspend = lvq_suspend,
         .wake = lvq_wake,
         .data = &lvq,

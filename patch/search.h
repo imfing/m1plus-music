@@ -96,8 +96,8 @@ int search_titles_hanzi(const char *title);
 int search_titles_query(const char *text);
 int search_titles_match(const char *title);
 
-/* Reentrant song filter for in-playlist search (patch/lvsongs.c): same folding, multi-field key (title/artist/album)
- * and Pinyin initials as library search, without touching global Search state so it works even over a parked Search page. */
+/* Reentrant record filter for in-list search (patch/lvsongs.c, patch/lvlists.c): same folding, keys and Pinyin initials
+ * as library search, without touching global Search state so it works even over a parked Search page. */
 typedef struct {
     unsigned q[66];
     unsigned toff[8], tlen[8];
@@ -107,6 +107,8 @@ void search_filter_hold(search_filter_t *f);
 void search_filter_close(search_filter_t *f);
 int search_filter_query(search_filter_t *f, const char *text);
 int search_filter_song(const search_filter_t *f, void *rec);
+int search_filter_album(const search_filter_t *f, void *rec);
+int search_filter_name(const search_filter_t *f, void *rec);
 
 /* Shared search engine state for patch/lvsearch.c (no duplicate folding/initials/history logic). */
 int se_chip_count(const lib_src_t *src);

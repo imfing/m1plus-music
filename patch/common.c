@@ -310,7 +310,7 @@ int m1_card_write(const char *dir, const char *path, const void *a, unsigned na,
 unsigned m1_urlenc(char *out, unsigned cap, unsigned used, const char *s) {
     static const char hex[] = "0123456789ABCDEF";
     unsigned i;
-    if (!s) return 0;
+    if (!s || used >= cap) return 0;
     for (i = 0; s[i]; ++i) {
         unsigned c = (unsigned char)s[i];
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' ||
@@ -322,6 +322,7 @@ unsigned m1_urlenc(char *out, unsigned cap, unsigned used, const char *s) {
             out[used++] = '%', out[used++] = hex[c >> 4], out[used++] = hex[c & 15];
         }
     }
+    out[used] = 0;
     return used;
 }
 

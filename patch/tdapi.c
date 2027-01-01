@@ -3107,7 +3107,12 @@ static void td_run_search(td_conf_t *c, sbn_sink_t *sink, const char *fallback_q
         seq = td.search_seq;
         td_unlock();
         if (!cur[0]) return;
-        m1_urlenc(enc, sizeof enc, 0, cur);
+        if (!m1_urlenc(enc, sizeof enc, 0, cur)) {
+            td.search_done = td_hash(cur);
+            td.search_done_seq = seq;
+            td_stat_set(TD_K_SEARCH, "", TD_ST_FAIL, TD_PARSE);
+            return;
+        }
         snprintf(path, sizeof path, "/search/?query=%s&countryCode=%s&types=TRACKS,ALBUMS,ARTISTS,PLAYLISTS&limit=%d",
                  enc, td_cc(c), TD_MAX_SEARCH);
         r = tdn_api(c, (const char *)0, path, (const char *)0, sink, &refreshed);
@@ -3696,10 +3701,13 @@ static void td_run_job(const td_slot_t *s, sbn_sink_t *sink) {
         td_bump();
         break;
     case TD_J_PL_CREATE: {
-        char enc[192], body[240];
+        char enc[TD_TEXT * 3 + 1], body[TD_TEXT * 3 + 32];
         td_playlist_t pl;
         int code = TD_MUT_FAIL;
-        m1_urlenc(enc, sizeof enc, 0, s->term);
+        if (!m1_urlenc(enc, sizeof enc, 0, s->term)) {
+            td_mut_post(code);
+            break;
+        }
         snprintf(path, sizeof path, "/users/%u/playlists?countryCode=%s", c.user_id, td_cc(&c));
         snprintf(body, sizeof body, "title=%s&description=", enc);
         r = tdn_api(&c, "POST", path, body, sink, &refreshed);
@@ -3742,14 +3750,17 @@ static void td_run_job(const td_slot_t *s, sbn_sink_t *sink) {
         break;
     }
     case TD_J_PL_RENAME: {
-        char etag[96], enc[192], body[240];
+        char etag[96], enc[TD_TEXT * 3 + 1], body[TD_TEXT * 3 + 16];
         etag[0] = 0;
         snprintf(path, sizeof path, "/playlists/%s?countryCode=%s", s->id, td_cc(&c));
         r = tdn_api_ex(&c, (const char *)0, path, (const char *)0, (const char *)0, etag, sizeof etag, sink,
                        &refreshed);
         if (refreshed) td_save_conf_from_worker(&c, 1);
         if (r == TD_OK) {
-            m1_urlenc(enc, sizeof enc, 0, s->term);
+            if (!m1_urlenc(enc, sizeof enc, 0, s->term)) {
+                td_mut_post(TD_MUT_FAIL);
+                break;
+            }
             snprintf(body, sizeof body, "title=%s", enc);
             r = tdn_api_ex(&c, "POST", path, body, etag[0] ? etag : "*", (char *)0, 0, sink, &refreshed);
             if (refreshed) td_save_conf_from_worker(&c, 1);

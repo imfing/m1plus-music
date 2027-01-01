@@ -24,11 +24,13 @@
 #include "songops.h"
 #include "lvlists.h"
 #include "lvsrc.h"
+#include "tdsrc.h"
 
 #define LVA_TILES 24 /* the circles of the rows in view and around them */
 
 /* The card's rows, and the sheet's. */
-enum { LVA_SEARCH = 1, LVA_ARTISTS, LVA_ALBUM_ARTISTS, LVA_NAME, LVA_PLAY, LVA_SHUFFLE, LVA_PIN };
+enum { LVA_SEARCH = 1, LVA_FIND, LVA_ARTISTS, LVA_ALBUM_ARTISTS, LVA_NAME, LVA_PLAY, LVA_SHUFFLE, LVA_PIN };
+#define LVA_NAV_BACK LVL_OWN
 
 static struct {
     void *win, *rows, *held, *played; /* rows: our own list; held, played: a deque of one */
@@ -41,6 +43,8 @@ static struct {
     lvl_model m;
     lvs_t art;
     int off; /* where the list stood as another LVGL page came over this one */
+    const char *empty; /* normal empty string when not filtering */
+    lvs_find_t sf; /* in-collection local search (TIDAL Collection -> Artists) */
     lsrc_t s; /* a server's artists: rows is our own copy */
     void *scope; /* optional scoped artist list (e.g. TIDAL Similar Artists) */
     char title[128];
@@ -54,7 +58,13 @@ static const lib_src_t *lva_want_src __attribute__((section(".scratch")));
 static void *lva_want_scope __attribute__((section(".scratch")));
 static const char *lva_want_title __attribute__((section(".scratch")));
 
-static void *lva_rec(int item) { return deque_at(lva.rows, lva.order ? lva.order[item] : (unsigned)item); }
+static int lva_td_col(void) { return lva.s.src == &lib_td && !lva.scope && lva.cls == CLASS_ARTISTS; }
+
+static void *lva_rec(int item) {
+    int i = lvs_find_idx(&lva.sf, item);
+    if (i < 0) return (void *)0;
+    return deque_at(lva.rows, lva.order ? lva.order[i] : (unsigned)i);
+}
 
 static void lva_heading(int s, char out[32]) { out[0] = (char)lva.az.sec_letter[s], out[1] = 0; }
 
@@ -107,7 +117,7 @@ static void *lva_src_list(void) {
     list = lva.s.src->list(lva.s.src, LS_ARTISTS, scope);
     if (!list && lva.s.src->state) st = lva.s.src->state(lva.s.src, LS_ARTISTS, scope);
     lva.m.spin = st == LS_ST_LOADING;
-    lva.m.empty = TR(ls_empty_key(st, "No artists"));
+    lva.empty = lva.m.empty = TR(ls_empty_key(st, "No artists"));
     return list;
 }
 
@@ -121,6 +131,38 @@ static void lva_commit_db(const unsigned db[LIB_DB_SIG], int ok, int tags, int a
     lva.sort_tags = tags;
     lva.artist_type = atype;
     lva.split_mask = smask;
+}
+
+static const lvu_nav lva_nav_std[3] = {{7, 44, LVU_BACK, "ah_nav_back", "ah_nav_back_down"},
+                                       {NAV_VIEW_X, NAV_VIEW_W, LVL_MORE, "pod_nav_more", "pod_nav_more_down"},
+                                       {260, 60, LVL_PLAYER, "ah_nav_play", "ah_nav_play_down"}};
+
+static void lva_set_search(void) {
+    int feed = lva.scope && ls_is_feed(deque_at(lva.scope, 0));
+    if (lva.sf.on)
+        lva.m.search = (const char *)0, lva.m.search_id = 0;
+    else if (lva_td_col())
+        lva.m.search = lva.count ? TR("Search") : (const char *)0, lva.m.search_id = LVA_FIND;
+    else if (!feed && lva.cls == CLASS_ARTISTS && (ls_caps(lva.s.src) & LS_CAP_SEARCH))
+        lva.m.search = TR("Search"), lva.m.search_id = LVA_SEARCH;
+    else
+        lva.m.search = (const char *)0, lva.m.search_id = 0;
+}
+
+static void lva_find_leave(void) {
+    int off;
+    if (!lva.sf.on) return;
+    off = lva.sf.off;
+    lvs_find_close(&lva.sf);
+    lva.m.kb = (const lvk_cfg *)0, lva.m.can_edge_pop = 0, lva.m.head = LVL_TITLE;
+    lva.m.empty = lva.empty;
+    lva.m.nav = lva_nav_std, lva.m.nnav = 3, lva.m.title_end = NAV_VIEW_X;
+    lva.m.count = lva.art.count = (int)lva.count;
+    lva.m.nsec = lva.az.nsec;
+    lva.m.nrail = lva.az.nsec >= 2 && !lva.az.norail ? lva.az.nsec : 0;
+    lva_set_search();
+    lvs_empty(&lva.art);
+    lvl_again_slide(&lva.m, off, -1);
 }
 
 /* The list, with its order and sections. rows: a server's, read already. */
@@ -145,10 +187,25 @@ static void lva_read(void *rows) {
     lva.az.count = (int)lva.count, lva.az.nsec = 0;
     if (lva.count && !feed) artists_sections(&lva.az, lva.rows, lva.order, lva.count, lva.rev, tags);
     for (i = 0; i < SG_RAIL_ITEMS + 7; ++i) every[i] = (unsigned char)i;
-    lva.m.count = lva.art.count = (int)lva.count;
-    lva.m.nsec = lva.az.nsec, lva.m.start = lva.az.sec_start, lva.m.hdr = lva.az.hdr_h;
+    lva.m.start = lva.az.sec_start, lva.m.hdr = lva.az.hdr_h;
     lva.m.rail = every;
-    lva.m.nrail = lva.az.nsec >= 2 && !lva.az.norail ? lva.az.nsec : 0;
+    if (lva.sf.on && !lva.count) {
+        lvs_find_close(&lva.sf);
+        lva.m.kb = (const lvk_cfg *)0, lva.m.can_edge_pop = 0, lva.m.head = LVL_TITLE;
+        lva.m.nav = lva_nav_std, lva.m.nnav = 3, lva.m.title_end = NAV_VIEW_X;
+        lva.m.empty = lva.empty;
+    }
+    if (lva.sf.on) {
+        lvs_find_hold(&lva.sf, lva.rows, lva.count, LVS_FIND_NAME);
+        lva.m.count = lva.art.count = lvs_find_match(&lva.sf, lva.rows, lva.order, lva.count, LVS_FIND_NAME);
+        lva.m.empty = lva.sf.nterms ? TR("No results") : lva.empty;
+        lva.m.nsec = lva.m.nrail = 0;
+    } else {
+        lva.m.count = lva.art.count = (int)lva.count;
+        lva.m.nsec = lva.az.nsec;
+        lva.m.nrail = lva.az.nsec >= 2 && !lva.az.norail ? lva.az.nsec : 0;
+        lva_set_search();
+    }
     lvs_empty(&lva.art);
     lva_title();
 }
@@ -164,6 +221,17 @@ static void lva_card(void) {
     c[3].sub = lva.rev ? TR("Z–A") : TR("A–Z");
     if (only) c[3].hair = 0;
     if (lva.s.src) { /* Search and Name: no Show group */
+        if (lva_td_col()) {
+            if (!lva.count) {
+                c[3].hair = 0;
+                lvm_card(c + 3, 1, LVL_PICK);
+                return;
+            }
+            c[0].id = LVA_FIND;
+            c[1] = c[3];
+            lvm_card(c, 2, LVL_PICK);
+            return;
+        }
         if (!(ls_caps(lva.s.src) & LS_CAP_SEARCH)) {
             c[3].hair = 0;
             lvm_card(c + 3, 1, LVL_PICK);
@@ -211,7 +279,10 @@ static void lva_again(void) {
 }
 
 static void lva_pick(int id) {
-    if (id == LVA_SEARCH) {
+    if (id == LVA_FIND) {
+        lvs_find_enter(&lva.sf, &lva.m, &lva.art, lva.rows, lva.count, LVS_FIND_NAME, TR("Search Artists"),
+                       LVA_NAV_BACK);
+    } else if (id == LVA_SEARCH) {
         int scope = lva.cls == CLASS_ARTISTS ? SEARCH_ARTISTS : SEARCH_ALL;
         if (lva.s.src)
             search_open_src_in(lva.s.src, scope);
@@ -239,8 +310,9 @@ static void lva_act(int what, int arg) {
         lva_card();
         break;
     case LVL_OPEN:
-        if (arg >= 0 && arg < (int)lva.count) {
+        if (arg >= 0 && arg < lva.m.count) {
             int x, y, side;
+            if (lva.sf.on && lvkb_shown()) lvkb_show(0);
             if (lva.m.side && lvl_item_box(arg, &x, &y, &side)) lvh_morph_arm(x, y, side);
             if (lva.s.src)
                 albums_open_src(lva.s.src, lva_rec(arg));
@@ -254,6 +326,17 @@ static void lva_act(int what, int arg) {
         break;
     case LVL_PICK:
         lva_pick(arg);
+        break;
+    case LVA_NAV_BACK:
+        lva_find_leave();
+        break;
+    case LVK_CHANGE:
+        lvs_find_change(&lva.sf, &lva.m, &lva.art, lva.rows, lva.order, lva.count, LVS_FIND_NAME, lva.empty);
+        break;
+    case LVK_GO:
+        if (lva.sf.on) lvkb_show(0);
+        break;
+    case LVK_HIDE:
         break;
     case LVD_CLOSED:
         lvt_drop();
@@ -270,17 +353,21 @@ static void lva_front(void);
 static void lva_src_work(void) {
     int poll = lsrc_poll(&lva.s);
     if (poll == LSRC_READ) {
-        int spin = lva.m.spin;
-        const char *empty = lva.m.empty;
+        int spin = lva.m.spin, was_find = lva.sf.on;
+        const char *empty = lva.empty;
         void *fresh = lva_src_list();
         unsigned n = fresh ? deque_size(fresh) : 0;
         if (n && n == lva.count && ls_same_list(lva.rows, n, fresh, n)) { /* (the pictures stay) */
             deque_destroy(lva.rows);
             lva.rows = fresh;
+            if (lva.sf.on && lva.sf.nterms) lva.m.empty = TR("No results");
             lvs_retry(&lva.art);
-        } else if (n || lva.count || spin != lva.m.spin || empty != lva.m.empty) {
+        } else if (n || lva.count || spin != lva.m.spin || empty != lva.empty) {
             lva_read(fresh);
-            lvl_changed(1);
+            if (was_find && !lva.sf.on)
+                lvl_again_slide(&lva.m, 0, -1);
+            else
+                lvl_changed(1);
         } else if (fresh)
             deque_destroy(fresh);
     }
@@ -296,7 +383,7 @@ static int lva_work(void) {
         lva.stale = 0;
         lva_front();
     }
-    if (!lva.count || lvl_window(&first, &last)) return 0; /* nothing is decoded while the list moves */
+    if (!lva.m.count || lvl_window(&first, &last)) return 0; /* nothing is decoded while the list moves */
     if (lva.waiting) { /* retry missing photos incrementally as the Home pass generates them, and once when it ends */
         int active = cc_build_active();
         unsigned now = time_now_ms(), done = active ? (unsigned)cc_build_done() : 0;
@@ -313,6 +400,7 @@ static int lva_work(void) {
 
 /* In front again: songs deleted elsewhere leave an artist with none, and an artist's page may have changed a photo. */
 static void lva_front(void) {
+    lvs_find_front(&lva.sf);
     if (lvs_layers_front()) {
         lva.stale = 1;
         return;
@@ -350,9 +438,17 @@ static void lva_front(void) {
     }
 }
 
-static void lva_suspend(void) { lva.off = lvl_off(); }
+static lvh_park_mode lva_park(void) { return lva.sf.on ? LVH_PARK_INTERNAL : LVH_PARK_READY; }
 
-static void lva_wake(void) { lvl_give(&lva.m, lva.off); }
+static void lva_suspend(void) {
+    lva.off = lvl_off();
+    lvs_find_suspend(&lva.sf);
+}
+
+static void lva_wake(void) {
+    lvs_find_wake(&lva.sf);
+    lvl_give(&lva.m, lva.off);
+}
 
 static int lva_log(char *line, unsigned size, int part) {
     if (part == 1) return lvp_log(line, size);
@@ -361,6 +457,7 @@ static int lva_log(char *line, unsigned size, int part) {
 }
 
 static void lva_end(void) {
+    lvs_find_close(&lva.sf);
     lvs_free(&lva.art);
     lvt_end(lva.win);
     lsrc_end(&lva.s);
@@ -373,9 +470,6 @@ static void lva_end(void) {
 }
 
 static int lva_begin(void *win) {
-    static const lvu_nav nav[3] = {{7, 44, LVU_BACK, "ah_nav_back", "ah_nav_back_down"},
-                                   {NAV_VIEW_X, NAV_VIEW_W, LVL_MORE, "pod_nav_more", "pod_nav_more_down"},
-                                   {260, 60, LVL_PLAYER, "ah_nav_play", "ah_nav_play_down"}};
     static const lvu_nav nav_plain[2] = {{7, 44, LVU_BACK, "ah_nav_back", "ah_nav_back_down"},
                                          {260, 60, LVL_PLAYER, "ah_nav_play", "ah_nav_play_down"}};
     int feed = 0;
@@ -391,11 +485,9 @@ static int lva_begin(void *win) {
     lva.m.shape = LVL_NAMES, lva.m.cols = 1, lva.m.side = lva.cls == CLASS_ARTISTS ? AP_ROW_D : 0;
     lva.m.heading = lva_heading, lva.m.rail_text = lva_rail_text;
     lva.m.cover = lva_cover, lva.m.item = lva_item;
-    lva.m.empty = TR("Update Library first"), lva.m.foot = "";
-    if (!feed && lva.cls == CLASS_ARTISTS && (ls_caps(lva.s.src) & LS_CAP_SEARCH))
-        lva.m.search = TR("Search"), lva.m.search_id = LVA_SEARCH;
+    lva.empty = lva.m.empty = TR("Update Library first"), lva.m.foot = "";
     lva.m.tail = LVL_CHEVRON;
-    lva.m.nav = feed ? nav_plain : nav, lva.m.nnav = feed ? 2 : 3, lva.m.title_end = feed ? 260 : NAV_VIEW_X;
+    lva.m.nav = feed ? nav_plain : lva_nav_std, lva.m.nnav = feed ? 2 : 3, lva.m.title_end = feed ? 260 : NAV_VIEW_X;
     az_prefs(&lva.az);
     if (lva.m.side) { /* Genres and Composers have no pictures */
         lva.art.make = lva_photo, lva.art.blank = lva_placeholder, lva.art.nobuild = 1;
@@ -419,6 +511,7 @@ static int lva_open(const lib_src_t *src, unsigned cls, void *scope, const char 
         .log = lva_log,
         .end = lva_end,
         .dark = lvp_dark,
+        .park = lva_park,
         .suspend = lva_suspend,
         .wake = lva_wake,
         .data = &lva,

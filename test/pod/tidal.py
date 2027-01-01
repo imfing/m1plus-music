@@ -2303,6 +2303,43 @@ def search_playlists_tests(ctx):
            f'playlist search row carries creator subtitle ({m.word(kind_out)}, {m.read_cstr(tbuf)}, {m.read_cstr(sbuf)})')
     m.call(PSYMS['se_eng_close'], count=BIG)
 
+    # Regression: m1_urlenc must NUL-terminate an uninitialized buffer so TIDAL search queries carry no stack garbage
+    buf = m.alloc(64)
+    m.u.mem_write(buf, b'Z' * 64)
+    n = m.call(PSYMS['m1_urlenc'], a0=buf, a1=64, a2=0, a3=m.cstr('You & Me'), count=BIG)
+    expect(n == len('You%20%26%20Me') and m.read_cstr(buf) == 'You%20%26%20Me',
+           f'm1_urlenc NUL-terminates dirty buffer ({n}, {m.read_cstr(buf)!r})')
+
+    # Regression: td_run_search sends exact query without trailing garbage, and Top Results interleaves all 4 kinds
+    m2 = LVTD(signed_in=True)
+    asked2 = []
+    def sr_many(url, opts):
+        asked2.append(url)
+        if '/search/' in url:
+            return {'code': 200, 'body': json.dumps({
+                'artists': {'items': [{'id': i + 1, 'name': f'Artist {i}'} for i in range(35)]},
+                'albums': {'items': [{'id': i + 100, 'title': f'Album {i}', 'artist': {'id': 1, 'name': 'Art'}} for i in range(5)]},
+                'playlists': {'items': [{'uuid': f'pl-{i}', 'title': f'Playlist {i}', 'creator': {'id': 0, 'name': 'TIDAL'}} for i in range(5)]},
+                'tracks': {'items': [{'id': i + 1000, 'title': f'Track {i}', 'duration': 200, 'artist': {'id': 1, 'name': 'Art'}, 'album': {'id': 100, 'title': 'Album 0'}} for i in range(5)]},
+            }).encode()}
+        return {'code': 200, 'body': EMPTY_BODY}
+    m2.curl_site = sr_many
+    m2.thread = None
+    expect(m2.call(PSYMS['se_eng_open'], a0=0, a1=lib_td, count=BIG) == 0, 'TIDAL search engine opens (2)')
+    m2.call(PSYMS['se_eng_apply'], a0=m2.cstr('You'), count=BIG)
+    _drain(m2)
+    m2.call(PSYMS['se_eng_poll'], count=BIG)
+    expect(any('/search/?query=You&countryCode=' in u for u in asked2), f'exact query=You sent without garbage ({asked2})')
+    nrows = m2.call(PSYMS['se_eng_nrows'], count=BIG)
+    kbuf, tbuf2, sbuf2 = m2.alloc(4), m2.alloc(160), m2.alloc(160)
+    top4 = []
+    for i in range(4):
+        _call_more(m2, PSYMS['se_eng_row'], a0=i, a1=kbuf, a2=0, a3=tbuf2, more=(sbuf2, 0))
+        top4.append((m2.word(kbuf), m2.read_cstr(tbuf2)))
+    expect(nrows == 30 and top4 == [(0, 'Artist 0'), (1, 'Album 0'), (3, 'Playlist 0'), (2, 'Track 0')],
+           f'TIDAL Top Results interleaves Artist/Album/Playlist/Track ({nrows}, {top4})')
+    m2.call(PSYMS['se_eng_close'], count=BIG)
+
 
 def artist_releases_tests(ctx):
     expect = ctx.expect
@@ -6491,6 +6528,142 @@ def export_mp4_tests(ctx):
 
 
 
+def collection_find_tests(ctx):
+    """TIDAL Collection Albums, Artists and Playlists filter locally on pull-down / Search instead of global search."""
+    expect = ctx.expect
+    lib_td = PSYMS['lib_td']
+    albums_json = json.dumps({'totalNumberOfItems': 3, 'items': [
+        {'item': {'id': 11, 'title': 'Kind of Blue', 'artist': {'id': 1, 'name': 'Miles Davis'}, 'numberOfTracks': 5, 'releaseDate': '1959-08-17'}},
+        {'item': {'id': 12, 'title': 'OK Computer', 'artist': {'id': 2, 'name': 'Radiohead'}, 'numberOfTracks': 12, 'releaseDate': '1997-06-16'}},
+        {'item': {'id': 13, 'title': 'Abbey Road', 'artist': {'id': 3, 'name': 'The Beatles'}, 'numberOfTracks': 17, 'releaseDate': '1969-09-26'}},
+    ]}).encode()
+    artists_json = json.dumps({'totalNumberOfItems': 3, 'items': [
+        {'item': {'id': 1, 'name': 'Miles Davis'}},
+        {'item': {'id': 2, 'name': 'Radiohead'}},
+        {'item': {'id': 3, 'name': 'Bj\u00f6rk'}},
+    ]}).encode()
+    playlists_json = json.dumps({'totalNumberOfItems': 3, 'items': [
+        {'playlist': {'uuid': 'pl-1', 'title': 'Morning Jazz', 'numberOfTracks': 10}},
+        {'playlist': {'uuid': 'pl-2', 'title': 'Workout Mix', 'numberOfTracks': 20}},
+        {'playlist': {'uuid': 'pl-3', 'title': 'Late Night', 'numberOfTracks': 15}},
+    ]}).encode()
+
+    def make_m(light=0):
+        m = LVTD(signed_in=True)
+        if light: m.fs['/mnt/data/m1plus/appearance-background'] = b'2\n'
+        m.thread = None
+        m.search_hits = []
+        def site(url, opts):
+            if '/search/' in url: m.search_hits.append(url)
+            if '/favorites/albums' in url: return {'code': 200, 'body': albums_json}
+            if '/favorites/artists' in url: return {'code': 200, 'body': artists_json}
+            if '/favorites/playlists' in url or '/playlistsAndFavoritePlaylists' in url:
+                return {'code': 200, 'body': playlists_json}
+            return {'code': 200, 'body': EMPTY_BODY}
+        m.curl_site = site
+        m.call(PSYMS['tda_sync'], count=BIG); _drain(m)
+        m.global_opened = []
+        m.u.hook_add(UC_HOOK_CODE, lambda u, a, s, d: m.global_opened.append(a),
+                     begin=PSYMS['lvsearch_open'], end=PSYMS['lvsearch_open'])
+        return m
+
+    def pull_down(m):
+        m.point('down', 160, 120); m.tick(2)
+        for y_ in (170, 220, 280, 340):
+            m.point('move', 160, y_); m.tick(2)
+        m.point('up', 160, 340)
+        m.settle(); m.tick(10)
+
+    def list_titles(m):
+        mp = m.word(PSYMS['lst'])
+        cnt = m.word(mp)
+        item_fn = m.word(mp + 18 * 4)
+        buf = m.alloc(44)
+        out = []
+        for i in range(cnt):
+            m.u.mem_write(buf, bytes(44))
+            m.call(item_fn, a0=i, a1=buf, count=BIG)
+            t = m.word(buf)
+            out.append(m.read_cstr(t).encode('latin-1').decode('utf-8') if t else '')
+        return out
+
+    def has_kb(m):
+        mp = m.word(PSYMS['lst'])
+        return m.word(mp + 66 * 4) != 0
+
+    def type_in(m, act_sym, text):
+        m.call(PSYMS['lvkb_set_text'], a0=m.cstr(text), count=BIG)
+        m.call(PSYMS[act_sym], a0=160, a1=0, count=BIG)  # LVK_CHANGE
+        m.settle(); m.tick(10)
+
+    # 1. Collection -> Albums (Dark and Light): pull-down + ... Search Albums filter locally, never global search
+    for light in (0, 1):
+        m = make_m(light=light)
+        m.call(PSYMS['albums_open_src'], a0=lib_td, a1=0, count=BIG); arrive(m)
+        expect(len(list_titles(m)) == 3 and not has_kb(m), f'Albums loads 3 items (light={light})')
+        pull_down(m)
+        expect(has_kb(m) and not m.global_opened and not m.search_hits,
+               f'pull-down on TIDAL Collection Albums enters local find without global search (light={light})')
+        type_in(m, 'lvb_act', 'radio')
+        expect(list_titles(m) == ['OK Computer'] and not m.search_hits,
+               f'typing artist filters Albums locally ({list_titles(m)}, light={light})')
+        type_in(m, 'lvb_act', 'nope')
+        expect(list_titles(m) == [], f'non-matching query leaves empty Albums list ({list_titles(m)})')
+        type_in(m, 'lvb_act', 'radio')
+        # Tapping filtered row 0 opens OK Computer (album id 12), not unfiltered row 0
+        opened = []
+        m.u.hook_add(UC_HOOK_CODE, lambda u, a, s, d: opened.append(m.read_cstr(m.word(u.reg_read(UC_MIPS_REG_A2) + O['REC_ALBUM']))),
+                     begin=PSYMS['lvt_load'], end=PSYMS['lvt_load'])
+        m.call(PSYMS['lvb_act'], a0=4, a1=0, count=BIG); m.settle()  # LVL_OPEN = 4
+        expect(opened == ['OK Computer'], f'tapping filtered album opens OK Computer ({opened})')
+        m.call(PSYMS['lvd_close'], count=BIG); m.settle()
+        m.tap_at(25, 25); m.settle()  # Back leaves find mode
+        expect(not has_kb(m) and len(list_titles(m)) == 3, f'Back restores all 3 Albums (light={light})')
+        # Offline ... -> Search Albums also enters local find
+        m.wifi = 0
+        m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+        L.pick(m, 'Search Albums'); m.settle(); m.tick(10)
+        expect(has_kb(m) and not m.global_opened, f'... -> Search Albums enters local find offline (light={light})')
+        m.tap_at(25, 25); m.settle()
+        m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
+
+    # 2. Collection -> Artists: pull-down & ... -> Search Artists filter locally with folding
+    m = make_m()
+    m.call(PSYMS['artists_open_src'], a0=lib_td, count=BIG); arrive(m)
+    expect(len(list_titles(m)) == 3, f'Artists loads 3 items ({list_titles(m)})')
+    pull_down(m)
+    expect(has_kb(m) and not m.global_opened and not m.search_hits,
+           'pull-down on TIDAL Collection Artists enters local find')
+    type_in(m, 'lva_act', 'bjork')
+    expect(list_titles(m) == ['Bj\u00f6rk'], f'accent-folded filter matches Bjork ({list_titles(m)})')
+    opened_ar = _opened(m, 'albums_open_src', UC_MIPS_REG_A1)
+    m.call(PSYMS['lva_act'], a0=4, a1=0, count=BIG); m.settle()
+    expect(opened_ar == ['td://3'], f'tapping filtered artist opens Bjork ({opened_ar})')
+    m.tap_at(25, 25); m.settle()
+    expect(not has_kb(m) and len(list_titles(m)) == 3, 'Back restores all 3 Artists')
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle()
+    L.pick(m, 'Search Artists'); m.settle(); m.tick(10)
+    expect(has_kb(m) and not m.global_opened, '... -> Search Artists enters local find')
+    m.tap_at(25, 25); m.settle()
+    m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
+
+    # 3. Collection -> Playlists: pull-down filters locally
+    m = make_m()
+    m.call(PSYMS['playlists_open_src'], a0=lib_td, count=BIG); arrive(m)
+    expect(len(list_titles(m)) == 3, f'Playlists loads 3 items ({list_titles(m)})')
+    pull_down(m)
+    expect(has_kb(m) and not m.global_opened and not m.search_hits,
+           'pull-down on TIDAL Collection Playlists enters local find')
+    type_in(m, 'lvq_act', 'work')
+    expect(list_titles(m) == ['Workout Mix'], f'filter matches Workout Mix ({list_titles(m)})')
+    opened_pl = _opened(m, 'songs_open_src_in', UC_MIPS_REG_A2)
+    m.call(PSYMS['lvq_act'], a0=4, a1=0, count=BIG); m.settle()
+    expect(opened_pl == ['td://pl-2'], f'tapping filtered playlist opens Workout Mix ({opened_pl})')
+    m.tap_at(25, 25); m.settle()
+    expect(not has_kb(m) and len(list_titles(m)) == 3, 'Back restores all 3 Playlists')
+    m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
+
+
 SECTIONS = [
     stock_clean_tests,
     genres_guard_tests,
@@ -6591,4 +6764,5 @@ SECTIONS = [
     export_again_tests,
     export_page_tests,
     export_mp4_tests,
+    collection_find_tests,
 ]

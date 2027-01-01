@@ -92,8 +92,9 @@ reads the record from the loaded lists; reading the library again closes it.
 
 `search_open_src` keeps the page and lets the server match ([subsonic](subsonic.md)).
 
-- A longer debounce, then `sba_search`; rows are the cached server lists in the server's order. A spinner while a request
-  is out; "No Results", "Connect to Wi-Fi first" or the source's error line.
+- A longer debounce, then `sba_search` (or `tda_search` for TIDAL); rows are the cached server lists in the server's
+  order, and Top Results interleaves the returned types round-robin so one type cannot fill the page. A spinner while a
+  request is out; "No Results", "Connect to Wi-Fi first" or the source's error line.
 - Thumbnail retries: `sba_cover_gen` is sampled before the requests, so a cover arriving between two is seen; only
   pending rows retry.
 - An undownloaded DSD track asks `ls_dsd_confirm`. No Playlists scope. History is kept apart, in the source's cache.
@@ -103,5 +104,5 @@ reads the record from the loaded lists; reading the library again closes it.
 `search_titles_*` gives [Podcasts](podcasts.md) this folding and initials for a list of titles. It refuses while a Search
 page exists, and the page refuses while it is held. A digits-only term is a whole number there (`se_num_find`).
 
-`search_filter_*` gives in-playlist search ([songs](songs.md)) the same folding, multi-field song key (title, artist,
-album) and refcounted Pinyin initials in its own struct, so it works even over a parked Search page.
+`search_filter_*` gives in-list search ([songs](songs.md), `patch/lvlists.c` for TIDAL Collection lists) the same
+folding, multi-field keys and refcounted Pinyin initials in its own struct, so it works even over a parked Search page.

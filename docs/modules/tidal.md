@@ -57,7 +57,7 @@ tdparse  ->  tdnet  ->  tdapi  ->  tdsrc (lib_td)  ->  LVGL pages (lib_src_t)
   (New, Top, Rising and A–Z Genres), `lvtdpage.c` (Moods, Decades, Hi-Res and what their links open), `lvtdauth.c` (QR Sign-In, grouped Settings with Streaming/Download Quality
   pickers, own-playlist picker and ambient-blur Artist/Album Info), and shared
   `lib_src_t` pages via `lib_td` (`patch/tdsrc.c`, including own-playlist create/rename/delete, playlist-style Radio,
-  persisted Tracks sort/filter, `Downloads` with [two views](songs.md#albums-and-songs), offline album browsing and whole-album removal, the queue as `LS_DOWNLOADING`,
+  persisted Tracks sort/filter, local pull-down collection filter on Albums, Artists, Tracks and Playlists, `Downloads` with [two views](songs.md#albums-and-songs), offline album browsing and whole-album removal, the queue as `LS_DOWNLOADING`,
   and album `MAX` badges). Track `Get Info` loads TIDAL credits in `patch/lvextra_pages.c`. `Recent Activity` records played albums, playlists, mixes, and artists (not
   page opens). List refresh checks connectivity and card availability so painting a track only reads memory.
 - **Add to Playlist** is of a track, or of a whole radio or mix from the page's "...", in the order shown. The tracks go

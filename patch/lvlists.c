@@ -296,3 +296,112 @@ void lvs_leave(void) {
     lvp_drop();
     lvt_drop();
 }
+
+/* In-list search (pull-down local filter over a loaded collection). */
+void lvs_find_close(lvs_find_t *f) {
+    search_filter_close(&f->filt);
+    free(f->rows);
+    memset(f, 0, sizeof *f);
+}
+
+void lvs_find_hold(lvs_find_t *f, void *list, unsigned count, int kind) {
+    unsigned i;
+    int hz = 0;
+    if (!list) return;
+    for (i = 0; i < count && !hz; ++i) {
+        void *r = deque_at(list, i);
+        if (!r) continue;
+        if (kind == LVS_FIND_ALBUM)
+            hz = search_titles_hanzi(cc_str(r, REC_ALBUM)) || search_titles_hanzi(cc_str(r, REC_TITLE)) ||
+                 search_titles_hanzi(cc_str(r, REC_ARTIST));
+        else
+            hz = search_titles_hanzi(cc_str(r, REC_TITLE));
+    }
+    if (hz) search_filter_hold(&f->filt);
+}
+
+int lvs_find_match(lvs_find_t *f, void *list, const unsigned *order, unsigned count, int kind) {
+    unsigned i;
+    f->n = 0;
+    f->nterms = search_filter_query(&f->filt, f->q);
+    if (f->nterms && list && count) {
+        if (count > f->cap) {
+            unsigned *g = calloc(count, sizeof *g);
+            if (g) free(f->rows), f->rows = g, f->cap = count;
+        }
+        if (f->rows)
+            for (i = 0; i < count && i < f->cap; ++i) {
+                void *r = deque_at(list, order ? order[i] : i);
+                int ok =
+                    r && (kind == LVS_FIND_ALBUM ? search_filter_album(&f->filt, r) : search_filter_name(&f->filt, r));
+                if (ok) f->rows[f->n++] = i;
+            }
+    }
+    return f->nterms ? (int)f->n : (int)count;
+}
+
+int lvs_find_idx(const lvs_find_t *f, int item) {
+    if (f->on && f->nterms) return item >= 0 && (unsigned)item < f->n ? (int)f->rows[item] : -1;
+    return item;
+}
+
+int lvs_find_enter(lvs_find_t *f, lvl_model *m, lvs_t *art, void *list, unsigned count, int kind,
+                   const char *placeholder, int back_ask) {
+    if (f->on || !list || !count) return 0;
+    if (count > f->cap) {
+        unsigned *g = calloc(count, sizeof *g);
+        if (!g) {
+            pod_toast(TR("Not enough memory"));
+            return 0;
+        }
+        free(f->rows);
+        f->rows = g, f->cap = count;
+    }
+    f->off = lvl_off();
+    f->on = 1, f->q[0] = 0, f->n = 0, f->nterms = 0;
+    lvs_find_hold(f, list, count, kind);
+    lvkb_config(&f->kb, placeholder, TR("Search"), KB_MAX, 0);
+    f->nav[0] = (lvu_nav){7, 44, back_ask, "ah_nav_back", "ah_nav_back_down"};
+    f->nav[1] = (lvu_nav){260, 60, LVL_PLAYER, "ah_nav_np", "ah_nav_np_down"};
+    m->kb = &f->kb, m->can_edge_pop = 1, m->head = LVL_COMPACT;
+    m->search = (const char *)0, m->search_id = 0;
+    m->nav = f->nav, m->nnav = 2, m->title_end = 260;
+    m->nsec = 0, m->nrail = 0;
+    m->count = art->count = (int)count;
+    lvs_empty(art);
+    lvl_again_slide(m, 0, 1);
+    return 1;
+}
+
+void lvs_find_change(lvs_find_t *f, lvl_model *m, lvs_t *art, void *list, const unsigned *order, unsigned count,
+                     int kind, const char *empty) {
+    if (!f->on) return;
+    snprintf(f->q, sizeof f->q, "%s", lvkb_text());
+    m->count = art->count = lvs_find_match(f, list, order, count, kind);
+    m->empty = f->nterms ? TR("No results") : empty;
+    lvs_empty(art);
+    lvl_changed(0);
+}
+
+void lvs_find_suspend(lvs_find_t *f) {
+    if (!f->on) return;
+    snprintf(f->saved, sizeof f->saved, "%s", lvkb_text());
+    snprintf(f->q, sizeof f->q, "%s", f->saved);
+    f->was_shown = lvkb_shown();
+}
+
+void lvs_find_wake(lvs_find_t *f) {
+    if (!f->on) return;
+    f->woke = 1;
+    lvkb_sync_layer(&f->kb);
+    f->kb.start_hidden = !f->was_shown;
+}
+
+void lvs_find_front(lvs_find_t *f) {
+    if (!f->woke) return;
+    f->woke = 0;
+    if (f->on) {
+        lvkb_set_text(f->saved);
+        lvl_redraw();
+    }
+}

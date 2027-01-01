@@ -454,8 +454,7 @@ int sbn_url(char *out, unsigned cap, sbn_server_t srv, const char *method, const
         if (n + x >= cap) return -1;
         for (i = 0; i < x; ++i) out[n++] = extra[i];
     }
-    out[n] =
-        0; /* m1_urlenc leaves no terminator: this is the one place that ends the string (n < cap on every path here) */
+    out[n] = 0;
     return 0;
 }
 

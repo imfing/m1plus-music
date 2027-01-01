@@ -74,8 +74,8 @@ int m1_write_all(int fd, const void *data, unsigned n);
     "/etc/m1plus-cacert.pem" /* the CA bundle libcurl verifies with: Mozilla's roots, in the firmware (tools/mod_cacerts.py; stock's /etc/ssl/certs is empty) */
 #define M1_MIN_EPOCH \
     1750000000u /* a clock before this (mid 2025, before the firmware existed) was never set: certificates would not verify */
-/* Percent-escape s into out at offset used (RFC 3986 unreserved characters pass, every other byte is %XX); returns the new length, or 0 when s is NULL or the result does not fit
- * (a terminator's room is kept, none is written). */
+/* Percent-escape s into out at offset used (RFC 3986 unreserved characters pass, every other byte is %XX); NUL-terminates
+ * out and returns the new length, or 0 when s is NULL or the result does not fit. */
 unsigned m1_urlenc(char *out, unsigned cap, unsigned used, const char *s);
 /* KB free for a non-root user on the file system of path (statfs); 0 when it fails (*kb is then not set). */
 int m1_free_kb(const char *path, unsigned *kb);

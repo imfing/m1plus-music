@@ -614,6 +614,19 @@ def src_tests(ctx):
     expect(m.call(PSYMS['se_eng_poll'], count=4000000) == 1 and m.call(PSYMS['se_eng_srch'], count=400000) == 0,
            'matching answer finishes poll')
     expect(rows(m) == [(ARTIST, 0), (ALBUM, 0), (SONG, 0), (SONG, 1)], f'Top Results in server order ({rows(m)})')
+    # When a remote source returns many artists, Top Results interleaves across types rather than filling all 30 slots with artists
+    many = {
+        6: [(f'Artist {i}', '', '') for i in range(35)],
+        7: [(f'Album {i}', f'Album {i}', f'Artist {i}') for i in range(5)],
+        8: [(f'Song {i}', f'Album {i}', f'Artist {i}') for i in range(5)],
+    }
+    m_mix = src_machine(many)
+    assert eng_open(m_mix, src=m_mix.fake_src) == 0
+    typed(m_mix, 'a'); m_mix.sstate, m_mix.gen = 2, 2; m_mix.call(PSYMS['se_eng_poll'], count=4000000)
+    top = rows(m_mix)
+    expect(len(top) == D['SE_CAP_TOP'] and top[:6] == [(ARTIST, 0), (ALBUM, 0), (SONG, 0), (ARTIST, 1), (ALBUM, 1), (SONG, 1)],
+           f'remote Top Results interleaves types in server order ({top[:9]})')
+    expect({k for k, _ in top} == {ARTIST, ALBUM, SONG}, f'remote Top Results includes all returned kinds ({set(k for k, _ in top)})')
     chip(m, CH_SONGS)
     chip(m, CH_PLAYLISTS)
     expect(m.call(PSYMS['se_eng_chip_now'], count=400000) == CH_SONGS, 'remote Playlists cannot be selected')
@@ -764,6 +777,15 @@ def titles_tests(ctx):
     expect(q('birdmiles') == 1 and fm(r_en) == 0, 'never matches across two fields')
     expect(q('zjl') == 1 and fm(r_cn) == 1 and fm(r_en) == 0, 'matches Pinyin initials while se_eng is open')
     expect(q('qt') == 1 and fm(r_cn) == 1, 'matches title Pinyin initials')
+    fa = lambda r: m.call(PSYMS['search_filter_album'], a0=f, a1=r, count=400000)
+    fn = lambda r: m.call(PSYMS['search_filter_name'], a0=f, a1=r, count=400000)
+    r_al = m.record(title='Kind of Blue', artist='Miles Davis', album='Kind of Blue', path='', rid=3)
+    r_al_cn = m.record(title='七里香', artist='周杰伦', album='七里香', path='', rid=4)
+    r_ar = m.record(title='Björk', artist='', album='', path='', rid=5)
+    expect(q('miles kind') == 2 and fa(r_al) == 1 and fa(r_al_cn) == 0, 'search_filter_album matches album and artist')
+    expect(q('qlx') == 1 and fa(r_al_cn) == 1 and q('zjl') == 1 and fa(r_al_cn) == 1, 'search_filter_album matches Pinyin initials')
+    expect(q('bjork') == 1 and fn(r_ar) == 1 and fn(r_al) == 0, 'search_filter_name matches folded title')
+    expect(q('qlx') == 1 and fn(r_al_cn) == 1, 'search_filter_name matches title Pinyin initials')
     m.call(PSYMS['search_filter_close'], a0=f, count=4000000)
     m.call(PSYMS['se_eng_close'], count=4000000)
 
