@@ -689,4 +689,89 @@ def regression_tests(ctx):
                f'{tag} Tinted keyboard backdrop shifts warmer than non-tinted ({px_tint:#x} vs {px_plain:#x})')
 
 
-SECTIONS = [keyboard_tests, caps_tests, pinyin_tests, search_flow_tests, spoken_np_tests, regression_tests]
+def prewarm_tests(ctx):
+    """LVGL Search staged idle prewarm: frame 0 paints before any query, busy ticks defer warming, first key runs 0 queries."""
+    expect = ctx.expect
+    m = LVSearchMachine(
+        songs=[('So What', 'Miles Davis', 'Kind of Blue')],
+        artists=['Miles Davis'],
+        albums=[('Kind of Blue', 'Miles Davis')],
+        playlists=['Jazz'],
+    )
+    SE.install_pinyin(m, SE.PINYIN)
+    # Accumulate loadLocalClassList calls across m.call() invocations (Machine.call resets m.calls on every entry).
+    qlog = []
+    orig_hook = m._hook
+    def spy_hook(u, address, size, data):
+        if m.handlers.get(address) == 'loadLocalClassList':
+            qlog.append(u.reg_read(MC.UC_MIPS_REG_A0))
+        return orig_hook(u, address, size, data)
+    m._hook = spy_hook
+    want_order = [O['CLASS_ARTISTS'], O['CLASS_ALBUMS'], O['CLASS_PLAYLISTS'], O['CLASS_ALL_SONGS']]
+
+    qlog.clear()
+    assert m.call(PSYMS['search_open'], count=BIG) == 0
+    expect(not qlog and m.call(PSYMS['se_eng_loaded'], count=10000) == 0,
+           f'search_open runs no SQLite queries synchronously ({qlog})')
+    # Tick 1 paints frame 0 with keyboard up and runs no SQLite queries
+    qlog.clear()
+    m.tick(1)
+    expect(not qlog and m.kb_shown() == 1 and m.call(PSYMS['se_eng_loaded'], count=10000) == 0,
+           f'opening frame paints keyboard before any warm query ({qlog})')
+    # While finger is down (lvh_busy), prewarm defers across all ticks
+    qlog.clear()
+    m.point('down', 160, 120); m.tick(3)
+    expect(not qlog, f'prewarm defers while lvh_busy() is true ({qlog})')
+    qlog.clear()
+    m.point('up', 160, 120); m.tick(1)
+    per_tick = [list(qlog)] if qlog else []
+    # Subsequent idle ticks warm at most one table per tick until loaded
+    for _ in range(12):
+        qlog.clear()
+        m.tick(1)
+        if qlog: per_tick.append(list(qlog))
+        if m.call(PSYMS['se_eng_loaded'], count=10000) == 1: break
+    expect(m.call(PSYMS['se_eng_loaded'], count=10000) == 1 and all(len(q) == 1 for q in per_tick)
+           and [q[0] for q in per_tick] == want_order,
+           f'idle ticks warm one table per tick in order ({per_tick})')
+    # First keystroke + full debounce runs zero SQLite queries across every tick
+    qlog.clear()
+    m.tap_key('M', page='ABC')
+    m.wait_debounce()
+    expect(not qlog and m.nrows() == 3,
+           f'first keystroke after prewarm runs zero SQLite queries ({qlog}, nrows={m.nrows()})')
+    # Clear search, then open Control Center BEFORE 200 ms debounce fires while *PDEQ_SHOWLIST is invalidated:
+    # front() must drop stale rows & pending debounce without synchronous queries, then re-warm one table per idle tick.
+    m.tap_at(244, 26); m.tick(2)
+    expect(m.kb_text() == '' and m.nrows() == 3, 'clear button emptied input with debounce still pending')
+    cc_win = m.alloc(0x80)
+    m.u.mem_write(cc_win, bytes(0x80))
+    m.setword(cc_win + 8, 320); m.setword(cc_win + 12, 450)
+    m.windows['m1plus_lvgl'] = cc_win
+    assert m.call(PSYMS['pd_open_dialog'], a0=m.cstr('dialog/dropdown_dialog'), count=BIG) == 0
+    m.top_main = cc_win
+    m.settle()
+    m.setword(pod.DATA['PDEQ_SHOWLIST'][0], m.new_deque([]))
+    qlog.clear()
+    m.call(PSYMS['lvh_on_destroy'], a0=cc_win, a1=0, count=20000000)
+    m.window = m.top_main = WIN
+    # Tick 1 wakes Search and runs front(): clears stale rows & pending debounce, runs zero SQLite queries
+    m.tick(1)
+    expect(not qlog and m.kb_text() == '' and m.nrows() == 0 and m.call(PSYMS['se_eng_loaded'], count=10000) == 0,
+           f'return on cleared input drops stale rows and runs zero queries on front ({qlog}, nrows={m.nrows()})')
+    # Step idle ticks: each tick loads at most one table, and cancelled debounce never triggers a multi-table burst
+    re_tick = []
+    for _ in range(30):
+        qlog.clear()
+        m.us += 16000
+        m.tick(1)
+        if qlog: re_tick.append(list(qlog))
+        if m.call(PSYMS['se_eng_loaded'], count=10000) == 1: break
+    expect(m.call(PSYMS['se_eng_loaded'], count=10000) == 1 and m.nrows() == 0
+           and all(len(q) == 1 for q in re_tick) and [q[0] for q in re_tick] == want_order,
+           f'return re-warms one table per idle tick with no stale debounce burst ({re_tick})')
+    m._hook = orig_hook
+    m.destroy()
+
+
+SECTIONS = [keyboard_tests, caps_tests, pinyin_tests, search_flow_tests, spoken_np_tests, regression_tests, prewarm_tests]

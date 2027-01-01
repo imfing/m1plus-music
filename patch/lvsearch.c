@@ -53,7 +53,7 @@ static struct {
     char st_buf[160];
     ls_cpoll_t covers;
     unsigned cgen;
-    int woke, was_shown, off;
+    int woke, was_shown, off, framed;
     char saved_text[64];
 } lvse __attribute__((section(".scratch")));
 
@@ -385,6 +385,13 @@ static int lvse_work(void) {
         lvse_sync_model(1);
         return 1;
     }
+    if (!lvse.src && !se_eng_loaded()) {
+        if (!lvse.framed) {
+            lvse.framed = 1;
+            return 1;
+        }
+        if (!lvh_busy() && se_eng_warm_step()) return 1;
+    }
     if (lvse.m.recent || lvse.m.count <= 0) return 0;
     speed = lvsr_window(&first, &last);
     if (speed > LVL_FAST) {
@@ -411,8 +418,15 @@ static void lvse_front(void) {
     if (lvs_layers_front()) return;
     fs_dirty();
     if (!se_eng_valid()) {
-        se_eng_apply(lvse.typed);
-        lvse_sync_model(0);
+        lvse.wait_ms = 0;
+        if (lvse.typed[0]) {
+            se_eng_apply(lvse.typed);
+            lvse_sync_model(0);
+        } else {
+            se_eng_invalidate();
+            lvse.framed = 0;
+            lvse_sync_model(1);
+        }
     } else
         lvsr_redraw();
 }
@@ -430,6 +444,7 @@ static void lvse_suspend(void) {
 
 static void lvse_wake(void) {
     lvse.woke = 1;
+    lvse.framed = 0;
     if (lvse.light != pal_light()) lvse_make_blanks();
     lvkb_sync_layer(&lvse.m.kb);
     lvse.m.kb.start_hidden = !lvse.was_shown;
@@ -459,7 +474,6 @@ static int lvse_begin(void *win) {
     for (i = 0; i < lvse.m.nrec && i < 5; ++i) lvse.m.rec[i] = se_eng_rec(i);
     fs_dirty();
     lvse.tick_at = time_now_ms();
-    if (!lvse.src) lvse.wait_ms = 1; /* warm library on first frame */
     lvsr_give(&lvse.m);
     return 0;
 }

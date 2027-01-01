@@ -16,7 +16,8 @@ hook, no new import, no thread.
   [star](favset.md).
 - The keyboard hides on a list drag and on its Search key; a tap on the field shows it.
 - **Thumbnails** come from the cover cache, one decoded per idle tick. A song without its own takes the album's; an
-  artist the first album with one.
+  artist the first album with one, via an in-memory artist-to-album index and per-artist cover key cache built lazily
+  on the first fallback lookup.
 
 ## Recent searches
 
@@ -30,8 +31,10 @@ long line, a control byte or a repeat: **no history at all**, and the file is le
 
 - Typing debounces; Pinyin still being composed is not searched until a candidate is taken. New results cancel a pending
   tap or hold.
-- The library is read once at open: artists, albums and playlists copied, songs left in `*pdeq_showlist`. The songs query
-  is last and `g_class_type` is set back to `0xf001`. The cover-task list is never touched.
+- After the opening frame paints and while the host is idle (`!lvh_busy()`), local Search warms the pinyin engine and
+  the four library lists one stage per tick (artists, albums and playlists copied, songs left in `*pdeq_showlist`). An
+  early query finishes only the remaining steps. The songs query is last and `g_class_type` is set back to `0xf001`.
+  The cover-task list is never touched.
 - Another page's query replaces `*pdeq_showlist`, so it is checked on return and on a song tap, and re-read if stale.
 
 ## Matching

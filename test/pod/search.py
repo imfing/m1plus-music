@@ -826,6 +826,150 @@ def entry_tests(ctx):
     m.call(PSYMS['search_titles_close'], count=400000)
 
 
+def warm_tests(ctx):
+    """Staged local library warming (se_eng_warm_step / se_eng_loaded / se_eng_invalidate) and indexed artist cover lookup."""
+    expect = ctx.expect
+    songs = [('So What', 'Miles Davis', 'Kind of Blue'), ('Halo', 'Beyoncé', 'I Am')]
+    artists = ['Miles Davis', 'Beyoncé']
+    albums = [('Kind of Blue', 'Miles Davis'), ('I Am', 'Beyoncé')]
+    playlists = ['Jazz']
+    loads = lambda m: [c[1] for c in m.calls if c[0] == 'loadLocalClassList']
+
+    # 1. Step-by-step warm runs one stage per step (Pinyin -> Artists -> Albums -> Playlists -> Songs)
+    m = opened(songs, artists, albums, playlists=playlists, pinyin=PINYIN)
+    q = loads(m)
+    expect(not q and m.call(PSYMS['se_eng_loaded'], count=400000) == 0,
+           f'se_eng_open runs no library queries before warming ({q})')
+    steps = []
+    for _ in range(8):
+        m.calls = []
+        py0 = len(m.py_log)
+        did = m.call(PSYMS['se_eng_warm_step'], count=40000000)
+        steps.append((did, loads(m), len(m.py_log) - py0, m.call(PSYMS['se_eng_loaded'], count=400000)))
+        if not did: break
+    expect(steps == [
+        (1, [], 1, 0),
+        (1, [ARTISTS], 0, 0),
+        (1, [ALBUMS], 0, 0),
+        (1, [PLAYLISTS], 0, 0),
+        (1, [ALL], 0, 1),
+        (0, [], 0, 1),
+    ], f'staged warm runs Pinyin then one SQLite table per step ({steps})')
+    expect(m.word(pod.DATA['G_CLASS_TYPE'][0]) == ALL, 'final warm stage leaves G_CLASS_TYPE at CLASS_ALL_SONGS')
+    m.calls = []
+    typed(m, 'miles')
+    q = loads(m)
+    expect(not q and len(rows(m)) == 3, f'first query after warm runs zero SQLite queries ({q}, {rows(m)})')
+    # se_eng_invalidate resets loaded state; Pinyin stays held so re-warming starts directly at Artists
+    m.call(PSYMS['se_eng_invalidate'], count=4000000)
+    expect(m.call(PSYMS['se_eng_loaded'], count=400000) == 0, 'se_eng_invalidate clears loaded state')
+    m.calls = []
+    expect(m.call(PSYMS['se_eng_warm_step'], count=40000000) == 1 and loads(m) == [ARTISTS],
+           f're-warm skips already-held Pinyin and loads Artists first ({loads(m)})')
+    eng_close(m)
+
+    # 2. Early se_eng_apply after partial warm finishes only the remaining stages (no duplicate queries)
+    m = opened(songs, artists, albums, playlists=playlists, pinyin=PINYIN)
+    for _ in range(3):   # PY + ARTISTS + ALBUMS
+        assert m.call(PSYMS['se_eng_warm_step'], count=40000000) == 1
+    expect(m.call(PSYMS['se_eng_loaded'], count=400000) == 0, 'not loaded yet after 3 warm stages')
+    m.calls = []
+    typed(m, 'jazz')
+    q = loads(m)
+    expect(q == [PLAYLISTS, ALL] and m.call(PSYMS['se_eng_loaded'], count=400000) == 1
+           and titles(m) == ['Jazz'],
+           f'early apply finishes only Playlists + Songs without re-querying Artists/Albums ({q}, {titles(m)})')
+    eng_close(m)
+
+    # 3. Remote source search never warms local tables
+    ms = src_machine({8: [('So What', 'Kind of Blue', 'Miles Davis')]})
+    assert eng_open(ms, src=ms.fake_src) == 0
+    ms.calls = []
+    expect(ms.call(PSYMS['se_eng_warm_step'], count=4000000) == 0 and not loads(ms),
+           'source search ignores se_eng_warm_step')
+    eng_close(ms)
+
+    # 4. Indexed artist cover lookup: order, case folding, single cc_url per hit, O(1) per artist, cache invalidation
+    n_other = 120
+    art_list = [f'Band {i:02d}' for i in range(10)] + ['miles davis', 'NoAlbumArtist']
+    alb_list = [(f'Filler {i}', f'Other {i}') for i in range(n_other)]
+    alb_list += [
+        ('Band 00 Missing', 'Band 00'), ('Band 00 Hit', 'Band 00'),
+        ('Miles First', 'Miles Davis'), ('Miles Second', 'Miles Davis'),
+        ('Band 01 Later', 'Band 01'),
+    ]
+    for i in range(2, 10):
+        alb_list.append((f'Band {i:02d} Hit', f'Band {i:02d}'))
+    covs = [('Band 00', 'Band 00 Hit'), ('Miles Davis', 'Miles First'), ('Miles Davis', 'Miles Second')]
+    covs += [(f'Band {i:02d}', f'Band {i:02d} Hit') for i in range(2, 10)]
+    mc = opened([], art_list, alb_list, covers=covs, scope=CH_ARTISTS)
+    typed(mc, 'band')
+    alb_h = mc.call(PSYMS['se_eng_list'], a0=ALBUM, count=400000)
+    url = mc.alloc(80)
+    d0 = mc.deque_reads.get(alb_h, 0)
+    mc.calls = []
+    # Band 00 has album 0 missing and album 1 present -> finds album 1 with only 1 file probe for the hit key (not 2)
+    hit_path = art_file(album_key('Band 00', 'Band 00 Hit'))
+    ok0 = mc.call(PSYMS['se_eng_cover'], a0=0, a1=url, a2=0, count=4000000)
+    hit_probes = [c for c in mc.calls if c[0] in ('__xstat', 'fopen') and c[1] == hit_path]
+    expect(ok0 == 1 and _read_utf8(mc, url) == 'file://' + hit_path and len(hit_probes) == 1,
+           f'artist cover skips missing first album and probes hit file once ({ok0}, {len(hit_probes)})')
+    # Lookup remaining 9 Band rows: index already built, so album deque reads stay tiny (O(1) per artist, not 9 * 133)
+    d1 = mc.deque_reads.get(alb_h, 0)
+    for r in range(1, 10):
+        ok = mc.call(PSYMS['se_eng_cover'], a0=r, a1=url, a2=0, count=4000000)
+        if r == 1:
+            expect(ok == 0 and not _read_utf8(mc, url), 'missing artist cover returns 0 with empty URL')
+        else:
+            expect(ok == 1 and _read_utf8(mc, url) == 'file://' + art_file(album_key(f'Band {r:02d}', f'Band {r:02d} Hit')),
+                   f'Band {r:02d} resolves via artist index')
+    d2 = mc.deque_reads.get(alb_h, 0)
+    expect(d1 - d0 <= len(alb_list) + 4 and d2 - d1 < 30,
+           f'artist index scans album list once ({d1 - d0} build+first, {d2 - d1} for 9 more artists vs {9 * len(alb_list)})')
+    # Repeated lookup on Band 02 (its first album has a cover) uses cached cover key with 0 album deque reads
+    d3 = mc.deque_reads.get(alb_h, 0)
+    p_b2 = art_file(album_key('Band 02', 'Band 02 Hit'))
+    ok2_again = mc.call(PSYMS['se_eng_cover'], a0=2, a1=url, a2=0, count=400000)
+    expect(ok2_again == 1 and _read_utf8(mc, url) == 'file://' + p_b2 and mc.deque_reads.get(alb_h, 0) == d3,
+           f'cached first-album artist cover skips album deque completely ({mc.deque_reads.get(alb_h, 0) - d3} reads)')
+    # Band 00 previously fell back to its second album; once its first album gains a cover, first album wins and caches
+    p_b0_first = art_file(album_key('Band 00', 'Band 00 Missing'))
+    mc.present.add(p_b0_first); mc.files[p_b0_first] = 4096
+    expect(mc.call(PSYMS['se_eng_cover'], a0=0, a1=url, a2=0, count=400000) == 1 and _read_utf8(mc, url) == 'file://' + p_b0_first,
+           'newly built earlier album cover supersedes fallback second album')
+    d3b = mc.deque_reads.get(alb_h, 0)
+    expect(mc.call(PSYMS['se_eng_cover'], a0=0, a1=url, a2=0, count=400000) == 1 and _read_utf8(mc, url) == 'file://' + p_b0_first
+           and mc.deque_reads.get(alb_h, 0) == d3b,
+           'once first album hits, it is cached with zero album deque reads')
+    # Newly built cover for Band 01 appears on next lookup
+    p_b1 = art_file(album_key('Band 01', 'Band 01 Later'))
+    mc.present.add(p_b1); mc.files[p_b1] = 4096
+    expect(mc.call(PSYMS['se_eng_cover'], a0=1, a1=url, a2=0, count=400000) == 1 and _read_utf8(mc, url) == 'file://' + p_b1,
+           'newly built cover for previously missing artist appears')
+    # Case-insensitive match + cleared first album falls through to second, restoring first wins again, clearing all leaves empty
+    typed(mc, 'miles')
+    p_m1 = art_file(album_key('Miles Davis', 'Miles First'))
+    p_m2 = art_file(album_key('Miles Davis', 'Miles Second'))
+    expect(mc.call(PSYMS['se_eng_cover'], a0=0, a1=url, a2=0, count=400000) == 1 and _read_utf8(mc, url) == 'file://' + p_m1,
+           'case-insensitive artist matches first album in library order')
+    mc.files[p_m1] = 0
+    expect(mc.call(PSYMS['se_eng_cover'], a0=0, a1=url, a2=0, count=400000) == 1 and _read_utf8(mc, url) == 'file://' + p_m2,
+           'clearing cached first cover falls back to next album with cover')
+    mc.files[p_m1] = 4096
+    expect(mc.call(PSYMS['se_eng_cover'], a0=0, a1=url, a2=0, count=400000) == 1 and _read_utf8(mc, url) == 'file://' + p_m1,
+           'restoring first album cover supersedes fallback second album again')
+    mc.files[p_m1] = 0; mc.files[p_m2] = 0
+    expect(mc.call(PSYMS['se_eng_cover'], a0=0, a1=url, a2=0, count=400000) == 0 and not _read_utf8(mc, url),
+           'clearing all album covers leaves empty URL')
+    # Artist with zero albums does zero album deque reads
+    typed(mc, 'noalbumartist')
+    d4 = mc.deque_reads.get(alb_h, 0)
+    expect(mc.call(PSYMS['se_eng_cover'], a0=0, a1=url, a2=0, count=400000) == 0 and not _read_utf8(mc, url)
+           and mc.deque_reads.get(alb_h, 0) == d4,
+           'artist with no albums does zero album deque reads')
+    eng_close(mc)
+
+
 def perf_tests(ctx):
     """A big library: the first query (a full scan), an extending query, and a shortening one."""
     expect = ctx.expect
@@ -847,4 +991,4 @@ def perf_tests(ctx):
         expect(load < 3_000_000, f'{count} songs: initial load {load / 1e6:.2f} M')
 
 
-SECTIONS = [recent_tests, fold_tests, query_tests, pinyin_tests, rank_tests, incremental_tests, scope_tests, src_tests, split_tests, fav_star_tests, titles_tests, entry_tests, perf_tests]   # tools/check.py runs each as its own task
+SECTIONS = [recent_tests, fold_tests, query_tests, pinyin_tests, rank_tests, incremental_tests, scope_tests, src_tests, split_tests, fav_star_tests, titles_tests, entry_tests, warm_tests, perf_tests]   # tools/check.py runs each as its own task

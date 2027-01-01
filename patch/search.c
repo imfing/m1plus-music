@@ -6,6 +6,7 @@
 #include "stock.h"
 #include "covercache.h"
 #include "common.h"
+#include "fnv.h"
 #include "keyboard.h"
 #include "search.h"
 #include "home.h"
@@ -32,6 +33,7 @@
     0x80000000u /* a key entry with this bit is a set of initials (bit 0 'a' .. bit 25 'z'), not a code point */
 
 enum { SE_ARTIST, SE_ALBUM, SE_SONG, SE_PLAYLIST, SE_KINDS };
+enum { SE_W_PY, SE_W_ARTIST, SE_W_ALBUM, SE_W_PLAYLIST, SE_W_SONG, SE_W_DONE };
 enum { CH_TOP, CH_ARTISTS, CH_ALBUMS, CH_SONGS, CH_PLAYLISTS };
 
 static const unsigned char se_chip_kind[SE_CHIPS] = {0xff, SE_ARTIST, SE_ALBUM, SE_SONG,
@@ -51,7 +53,7 @@ static struct {
     unsigned q[SE_QMAX + 2]; /* its folding */
     unsigned pq[SE_QMAX + 2]; /* the folding of the query the candidates are of */
     unsigned toff[SE_TERMS], tlen[SE_TERMS];
-    int nterms, nq, pn, loaded;
+    int nterms, nq, pn, loaded, warm;
     unsigned prefix[SE_QMAX + 2], saved; /* a wider song match set in the unused tail of cand[SE_SONG] */
     int prefix_len;
     void *lists[SE_KINDS]; /* artists, albums, playlists: our copies; songs: the stock list */
@@ -60,6 +62,9 @@ static struct {
     unsigned char *sc[SE_KINDS]; /* ... and how well */
     unsigned nc[SE_KINDS];
     cc_recent_t covers;
+    unsigned *ar_head, *ar_next, *ar_cov; /* artist -> albums hash index and cached artist cover keys */
+    unsigned ar_mask;
+    int ar_idx; /* 1 once ar_head/ar_next build was attempted for the current SE_ALBUM list */
     se_row_t *rows;
     int nrows, chip;
     int lo, hi; /* available chips [lo, hi) for this source */
@@ -584,7 +589,7 @@ int search_filter_song(const search_filter_t *f, void *rec) {
     return se_filter_test(f, key, n);
 }
 
-/* The library: read once, searched in memory */
+/* The library: read once (step-by-step on idle ticks or finished on demand), searched in memory */
 static void se_free_data(void) {
     int k;
     for (k = 0; k < SE_KINDS; ++k) {
@@ -594,7 +599,13 @@ static void se_free_data(void) {
         se.lists[k] = (void *)0, se.cand[k] = (unsigned *)0, se.sc[k] = (unsigned char *)0;
         se.n[k] = se.nc[k] = 0;
     }
-    se.pn = se.prefix_len = se.loaded = 0;
+    free(se.ar_head);
+    free(se.ar_next);
+    free(se.ar_cov);
+    se.ar_head = se.ar_next = se.ar_cov = (unsigned *)0;
+    se.ar_mask = 0;
+    se.ar_idx = 0;
+    se.pn = se.prefix_len = se.loaded = se.warm = 0;
     memset(&se.covers, 0, sizeof se.covers);
 }
 
@@ -609,43 +620,83 @@ static void se_py_hold(void) {
     if (!se.py) se.py = se_py_acquire();
 }
 
-/* The four stock queries, the songs last so that *pdeq_showlist is the library when it is done, and g_class_type is 0xf001 (as allmusic_page_init leaves it). */
-static void se_load(void) {
+static void se_size_kind(int k) {
+    if (!se.lists[k]) return;
+    se.n[k] = deque_size(se.lists[k]);
+    se.cand[k] = calloc(se.n[k], sizeof *se.cand[k]);
+    se.sc[k] = calloc(se.n[k], 1);
+    if (!se.cand[k] || !se.sc[k]) { /* no memory for this type: it has no results */
+        free(se.cand[k]);
+        free(se.sc[k]);
+        se.cand[k] = (unsigned *)0, se.sc[k] = (unsigned char *)0;
+    }
+}
+
+/* Advance local library warming by one bounded stage (Pinyin engine, Artists, Albums, Playlists, Songs).
+ * Songs runs last so *pdeq_showlist holds the library and g_class_type is 0xf001 when warming completes. */
+static int se_load_step(void) {
     void *list;
+    if (se.src || se.loaded) return 0;
+    if (se.warm == SE_W_PY) {
+        se.warm = SE_W_ARTIST;
+        if (!se.py) {
+            se_py_hold();
+            return 1;
+        }
+    }
+    switch (se.warm) {
+    case SE_W_ARTIST:
+        if (*(volatile int *)ARTIST_TYPE != 1 && as_mask() && (list = as_rows()) != (void *)0 && deque_size(list))
+            se.lists[SE_ARTIST] =
+                list; /* the artist split is on: one row per name, marked (patch/artsplit.c), so a name that only occurs inside another's field is found and opens its own page */
+        else if (loadLocalClassList(CLASS_ARTISTS) > 0 && (list = *(void **)PDEQ_SHOWLIST) != (void *)0 &&
+                 deque_size(list))
+            se.lists[SE_ARTIST] = cc_copy_list(list);
+        se_size_kind(SE_ARTIST);
+        se.warm = SE_W_ALBUM;
+        return 1;
+    case SE_W_ALBUM:
+        se.lists[SE_ALBUM] = cc_albums();
+        se_size_kind(SE_ALBUM);
+        se.warm = SE_W_PLAYLIST;
+        return 1;
+    case SE_W_PLAYLIST:
+        if (loadLocalClassList(CLASS_PLAYLISTS) > 0 && (list = *(void **)PDEQ_PLAYLIST) != (void *)0 &&
+            deque_size(list))
+            se.lists[SE_PLAYLIST] = cc_copy_list(list);
+        se_size_kind(SE_PLAYLIST);
+        se.warm = SE_W_SONG;
+        return 1;
+    case SE_W_SONG:
+        if (loadLocalClassList(CLASS_ALL_SONGS) > 0 && (list = *(void **)PDEQ_SHOWLIST) != (void *)0 &&
+            deque_size(list))
+            se.lists[SE_SONG] = list;
+        *(int *)G_CLASS_TYPE = CLASS_ALL_SONGS;
+        se_size_kind(SE_SONG);
+        se.warm = SE_W_DONE;
+        se.loaded = 1;
+        return 1;
+    default:
+        se.loaded = 1;
+        return 0;
+    }
+}
+
+/* Complete any remaining local warm stages (reloading from scratch if already loaded or stale), or fetch source lists. */
+static void se_load(void) {
     int k;
-    se_free_data();
     if (se.src) { /* the cached results of the last search; the server did the matching */
+        se_free_data();
         se.lists[SE_ARTIST] = se.src->list(se.src, LS_SEARCH_ARTISTS, (void *)0);
         se.lists[SE_ALBUM] = se.src->list(se.src, LS_SEARCH_ALBUMS, (void *)0);
         se.lists[SE_SONG] = se.src->list(se.src, LS_SEARCH_SONGS, (void *)0);
         if (se.src == &lib_td) se.lists[SE_PLAYLIST] = se.src->list(se.src, LS_SEARCH_PLAYLISTS, (void *)0);
-        goto sized;
+        for (k = 0; k < SE_KINDS; ++k) se_size_kind(k);
+        se.loaded = 1;
+        return;
     }
-    se_py_hold();
-    if (*(volatile int *)ARTIST_TYPE != 1 && as_mask() && (list = as_rows()) != (void *)0 && deque_size(list))
-        se.lists[SE_ARTIST] =
-            list; /* the artist split is on: one row per name, marked (patch/artsplit.c), so a name that only occurs inside another's field is found and opens its own page */
-    else if (loadLocalClassList(CLASS_ARTISTS) > 0 && (list = *(void **)PDEQ_SHOWLIST) != (void *)0 && deque_size(list))
-        se.lists[SE_ARTIST] = cc_copy_list(list);
-    se.lists[SE_ALBUM] = cc_albums();
-    if (loadLocalClassList(CLASS_PLAYLISTS) > 0 && (list = *(void **)PDEQ_PLAYLIST) != (void *)0 && deque_size(list))
-        se.lists[SE_PLAYLIST] = cc_copy_list(list);
-    if (loadLocalClassList(CLASS_ALL_SONGS) > 0 && (list = *(void **)PDEQ_SHOWLIST) != (void *)0 && deque_size(list))
-        se.lists[SE_SONG] = list;
-    *(int *)G_CLASS_TYPE = CLASS_ALL_SONGS;
-sized:
-    for (k = 0; k < SE_KINDS; ++k) {
-        if (!se.lists[k]) continue;
-        se.n[k] = deque_size(se.lists[k]);
-        se.cand[k] = calloc(se.n[k], sizeof *se.cand[k]);
-        se.sc[k] = calloc(se.n[k], 1);
-        if (!se.cand[k] || !se.sc[k]) { /* no memory for this type: it has no results */
-            free(se.cand[k]);
-            free(se.sc[k]);
-            se.cand[k] = (unsigned *)0, se.sc[k] = (unsigned char *)0;
-        }
-    }
-    se.loaded = 1;
+    if (se.loaded || !se_valid()) se_free_data();
+    while (!se.loaded) se_load_step();
 }
 
 static int se_extends(const unsigned *q, int n) {
@@ -827,14 +878,65 @@ static void se_rec_remove(int at) {
     se_rec_save();
 }
 
-static unsigned
-se_artist_cover(const char *name) { /* an artist's picture: the cover of the first album of theirs that has one */
-    char url[80];
-    unsigned i, n = se.n[SE_ALBUM];
-    for (i = 0; *name && i < n; ++i) {
-        void *a = deque_at(se.lists[SE_ALBUM], i);
-        if (!cc_nocase(cc_str(a, REC_ARTIST), name) && cc_url(url, cc_album_key(a))) return cc_album_key(a);
+/* Build an in-memory artist -> albums bucket index once per SE_ALBUM load (no disk I/O), preserving library order. */
+static void se_ar_index_build(void) {
+    unsigned n = se.n[SE_ALBUM], buckets = 64, i;
+    se.ar_idx = 1;
+    if (!se.lists[SE_ALBUM] || !n) return;
+    while (buckets < 8192 && buckets / 2 < n) buckets <<= 1;
+    se.ar_head = calloc(buckets, sizeof *se.ar_head);
+    se.ar_next = calloc(n, sizeof *se.ar_next);
+    if (!se.ar_head || !se.ar_next) {
+        free(se.ar_head);
+        free(se.ar_next);
+        se.ar_head = se.ar_next = (unsigned *)0;
+        return;
     }
+    se.ar_mask = buckets - 1;
+    for (i = n; i > 0; --i) {
+        unsigned idx = i - 1, b;
+        const char *ar = cc_str(deque_at(se.lists[SE_ALBUM], idx), REC_ARTIST);
+        if (!*ar) continue;
+        b = m1_fnv_fold(FNV_SEED, ar) & se.ar_mask;
+        se.ar_next[idx] = se.ar_head[b];
+        se.ar_head[b] = idx + 1;
+    }
+    if (se.n[SE_ARTIST]) se.ar_cov = calloc(se.n[SE_ARTIST], sizeof *se.ar_cov);
+}
+
+static int se_artist_try(unsigned artist_idx, const char *name, void *a, char out[80], int *missed) {
+    unsigned ckey;
+    if (cc_nocase(cc_str(a, REC_ARTIST), name)) return 0;
+    ckey = cc_album_key(a);
+    if (!cc_url(out, ckey)) {
+        *missed = 1;
+        return 0;
+    }
+    if (!*missed && se.ar_cov && artist_idx < se.n[SE_ARTIST]) se.ar_cov[artist_idx] = ckey;
+    return 1;
+}
+
+/* An artist's picture: the cover of the first album of theirs that has one, writing its URL directly into out. */
+static int se_artist_cover(unsigned artist_idx, const char *name, char out[80]) {
+    unsigned i, n = se.n[SE_ALBUM];
+    int missed = 0;
+    out[0] = 0;
+    if (!*name || !se.lists[SE_ALBUM] || !n) return 0;
+    if (se.ar_cov && artist_idx < se.n[SE_ARTIST] && se.ar_cov[artist_idx]) {
+        if (cc_url(out, se.ar_cov[artist_idx])) return 1;
+        se.ar_cov[artist_idx] = 0;
+        out[0] = 0;
+    }
+    if (!se.ar_idx) se_ar_index_build();
+    if (se.ar_head && se.ar_next) {
+        unsigned k = se.ar_head[m1_fnv_fold(FNV_SEED, name) & se.ar_mask];
+        for (; k; k = se.ar_next[k - 1])
+            if (se_artist_try(artist_idx, name, deque_at(se.lists[SE_ALBUM], k - 1), out, &missed)) return 1;
+    } else {
+        for (i = 0; i < n; ++i)
+            if (se_artist_try(artist_idx, name, deque_at(se.lists[SE_ALBUM], i), out, &missed)) return 1;
+    }
+    out[0] = 0;
     return 0;
 }
 
@@ -894,6 +996,20 @@ void se_eng_close(void) {
     se_free_data();
     free(se.rows);
     memset(&se, 0, sizeof se);
+}
+
+int se_eng_loaded(void) { return se.lv && se.loaded; }
+
+int se_eng_warm_step(void) {
+    if (!se.lv || se.src || se.loaded) return 0;
+    return se_load_step();
+}
+
+void se_eng_invalidate(void) {
+    if (!se.lv || se.src) return;
+    se_free_data();
+    se.query[0] = se.typed[0] = 0;
+    se.nq = se.nterms = se.nrows = 0;
 }
 
 void se_eng_apply(const char *typed) {
@@ -1020,7 +1136,6 @@ void *se_eng_row(int r, int *kind, unsigned *idx, char title[160], char sub[160]
 int se_eng_cover(int r, char url[80], int *asked) {
     const se_row_t *w;
     void *rec;
-    unsigned ckey = 0;
     url[0] = 0;
     if (asked) *asked = 0;
     if (!se.lv || !se.rows || r < 0 || r >= se.nrows) return 0;
@@ -1041,8 +1156,7 @@ int se_eng_cover(int r, char url[80], int *asked) {
     case SE_ARTIST: {
         int ar = ap_lookup(cc_str(rec, REC_TITLE), AP_LIST, url);
         if (ar == AP_PHOTO || ar == AP_LEAD) return 1;
-        ckey = se_artist_cover(cc_str(rec, REC_TITLE));
-        return ckey && cc_url(url, ckey) != (const char *)0;
+        return se_artist_cover(w->idx, cc_str(rec, REC_TITLE), url);
     }
     case SE_ALBUM:
         cc_page_cover(&se.covers, se.lists[SE_ALBUM], cc_album_key(rec),
