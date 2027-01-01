@@ -12,7 +12,7 @@ Every touchpoint of the common changes. Copy the precedent; read only the featur
 | Pinned sites and words (`<X>_SITE`, `<X>_PINS`) | `tools/pod_pins.py` |
 | Crossfade decoder calls (`AO_SLOTS`, `UNINIT_CALLS`) | `patch/xfade.c`, `patch/xfsrc.c`, `tools/mod_player.py`; [Crossfade](modules/crossfade.md) |
 | Translations (`_t`) | `tools/pod_i18n.py` |
-| Row icons | `tools/mod_icons.py` `CARD_GLYPHS` |
+| Row icons | `tools/mod_icons.py` `CARD_GLYPHS`; menus: [icons](modules/icons.md#menus) |
 | Row dispatch (`acts.h` generated): `on_row`, `pod_switch`, `open_page`, `pod_open_*` | `patch/m1plus.c` |
 | `*_FILE`, `pod_open_*` | `patch/home.h` |
 | Payload entry points & hooks; stock offsets & constants | `patch/entries.h`; `patch/offsets.inc` |

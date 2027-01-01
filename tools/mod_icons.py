@@ -336,7 +336,6 @@ RM_PIN_ICONS = (('rm_ic_pplay', 'play'), ('rm_ic_pshuffle', 'shuffle'), ('rm_ic_
 RM_REMOVE = ('pod_ic_remove_red', 'list-x')   # the Queue page's sheet (patch/rowmenu.c, docs/modules/queue.md): Remove from Queue; the track sheet's Remove from Playlist (a stock playlist's songs page). A destructive row: red (PA_RED, as pod_ic_trash_red; tools/palette.py ACCENT_GLYPH_NOT keeps the accent off it)
 RM_FAV_ON = ('rm_ic_unfav', 'star')   # Favorite's glyph while the track is a favourite (Undo Favorite): the same star filled solid; the payload swaps the row's image
 RM_DL_ICONS = (('rm_ic_dl', 'download'), ('rm_ic_cxdl', 'x'))   # a Navidrome row's sheet (patch/rowmenu.c rm_third): the third row's Download / Remove Download / Cancel Download, in place of Add to Playlist's glyph
-RM_FILES = (('rm_ic_view', 'eye'), ('rm_ic_move', 'folder-input'), ('rm_ic_rename', 'pencil'))   # the Files page's sheet (patch/lvfiles.c): View, Move, Rename
 RM_DOTS = ('rm_dots', 'ellipsis')
 RM_DOTS_PX = 24
 # Bare glyphs (no disc) on every list page: a BARE_PX canvas, stroke BARE_SW px absolute. The Pod rows' image is that
@@ -464,8 +463,8 @@ def is_badge(g): return g.startswith('badge:')
 def used_glyphs():
     """(Lucide names, Tabler names) of every glyph the tables use; custom ones excluded."""
     gl = [e[2] for e in HOME + SETTINGS + LISTS] + list(PULLDOWN.values()) + \
-        [g for g in WIFI_LEVELS if g] + [POD_HOME_GLYPH, SYNC_DM_GLYPH] + list(NAV_VIEW.values()) + list(ND_ICONS.values()) + [g for _, g in PL_MENU_ICONS] + [g for _, g in RM_MENU_ICONS] + [RM_FAV_ON[1], RM_REMOVE[1]] + [g for _, g in RM_PIN_ICONS] + [g for _, g in RM_FILES] + [RM_DOTS[1]] + list(ES_ICONS.values()) + list(HERO_ICONS.values()) + [v[1] for v in POD_ROWS.values() if v[1] != SHANLING] + list(FOLDER_ROWS.values()) + list(FILE_ROWS.values()) + list(RADIO_ROWS.values()) + [RADIO_ART[1]] + [g for g in CARD_GLYPHS.values() if g != SHANLING] + \
-        [g for _, g, _ in GLYPHS] + [v[0] for v in SONGS_IMAGES.values()] + list(TAB_ICONS.values()) + list(TILE_ICONS.values()) + [v[0] for v in KEYBOARD_IMAGES.values()] + [KB_CLEAR[1], DP_ADD_GLYPH] + list(PC_GLYPHS) + [g for _, g in DISCS] + [v[0] for v in NP.values() if not v[0].startswith('pil:')] + ['lock:filled'] + R3_GLYPHS
+        [g for g in WIFI_LEVELS if g] + [POD_HOME_GLYPH, SYNC_DM_GLYPH] + list(NAV_VIEW.values()) + list(ND_ICONS.values()) + [g for _, g in PL_MENU_ICONS] + [g for _, g in RM_MENU_ICONS] + [RM_FAV_ON[1], RM_REMOVE[1]] + [g for _, g in RM_PIN_ICONS] + [RM_DOTS[1]] + list(ES_ICONS.values()) + list(HERO_ICONS.values()) + [v[1] for v in POD_ROWS.values() if v[1] != SHANLING] + list(FOLDER_ROWS.values()) + list(FILE_ROWS.values()) + list(RADIO_ROWS.values()) + [RADIO_ART[1]] + [g for g in CARD_GLYPHS.values() if g != SHANLING] + \
+        [g for _, g, _ in GLYPHS] + [v[0] for v in SONGS_IMAGES.values()] + list(TAB_ICONS.values()) + list(TILE_ICONS.values()) + [v[0] for v in KEYBOARD_IMAGES.values()] + [KB_CLEAR[1], DP_ADD_GLYPH] + list(PC_GLYPHS) + [g for _, g, *_ in SHEET_ICONS] + [g for _, g in DISCS] + [v[0] for v in NP.values() if not v[0].startswith('pil:')] + ['lock:filled'] + R3_GLYPHS
     names = {gname(g) for g in gl if g and not is_custom(g) and not is_badge(g)}
     return sorted(n for n in names if not n.startswith('T:')), sorted(n[2:] for n in names if n.startswith('T:'))
 
@@ -924,7 +923,7 @@ def generate_all(sizes):
         f[f'pod_cdl_{p}'] = card_piece(p, tall=True); f[f'pod_cdl_{p}_down'] = card_piece(p, True, tall=True)
     for n, g in PL_MENU_ICONS: f[n] = menu_icon(g)
     for n, g in RM_MENU_ICONS: f[n] = glyph(g, BARE_PX, 'bare')
-    for n, g in RM_DL_ICONS + RM_FILES: f[n] = glyph(g, BARE_PX, 'bare')
+    for n, g in RM_DL_ICONS: f[n] = glyph(g, BARE_PX, 'bare')
     f[RM_FAV_ON[0]] = glyph(RM_FAV_ON[1], BARE_PX, 'solid')
     f[RM_REMOVE[0]] = tint(glyph(RM_REMOVE[1], BARE_PX, 'bare'), PA_RED)
     for n, g in RM_PIN_ICONS: f[n] = glyph(g, BARE_PX, 'bare')
@@ -990,6 +989,8 @@ SONGS_IMAGES = {'sg_play': ('play:filled', WHITE, 14, 16), 'sg_shuffle': ('shuff
                 'pod_ic_vslink': ('link', WHITE, None, 20), 'pod_ic_vsimport': ('import', WHITE, None, 20), 'pod_ic_vstrash': ('trash', (0xFF, 0x6B, 0x6B), None, 20),   # the Radio stations' "..." card (patch/radiopage.c): Add by URL, Import from Card, Clear History (red)
                 'pod_ic_vsphoto': ('user-round-search', WHITE, None, 20),   # an artist's page "..." card (patch/albums.c): Find Artist Photo
                 'pod_ic_vssettings': ('settings', WHITE, None, 20),   # the TIDAL home's "..." card (patch/lvtdhome.c): Settings
+                'pod_ic_vsfav': ('star', WHITE, None, 20), 'pod_ic_vsunfav': ('star:filled', WHITE, None, 20),   # a server's album, artist and playlist "..." cards: Favorite / Undo Favorite
+                'pod_ic_vsinfo': ('info', WHITE, None, 20), 'pod_ic_vsradio': ('radio', WHITE, None, 20),   # Album Info (patch/lvalbum.c), Go to Artist Radio (patch/lvtdartist.c)
                 'pod_ic_vslocate': ('locate-fixed', WHITE, None, 20),   # Cover Flow's "..." card (patch/coverflow.c): Playing Album
                 'nd_st_ok': ('circle-check', WIFI_GREY, 14, 14), 'nd_st_off': ('unplug', WIFI_GREY, 14, 14)}   # the Subsonic root's status line: connected, and not connected / offline (14 px, the spinner's size, the line's grey)   # the "..." cards' row glyphs (bare, as the Playlists menu's rows); ink None: drawn on the icon set's own 24 grid at VS_GRID_PX, not fitted to the box, so a round or square shape keeps the set's optical balance and the rows' glyphs look one size
 VS_GRID_PX = 19   # the "..." card glyphs' grid: 24 units = 19 px (1.5 px stroke), so a full-grid shape (layout-grid, circle-check) has about 15 px of ink, near the 18 px label's capitals; the canvas stays 20 px, as antialiased ink can fill the whole grid
@@ -1057,7 +1058,7 @@ def grid_icon(g, grid, sw):
 def menu_icon(g, rgb=WHITE, px=20):
     """A "..." card's row glyph on VS_GRID_PX, its ink centred on a px square (patch/offsets.inc VS_GLYPH)."""
     from PIL import Image
-    gi = tint(ink_crop(render(gname(g), VS_GRID_PX, 'outline', 1.5 * 24 / VS_GRID_PX)), rgb); c = Image.new('RGBA', (px, px), (0, 0, 0, 0))
+    gi = tint(ink_crop(render(gname(g), VS_GRID_PX, 'outline', 1.5 * 24 / VS_GRID_PX, is_filled(g))), rgb); c = Image.new('RGBA', (px, px), (0, 0, 0, 0))
     if max(gi.size) > px: raise ValueError(f'{g}: {gi.size} ink does not fit {px} px')
     c.alpha_composite(gi, ((px - gi.width) // 2, (px - gi.height) // 2)); return c
 
@@ -1160,6 +1161,7 @@ SHEET_ICONS = (
     ('pod_ic_sh_remove_red', 'list-x', 'bare', PA_RED), ('pod_ic_sh_trash_red', 'trash', 'bare', PA_RED),
     ('pod_ic_sh_unsub_red', 'x', 'bare', PA_RED), ('pod_ic_sh_rename', 'pencil', 'bare', WHITE),
     ('pod_ic_sh_radio', 'radio', 'bare', WHITE),
+    ('pod_ic_sh_view', 'eye', 'bare', WHITE), ('pod_ic_sh_move', 'folder-input', 'bare', WHITE),
 )
 PODCASTS = [PC_ATLAS, PC_DL_TILE, PC_LIB_TILE, PC_SAVE_TILE, PC_SRCH_TILE] + [n for n, _, _ in PC_SHEET_ICONS] + [n for n, _ in PC_SHEETS] + [n for n, *_ in SHEET_ICONS]
 ALBUM += PODCASTS
@@ -2045,7 +2047,7 @@ PREVIEW_ONLY = frozenset(CARD_PIECE_IMAGES + CARD_TALL_IMAGES + SWATCHES + [XF_D
 
 def pod_row_names(): return sorted({n for n, _ in POD_ROWS.values()})
 def nav_names(): return sorted(set(NAV_VIEW) | {n + '_down' for n in NAV_VIEW})
-def pod_names(): return sorted(set(pod_row_names()) | set(FOLDER_ROWS) | set(FILE_ROWS) | set(ND_ICONS) | set(RADIO_ROWS) | {RADIO_ART[0], ARTIST_ART[0], FOLDER_COVER} | set(POD_HOME) | set(nav_names()) | set(ALBUM) | set(DAILY) | {SHOT_BAR, LO_BAR, SYNC_BAR, SLEEP_BAR, SHUF_BAR, CHG_BAR, CHG_BAR_S, SYNC_DM} | {n for n, _ in PL_MENU_ICONS} | {n for n, _ in RM_MENU_ICONS} | {RM_FAV_ON[0], RM_DOTS[0], RM_REMOVE[0]} | {n for n, _ in RM_PIN_ICONS} | {n for n, _ in RM_DL_ICONS} | {n for n, _ in RM_FILES})
+def pod_names(): return sorted(set(pod_row_names()) | set(FOLDER_ROWS) | set(FILE_ROWS) | set(ND_ICONS) | set(RADIO_ROWS) | {RADIO_ART[0], ARTIST_ART[0], FOLDER_COVER} | set(POD_HOME) | set(nav_names()) | set(ALBUM) | set(DAILY) | {SHOT_BAR, LO_BAR, SYNC_BAR, SLEEP_BAR, SHUF_BAR, CHG_BAR, CHG_BAR_S, SYNC_DM} | {n for n, _ in PL_MENU_ICONS} | {n for n, _ in RM_MENU_ICONS} | {RM_FAV_ON[0], RM_DOTS[0], RM_REMOVE[0]} | {n for n, _ in RM_PIN_ICONS} | {n for n, _ in RM_DL_ICONS})
 def np_names(): return sorted(set(NP) | {v[4] for v in NP.values() if v[4]})
 
 def added_rels(stock_rootfs=None, *args):
@@ -2218,7 +2220,7 @@ def add_nav_icons(out):
     the status bar's Screenshot camera (the hidden pod_shot image tools/pod_ui.py adds to ui/system_bar.bin) and the Playlists
     page's menu glyphs (ui/m1plus_playlists.bin)."""
     d = os.path.join(out, IMG)
-    for n in nav_names() + [SHOT_BAR, LO_BAR, SYNC_BAR, SLEEP_BAR, SHUF_BAR, CHG_BAR, CHG_BAR_S, SYNC_DM] + [n for n, _ in PL_MENU_ICONS] + [n for n, _ in RM_MENU_ICONS] + [n for n, _ in RM_DL_ICONS] + [n for n, _ in RM_FILES] + [n for n, _ in RM_PIN_ICONS] + [RM_FAV_ON[0], RM_DOTS[0], RM_REMOVE[0]]:
+    for n in nav_names() + [SHOT_BAR, LO_BAR, SYNC_BAR, SLEEP_BAR, SHUF_BAR, CHG_BAR, CHG_BAR_S, SYNC_DM] + [n for n, _ in PL_MENU_ICONS] + [n for n, _ in RM_MENU_ICONS] + [n for n, _ in RM_DL_ICONS] + [n for n, _ in RM_PIN_ICONS] + [RM_FAV_ON[0], RM_DOTS[0], RM_REMOVE[0]]:
         q = os.path.join(d, n + '.png'); assert not os.path.exists(q), f'{n}.png already in the tree'
         shutil.copyfile(os.path.join(PNG, n + '.png'), q); os.chmod(q, IMG_MODE); os.utime(q, (IMG_MTIME, IMG_MTIME))
 

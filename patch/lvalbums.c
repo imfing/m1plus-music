@@ -538,7 +538,7 @@ static void lvb_card(void) {
             if (lvb.s.src->row) lvb.s.src->row(lvb.s.src, deque_at(lvb.artist, 0), &x);
             if (x.fav >= 0)
                 c[n++] = (lvl_choice)LVS_CHOICE(x.fav ? "Undo Favorite" : "Favorite",
-                                                x.fav ? "pod_ic_sh_unfav" : "pod_ic_sh_fav", LVB_FAV, 0, 0);
+                                                x.fav ? "pod_ic_vsunfav" : "pod_ic_vsfav", LVB_FAV, 0, 0);
         }
     }
     n += lva_choices(&lvb.v, c + n, 0,

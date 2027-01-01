@@ -744,17 +744,17 @@ static void lvt_more(void) {
         if (lvt_has_artist()) rows[n++] = (rowmenu_row_t){"Go to Artist", "pod_ic_vsartist", RMA_ARTIST};
         if (td_dl_alb && lvt.m.count) {
             rows[n++] = (rowmenu_row_t){"Export", "pod_ic_vsexport", RMA_EXPORT};
-            rows[n++] = (rowmenu_row_t){"Remove Download", "pod_ic_sh_trash", RMA_DELETE_DL};
+            rows[n++] = (rowmenu_row_t){"Remove Download", "pl_ic_delete", RMA_DELETE_DL};
         } else if ((lvt.s.src->caps & LS_CAP_DOWNLOAD) && lvt.m.count)
             rows[n++] = (rowmenu_row_t){"Download", "pod_ic_vsdownload", RMA_SELECT};
-        if (lvt.s.src == &lib_td) rows[n++] = (rowmenu_row_t){"Album Info", "rm_ic_info", RMA_INFO};
+        if (lvt.s.src == &lib_td) rows[n++] = (rowmenu_row_t){"Album Info", "pod_ic_vsinfo", RMA_INFO};
         if (lvt.s.src->caps & LS_CAP_FAV_ITEM) {
             ls_row_t x;
             memset(&x, 0, sizeof x);
             if (lvt.s.src->row) lvt.s.src->row(lvt.s.src, deque_at(lvt.row, 0), &x);
             if (x.fav >= 0)
                 rows[n++] = (rowmenu_row_t){x.fav ? "Undo Favorite" : "Favorite",
-                                            x.fav ? "pod_ic_sh_unfav" : "pod_ic_sh_fav", RMA_FAV};
+                                            x.fav ? "pod_ic_vsunfav" : "pod_ic_vsfav", RMA_FAV};
         }
         if (n) rowmenu_open_rows(&lvt.pop, 0, rows, n, lvt_more_act);
         return;

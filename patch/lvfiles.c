@@ -1121,13 +1121,13 @@ static void lvfi_sheet(int row) {
     if (kind == LVFI_AUDIO)
         c[n++] = (lvl_choice)LVS_CHOICE("Play", "rm_ic_pplay", LVFI_PLAY, 0, 0);
     else if (kind == LVFI_PICTURE || kind == LVFI_TEXT)
-        c[n++] = (lvl_choice)LVS_CHOICE("View", "rm_ic_view", LVFI_VIEW, 0, 0);
+        c[n++] = (lvl_choice)LVS_CHOICE("View", "pod_ic_sh_view", LVFI_VIEW, 0, 0);
     else if (kind == LVFI_FILE)
-        c[n++] = (lvl_choice)LVS_CHOICE("View as Text", "rm_ic_view", LVFI_VIEW, 0, 0);
+        c[n++] = (lvl_choice)LVS_CHOICE("View as Text", "pod_ic_sh_view", LVFI_VIEW, 0, 0);
     c[n++] = (lvl_choice)LVS_CHOICE("Get Info", "rm_ic_info", LVFI_INFO, 0, 0);
     if (lvfi_can((void *)0, row)) {
-        c[n++] = (lvl_choice)LVS_CHOICE("Move", "rm_ic_move", LVFI_MOVE, 0, 0);
-        c[n++] = (lvl_choice)LVS_CHOICE("Rename", "rm_ic_rename", LVFI_RENAME, 0, 0);
+        c[n++] = (lvl_choice)LVS_CHOICE("Move", "pod_ic_sh_move", LVFI_MOVE, 0, 0);
+        c[n++] = (lvl_choice)LVS_CHOICE("Rename", "pod_ic_sh_rename", LVFI_RENAME, 0, 0);
         c[n] = (lvl_choice)LVS_CHOICE("Delete", "pod_ic_trash_red", LVFI_DELETE, 0, 1);
         c[n++].red = 1;
     }

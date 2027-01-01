@@ -400,4 +400,26 @@ def bar_scrim_tests(ctx):
     expect(bar_scrim(m.window, view, 1) == 1 and any(c[:3] == ('widget_on', m.window, O['EVT_DESTROY']) for c in m.calls) and len(bar_paint()) == 1, 'and that new window\'s own scrim listens again and dims')
     expect(bar_scrim(m.window, 0, 1) == 0, 'no scrim: nothing')
 
-SECTIONS = [asset_tests, bind_tests, menu_tests, fav_info_tests, source_tests, rows_tests, queue_tests, bar_scrim_tests]
+def icon_tests(ctx):
+    """9. Each menu draws one family of icons: a "..." card's rows mod_icons.menu_icon's, a bottom sheet's SHEET_ICONS (by lvmenu.c's map). A row that names another family stands out by its size."""
+    import mod_icons, re
+    expect = ctx.expect
+    card = {n for n, v in mod_icons.SONGS_IMAGES.items() if v[2] is None} | {n for n, _ in mod_icons.PL_MENU_ICONS}
+    sheet = {n for n, *_ in mod_icons.SHEET_ICONS}
+    patch = os.path.join(ROOT, 'patch')
+    twin = dict(re.findall(r'\{"([^"]+)", "(pod_ic_sh_[^"]+)"\}', open(os.path.join(patch, 'lvgl', 'lvmenu.c')).read()))
+    name = re.compile(r'"((?:pod_ic|rm_ic|pc_ic|pl_ic)_[a-z_]+|player_albuminfo|player_songerinfo|p_abrepeat)"')
+    is_card = re.compile(r'lvm_card\(|rowmenu_open_rows\(&lvt\.pop|^int lva_choices\(', re.M)
+    is_sheet = re.compile(r'lvm_sheet|lvk_add_choice\(|lvp_add_row\(|rm_words\(|rowmenu_row_t|->icon = ')
+    cards, sheets, bad = set(), set(), []
+    for f in sorted(os.listdir(patch)):
+        if not f.endswith('.c'): continue
+        for body in re.split(r'^\}', open(os.path.join(patch, f)).read(), flags=re.M):
+            names = set(name.findall(body))
+            if is_card.search(body): cards |= names; bad += [(f, n) for n in sorted(names - card)]
+            elif is_sheet.search(body): sheets |= names; bad += [(f, n) for n in sorted(names) if twin.get(n, n) not in sheet]
+    expect(len(cards) > 25 and len(sheets) > 30 and not bad, f'every menu row has an icon of its menu\'s family ({len(cards)} card, {len(sheets)} sheet names; not: {bad})')
+    size = {n: struct.unpack('>II', open(os.path.join(mod_icons.PNG, n + '.png'), 'rb').read()[16:24]) for n in card | sheet}
+    expect(set(size.values()) == {(20, 20)}, f'all on the 20 px canvas ({[n for n in size if size[n] != (20, 20)]})')
+
+SECTIONS = [asset_tests, bind_tests, menu_tests, fav_info_tests, source_tests, rows_tests, queue_tests, bar_scrim_tests, icon_tests]

@@ -39,6 +39,13 @@ filled.
 - The status bar is one filled set (`status_art.py`), drawn at each stock canvas size.
 - **Every touch target is unchanged.**
 
+## Menus
+
+The two kinds of menu draw their icons at different sizes, so a row names an icon of its own menu's family:
+
+- A "..." card: `pod_ic_vs*` in `SONGS_IMAGES` or `pl_ic_*`, drawn by `menu_icon`.
+- A bottom sheet: `SHEET_ICONS`, by name or through the map in `lvmenu.c`.
+
 ## No-cover placeholder
 
 Every picture that stands for missing art is one tile (`mod_icons.nocover`, `NOCOVER_*`): an opaque grey gradient with

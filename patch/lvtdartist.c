@@ -209,9 +209,9 @@ static int lvta_fav(void) {
 static void lvta_card(void) {
     int fav = lvta_fav();
     lvl_choice c[3] = {
-        LVS_CHOICE("Go to Artist Radio", "pod_ic_sh_radio", LVTA_RADIO, 0, 0),
+        LVS_CHOICE("Go to Artist Radio", "pod_ic_vsradio", LVTA_RADIO, 0, 0),
         LVS_CHOICE("Similar Artists", "pod_ic_vsartist", LVTA_SIMILAR, 0, 0),
-        LVS_CHOICE(fav ? "Undo Favorite" : "Favorite", fav ? "pod_ic_sh_unfav" : "pod_ic_sh_fav", LVTA_FAV, 0, 0),
+        LVS_CHOICE(fav ? "Undo Favorite" : "Favorite", fav ? "pod_ic_vsunfav" : "pod_ic_vsfav", LVTA_FAV, 0, 0),
     };
     lvm_card(c, 3, LVL_PICK);
 }

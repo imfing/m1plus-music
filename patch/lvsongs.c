@@ -1364,7 +1364,7 @@ static void lsg_card(void) {
             memset(&x, 0, sizeof x);
             if (lsg.s.src->row) lsg.s.src->row(lsg.s.src, lsg_scope(), &x);
             c[n] = (lvl_choice)LVS_CHOICE(x.fav ? "Undo Favorite" : "Favorite",
-                                          x.fav ? "pod_ic_sh_unfav" : "pod_ic_sh_fav", LSG_FAV, 0, n != 0);
+                                          x.fav ? "pod_ic_vsunfav" : "pod_ic_vsfav", LSG_FAV, 0, n != 0);
             ++n;
         }
         if (n) lvm_card(c, n, LVL_PICK);

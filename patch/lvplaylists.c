@@ -456,7 +456,7 @@ static void lvq_sheet(int item) {
         td_str_copy(lvq.td_del_name, sizeof lvq.td_del_name, cc_str(rec, REC_TITLE));
         memset(c, 0, sizeof c[0] * 2);
         c[0].label = TR("Rename"), c[0].icon = "pod_ic_vsrename", c[0].id = LVQ_TD_REN;
-        c[1].label = TR("Delete Playlist"), c[1].icon = "pl_ic_delete", c[1].id = LVQ_TD_DEL, c[1].red = 1,
+        c[1].label = TR("Delete Playlist"), c[1].icon = "pod_ic_trash_red", c[1].id = LVQ_TD_DEL, c[1].red = 1,
         c[1].hair = 1;
         lvm_sheet(c, 2, LVL_PICK);
         return;
