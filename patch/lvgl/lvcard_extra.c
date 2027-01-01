@@ -867,7 +867,7 @@ static int vce_infohead_lines(const char *t, char l0[200], char l1[200]) {
 int lvc_infohead_h(const lvc_infohead_data *d) {
     char l0[200], l1[200];
     int n = d ? vce_infohead_lines(d->title, l0, l1) : 1;
-    int sub_h = d && d->sub && *d->sub ? (d->is_album ? 22 : 20) : 0;
+    int sub_h = d && d->sub && *d->sub ? 22 : 0;
     return 4 + LVC_INFOHEAD_SIDE + 10 + (n ? n * VCE_IH_TITLE_H : VCE_IH_TITLE_H) + sub_h + 14;
 }
 
@@ -893,10 +893,9 @@ static void vce_infohead_draw(lv_layer_t *l, int x, int y, int w, int h, const l
         cy += VCE_IH_TITLE_H;
     }
     if (d->sub && *d->sub) {
-        unsigned px = d->is_album ? 15u : 13u;
-        unsigned col = lvc_over_photo() && lvu_host.light ? LVU_NP_SUB : (d->is_album ? lvu_pal.text2 : lvu_pal.text3);
-        lvu_fit(l0, sizeof l0, d->sub, px, VCE_IH_W);
-        lvu_put_text(l, l0, tx, cy + 2, VCE_IH_W, d->is_album ? 20 : 18, px, col, LV_TEXT_ALIGN_CENTER, 1);
+        unsigned col = lvc_over_photo() && lvu_host.light ? LVU_NP_SUB : lvu_pal.text2;
+        lvu_fit(l0, sizeof l0, d->sub, 15u, VCE_IH_W);
+        lvu_put_text(l, l0, tx, cy + 2, VCE_IH_W, 20, 15u, col, LV_TEXT_ALIGN_CENTER, 1);
     }
 }
 

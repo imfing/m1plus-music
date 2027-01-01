@@ -2152,8 +2152,19 @@ static void morph_sync(void) {
     lv_obj_invalidate(lv_screen_active());
 }
 
+static int morph_cover_visible(void) {
+    if (lst.m->head == LVL_ART) return lst.s.off < DP_ART_H;
+    if (lst.m->head == LVL_COVER) return lst.s.off < PH_COVER_Y + PH_COVER;
+    if (lst.m->head == LVL_CIRCLE) return lst.s.off < AL_PHOTO_Y + AL_PHOTO_D;
+    return 0;
+}
+
 int lvl_morph_close(void) {
     if (!lst.morph.on || lst.morph.done) return 0;
+    if (lst.morph.want && !morph_cover_visible()) {
+        if (lst.morph.local) lst.edge_pop = 1, lst.morph.on = 0;
+        return 0;
+    }
     if (lst.morph.want) {
         lst.morph.want = 0, lst.morph.rolling = 1;
         lst.s.coast = lst.s.down = lst.s.drag = 0;

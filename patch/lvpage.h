@@ -1159,7 +1159,7 @@ typedef struct {
 typedef struct {
     const unsigned *cover; /* LVC_INFOHEAD_SIDE square RGBA8888, corners cut; NULL: a plain tile */
     const char *title, *sub; /* title up to two centered lines, sub one centered line; "" none */
-    int is_album; /* 1: rounded cover + 15 px sub; 0: circular photo + 13 px sub */
+    int is_album; /* 1: rounded cover; 0: circular photo */
 } lvc_infohead_data;
 
 int lvc_infohead_h(const lvc_infohead_data *d); /* the hero's height (lvc_item.max_v) */

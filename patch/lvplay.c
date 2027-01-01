@@ -44,6 +44,7 @@
 #define LVP_DRAWN_MS 500 /* a new cover has turned in by then (patch/lvgl/lvnow.c TURN_MS) */
 #define LVP_STALE_MS 6000 /* a cover stock does not say is this track's is another's, for this long */
 #define LVP_GAP_MS 2000 /* a track change leaves the player without a length for a moment: the last times stay */
+#define LVP_STOP_MS 1200 /* a track change leaves mclGetPlayStatus() at NP_STOPPED for a moment: hold playing/cover */
 #define LVP_BACK_MS 2000 /* a track this soon after Previous is the one before */
 #define LVP_IDLE_MS 10000 /* Idle Display inactivity timeout */
 #define LVP_HI_TMP "/tmp/m1plus-npcover.jpg" /* transient 320 px cover extracted from original art */
@@ -120,7 +121,7 @@ static struct {
     int tags; /* 1 once PLAYSONG_ID3INFO matched the current track */
     int tipw; /* 1 while the first-use close hint (NPTIP_FILE) is still to be shown */
     int rest; /* the page stood still a tick ago */
-    unsigned opened, next, note, soon, gap;
+    unsigned opened, next, note, soon, gap, stop_at;
     int shrink; /* the setting Cover Shrink */
     void *strip; /* the page's rows on the status bar (m.over) */
     int shown; /* they are over it */
@@ -348,6 +349,7 @@ static void lvp_track(void *rec) {
     lvp.m.home = lvt_on() ? lvt_home(rec) : lvp.m.home && !lvp.since; /* (a list lends the cover it opened from) */
     if (*cc_str(rec, REC_ALBUM) && m1_tone_get(cc_album_key(rec), &tone)) lvp_colour(tone);
     lvp.since = time_now_ms() | 1, lvp.saw = 0, lvp.snap_cover = 0, lvp.cover_src = -1;
+    if (lvp.m.playing) lvp.stop_at = lvp.since;
     lvp.m.back = lvp.back && time_now_ms() - lvp.back < LVP_BACK_MS, lvp.back = 0;
     lvp_notes_load(rec);
     lvly_track(&lvp.m.ly);
@@ -629,6 +631,25 @@ static int lvp_relight_small(void) {
 
 /* The player. */
 static int lvp_small(int status) { return lvp.shrink && (status == NP_PAUSED || status == NP_STOPPED); }
+static int lvp_starting(void) { return !lvp.radio && tda_resolving(); }
+
+/* Visual playing icon and cover-shrink state: holds full size through TIDAL URL resolution and a brief
+ * LVP_STOP_MS window after a track switch, while lvp.m.stopped and A-B seek always use the real player status. */
+static void lvp_play_state(int st, int wait, int may_arm, unsigned now, int *playing, int *small) {
+    if (wait || lvp_starting() || st == MB_PLAYING) {
+        lvp.stop_at = 0;
+        *playing = 1, *small = 0;
+    } else if (st == NP_PAUSED) {
+        lvp.stop_at = 0;
+        *playing = 0, *small = lvp.shrink;
+    } else {
+        if (may_arm && !lvp.stop_at) lvp.stop_at = now | 1;
+        if (lvp.stop_at && (int)(now - lvp.stop_at) < LVP_STOP_MS)
+            *playing = 1, *small = 0;
+        else
+            lvp.stop_at = 0, *playing = 0, *small = lvp_small(st);
+    }
+}
 
 static int lvp_info(void *rec, int again) {
     return lvin_update(&lvp.m, np_pos_setting(), lvp.idx_codec, lvp.idx_val, rec, again);
@@ -665,13 +686,13 @@ static void lvp_look(void) {
         }
     }
     if (!wait && lvp_ab_sync()) what = 1;
-    playing = wait || st == MB_PLAYING, small = !wait && lvp_small(st);
+    lvp_play_state(st, wait, lvp.m.playing, now, &playing, &small);
     if (lvp.m.kind != LVN_MUSIC) {
         int sp = lvp_speed();
         if (sp != lvp.m.speed) lvp.m.speed = sp, what = 1;
     }
     if (playing != lvp.m.playing || small != lvp.m.shrunk || mode != lvp.m.mode) what = 1;
-    lvp.m.playing = playing, lvp.m.shrunk = small, lvp.m.mode = mode, lvp.m.stopped = !wait && st == 1;
+    lvp.m.playing = playing, lvp.m.shrunk = small, lvp.m.mode = mode, lvp.m.stopped = !wait && st == NP_STOPPED;
     if (!wait && get_playtimeandlength(&pos, &len) == 1 && len > 0)
         lvp.gap = 0;
     else if (!lvp.gap)
@@ -679,7 +700,7 @@ static void lvp_look(void) {
     pos = lvly_sought(pos);
     if (!lvp.gap || (int)(now - lvp.gap) >= LVP_GAP_MS) {
         pos = pos < 0 ? 0 : pos > len ? len : pos;
-        if (!wait && lvp_ab.track == lvp.track && lvp.m.playing && lvp_ab_should_seek(pos, len, now)) {
+        if (!wait && lvp_ab.track == lvp.track && st == MB_PLAYING && lvp_ab_should_seek(pos, len, now)) {
             pos = lvp_ab.a;
             lvp_ab.seek_at = now | 1;
             lvly_seek(pos);
@@ -828,7 +849,7 @@ static void lvp_started(void *queue, int idx, int cls) {
     *(unsigned char *)FORCE_REFRESH = 1;
     if (!lvp.track) lvp_first(rec); /* (a shuffle) */
     if (lvp_key(rec) != lvp.track) lvp_track(rec);
-    lvp.expect = lvp.track, lvp.since = time_now_ms() | 1, lvp.saw = 0;
+    lvp.expect = lvp.track, lvp.since = time_now_ms() | 1, lvp.saw = 0, lvp.stop_at = 0;
     lvp.idle = 0, lvp.m.empty = 0, lvp.m.playing = 1, lvp.m.shrunk = 0, lvp.m.stopped = 0;
     lvp.m.pos = lvp.m.len = 0;
 }
@@ -1035,7 +1056,11 @@ int lvp_now(void *win, int item) {
     st = mclGetPlayStatus();
     if (!lvp_open(win, rec, item, (lvp_start_t)0, 0, 0)) return 0;
     if (!lvt_on()) lvp.m.home = item >= 0;
-    lvp.m.playing = st == MB_PLAYING, lvp.m.shrunk = lvp_small(st), lvp.m.stopped = st == 1;
+    {
+        int res = lvp_starting();
+        lvp.stop_at = 0;
+        lvp.m.playing = res || st == MB_PLAYING, lvp.m.shrunk = !res && lvp_small(st), lvp.m.stopped = st == NP_STOPPED;
+    }
     if (get_playtimeandlength(&lvp.m.pos, &lvp.m.len) != 1) lvp.m.pos = lvp.m.len = 0;
     lvn_settle();
     return 1;
@@ -1224,9 +1249,8 @@ int lvp_front(void) {
         lvp.fav_gen = sba_gen() + tda_gen();
         lvp.m.speed = lvp_speed();
         lvp.m.mode = ps_playmode();
-        lvp.m.playing = lvp.expect || st == MB_PLAYING;
-        lvp.m.shrunk = !lvp.expect && lvp_small(st);
-        lvp.m.stopped = !lvp.expect && st == 1;
+        lvp_play_state(st, lvp.expect != 0, 0, lvp.next, &lvp.m.playing, &lvp.m.shrunk);
+        lvp.m.stopped = !lvp.expect && st == NP_STOPPED;
         if (!lvp.expect && get_playtimeandlength(&pos, &len) == 1 && len > 0) {
             pos = lvly_sought(pos);
             lvp.m.pos = pos < 0 ? 0 : pos > len ? len : pos;
@@ -1649,10 +1673,13 @@ int lvp_act(int what, int arg) {
                     fwd ? (pos + 30 > len - 5 ? (len - 5 > pos ? len - 5 : pos) : pos + 30) : (pos > 15 ? pos - 15 : 0);
                 lvp.m.pos = to, lvly_seek(to), lvn_changed(0);
             }
-        } else if (what == LVN_NEXT)
+        } else if (what == LVN_NEXT) {
+            if (lvp.m.playing) lvp.stop_at = ev[2] | 1;
             lvp.expect = lvp.was = 0, lvp.back = 0, next_quick_click(ev, 0);
-        else
+        } else {
+            if (lvp.m.playing) lvp.stop_at = ev[2] | 1;
             lvp.expect = lvp.was = 0, lvp.back = ev[2] | 1, prev_quick_click(ev, 0);
+        }
     } else if (what == LVN_MODE) {
         if (lvp.m.kind != LVN_MUSIC) {
             if (np_speed_step()) lvp.m.speed = lvp_speed(), lvn_changed(1);
@@ -1699,7 +1726,10 @@ static int lvp_solo_begin(void *win) {
             lvp.m.playing = 1, lvp.m.shrunk = 0, lvp.m.stopped = 0;
             lvp.m.pos = lvp.m.len = 0;
         } else {
-            lvp.m.playing = st == MB_PLAYING, lvp.m.shrunk = lvp_small(st), lvp.m.stopped = st == 1;
+            int res = lvp_starting();
+            lvp.stop_at = 0;
+            lvp.m.playing = res || st == MB_PLAYING, lvp.m.shrunk = !res && lvp_small(st),
+            lvp.m.stopped = st == NP_STOPPED;
             if (get_playtimeandlength(&lvp.m.pos, &lvp.m.len) != 1) lvp.m.pos = lvp.m.len = 0;
         }
     }

@@ -425,4 +425,140 @@ def unlock_snap_tests(ctx):
     m5.destroy()
 
 
-SECTIONS = [sleep_wake_lyrics_tests, sleep_wake_queue_tests, inplace_cover_tests, idle_lyrics_fallback_tests, unlock_snap_tests]
+def track_switch_shrink_tests(ctx):
+    """Now Playing holds cover size through transient NP_STOPPED (including wake) while keeping real stopped/seek gates."""
+    expect = ctx.expect
+
+    def state(m):
+        now_m = m.word(PSYMS['now'])
+        return m.word(now_m + 40), m.word(now_m + 44), m.word(now_m + 64)  # playing, shrunk, stopped
+
+    def step_ms(m, ms, step=50):
+        for _ in range(ms // step):
+            m.tick(1, us=step * 1000)
+
+    # 1. Next button tap -> transient NP_STOPPED (1) + real track switch to track 2: never shrinks, stopped stays 1
+    m = L.playing(lines=LYRICS)
+    m.fs['/mnt/data/m1plus/nowplaying-shrink'] = b'1\n'
+    m.call(PSYMS['lvp_front'], count=BIG)
+    m.settle()
+    expect(state(m) == (1, 0, 0), f'starts full-size playing ({state(m)})')
+    m.tap_at(226, 420)  # LVN_NEXT
+    m.status = O['NP_STOPPED']
+    saw_shrink = False
+    for _ in range(8):  # 400 ms
+        m.tick(1, us=50_000)
+        if state(m)[1]:
+            saw_shrink = True
+    expect(not saw_shrink and state(m) == (1, 0, 1),
+           f'transient NP_STOPPED after Next keeps full cover while reporting stopped=1 ({saw_shrink}, {state(m)})')
+    # Screen off -> wake (lvp_front) during the grace window must NOT shrink the cover
+    m.call(PSYMS['lvh_on_dark'], count=10_000)
+    m.screen(False)
+    m.tick(1, us=100_000)
+    m.call(PSYMS['lvh_on_wake'], count=BIG)
+    m.screen(True)
+    expect(state(m) == (1, 0, 1), f'wake during track-switch grace keeps full cover and stopped=1 ({state(m)})')
+    # Real switch to track 2 and resume MB_PLAYING
+    L.alone(m, 2)
+    m.play(m.songs, 2)
+    m.status = O['MB_PLAYING']
+    step_ms(m, 200)
+    expect(m.play_pos == 2 and state(m) == (1, 0, 0),
+           f'switches to track 2 and resumes full-size playing (pos={m.play_pos}, {state(m)})')
+
+    # 2. Hardware / auto-advance real track switch to track 3 -> transient NP_STOPPED for 500 ms: never shrinks
+    L.alone(m, 3)
+    m.play(m.songs, 3)
+    m.status = O['NP_STOPPED']
+    saw_shrink = False
+    for _ in range(10):  # 500 ms
+        m.tick(1, us=50_000)
+        if state(m)[1]:
+            saw_shrink = True
+    expect(m.play_pos == 3 and not saw_shrink and state(m) == (1, 0, 1),
+           f'transient NP_STOPPED on real track switch keeps full cover and stopped=1 (pos={m.play_pos}, {saw_shrink}, {state(m)})')
+    m.status = O['MB_PLAYING']
+    step_ms(m, 200)
+
+    # 3. During NP_STOPPED grace window, neither A-B repeat past B nor lyrics tap calls seek_time
+    m.pt = (10, 180, 1)
+    step_ms(m, 250)
+    # Arm A-B repeat (A=10, B=15) on the current track via lvp_act(LVN_MORE_PICK=107, MORE_AB=8)
+    m.call(PSYMS['lvp_act'], a0=107, a1=8, count=BIG)  # set A=10
+    m.pt = (15, 180, 1)
+    step_ms(m, 250)
+    m.call(PSYMS['lvp_act'], a0=107, a1=8, count=BIG)  # set B=15 (state=2, arms 500 ms seek_at)
+    step_ms(m, 600)  # clear LVP_AB_SEEK_MS while still playing
+    m.pt = (20, 180, 1)  # past B
+    m.status = O['NP_STOPPED']
+    m.did.clear()
+    step_ms(m, 250)
+    seeks_ab = [c for c in m.did if c[0] == 'seek_time']
+    expect(not seeks_ab and state(m) == (1, 0, 1),
+           f'A-B repeat does not call seek_time during NP_STOPPED grace (seeks={seeks_ab}, state={state(m)})')
+    # Clear A-B, verify lyrics tap does not seek during NP_STOPPED grace
+    m.call(PSYMS['lvp_act'], a0=107, a1=8, count=BIG)  # clear A-B
+    m.status = O['MB_PLAYING']
+    m.pt = (0, 180, 1)
+    step_ms(m, 250)
+    m.swipe(270, 50, 8, y=200); m.settle()
+    m.status = O['NP_STOPPED']
+    step_ms(m, 250)
+    m.did.clear()
+    m.tap_at(100, 220); m.tick(4)
+    seeks_ly = [c for c in m.did if c[0] == 'seek_time']
+    expect(not seeks_ly and state(m) == (1, 0, 1),
+           f'lyrics tap does not call seek_time during NP_STOPPED grace (seeks={seeks_ly}, state={state(m)})')
+    m.swipe(50, 270, 8, y=200); m.settle()
+    m.status = O['MB_PLAYING']
+    step_ms(m, 250)
+
+    # 4. Explicit pause (NP_PAUSED = 3) shrinks immediately
+    m.status = O['NP_PAUSED']
+    step_ms(m, 250)
+    expect(state(m) == (0, 1, 0), f'explicit pause shrinks immediately ({state(m)})')
+    m.status = O['MB_PLAYING']
+    step_ms(m, 250)
+    m.settle()
+    expect(state(m) == (1, 0, 0), f'resume grows back ({state(m)})')
+
+    # 5. Persistent real stop (NP_STOPPED past grace window) settles to shrunk/stopped
+    m.status = O['NP_STOPPED']
+    step_ms(m, 1600, step=100)
+    expect(state(m) == (0, 1, 1), f'persistent NP_STOPPED settles to shrunk/stopped ({state(m)})')
+
+    # 5b. Stopped while screen off (no active switch grace): waking shows shrunk/stopped immediately
+    m.status = O['MB_PLAYING']
+    step_ms(m, 250); m.settle()
+    m.call(PSYMS['lvh_on_dark'], count=10_000)
+    m.screen(False)
+    m.status = O['NP_STOPPED']
+    m.us += 10_000_000
+    m.call(PSYMS['lvh_on_wake'], count=BIG)
+    m.screen(True)
+    expect(state(m) == (0, 1, 1), f'wake after stopping while dark shows shrunk/stopped immediately ({state(m)})')
+
+    # 6. TIDAL stream resolving (tda_resolving() == 1) holds full-size cover past LVP_STOP_MS while stopped stays 1
+    m.status = O['MB_PLAYING']
+    step_ms(m, 250); m.settle()
+    resolving = [1]
+    orig_hook = m._hook
+    m.handlers[PSYMS['tda_resolving']] = 'tda_resolving_test'
+    def res_hook(u, address, size, user_data):
+        if m.handlers.get(address) == 'tda_resolving_test':
+            u.reg_write(UC_MIPS_REG_V0, resolving[0])
+            u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+            return
+        return orig_hook(u, address, size, user_data)
+    m._hook = res_hook
+    m.status = O['NP_STOPPED']
+    step_ms(m, 2000, step=100)
+    expect(state(m) == (1, 0, 1), f'TIDAL stream resolve holds full cover past LVP_STOP_MS with stopped=1 ({state(m)})')
+    resolving[0] = 0
+    step_ms(m, 1600, step=100)
+    expect(state(m) == (0, 1, 1), f'after TIDAL resolve ends while still stopped, settles to shrunk ({state(m)})')
+    m.destroy()
+
+
+SECTIONS = [sleep_wake_lyrics_tests, sleep_wake_queue_tests, inplace_cover_tests, idle_lyrics_fallback_tests, unlock_snap_tests, track_switch_shrink_tests]

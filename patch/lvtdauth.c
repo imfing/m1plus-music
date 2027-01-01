@@ -674,7 +674,7 @@ static struct {
     int row_idx[LVTI_MAX_ROWS];
 } lvti __attribute__((section(".scratch")));
 
-enum { LVTI_R_HEAD = 0, LVTI_R_SPIN, LVTI_R_NOTE, LVTI_R_TEXT, LVTI_R_SRC };
+enum { LVTI_R_HEAD = 0, LVTI_R_SPIN, LVTI_R_GAP, LVTI_R_NOTE, LVTI_R_TEXT, LVTI_R_SRC };
 
 static void lvti_decode_cover(void) {
     enum { SIDE = LVC_INFOHEAD_SIDE };
@@ -733,6 +733,7 @@ static void lvti_rebuild(void) {
             lvti.row_kind[n] = LVTI_R_SRC, lvti.row_idx[n++] = 0;
         }
     } else {
+        lvti.row_kind[n] = LVTI_R_GAP, lvti.row_idx[n++] = 0;
         lvti.row_kind[n] = LVTI_R_NOTE, lvti.row_idx[n++] = 0;
     }
     lvti.m.photo = lvti.cov_ok ? lvti.blur_px : (const unsigned *)0;
@@ -751,6 +752,9 @@ static void lvti_item(int i, lvc_item *out) {
         break;
     case LVTI_R_SPIN:
         out->kind = LVC_GAP, out->max_v = 80, out->flags = LVC_F_SPIN;
+        break;
+    case LVTI_R_GAP:
+        out->kind = LVC_GAP, out->max_v = 72;
         break;
     case LVTI_R_TEXT: {
         int idx = lvti.row_idx[i], val = 0;
@@ -838,7 +842,7 @@ static int lvti_begin(void *win) {
     lvti_decode_cover();
     lvti.head.cover = lvti.cover_px;
     lvti.head.title = lvti.title[0] ? lvti.title : TR("Unknown");
-    lvti.head.sub = lvti.is_album ? lvti.sub : TR("Artist Info");
+    lvti.head.sub = lvti.is_album ? lvti.sub : "";
     lvti.head.is_album = lvti.is_album;
     kind = lvti.is_album ? TD_K_ALBUM_REVIEW : TD_K_ARTIST_BIO;
     tda_reopen(kind, lvti.id);

@@ -455,6 +455,7 @@ int tda_dl_album_tracks(const char *album_id, td_tracks_t *out);
 int tda_dl_queue_tracks(td_tracks_t *out); /* the running one first */
 int tda_dl_queued(void);
 int tda_playing_stream(void);
+int tda_resolving(void);
 /* The lyrics of the song that was started last: a copy of LRC or plain text, *n bytes and a NUL; NULL when it is another
  * song's id, has none or is not there yet. The number changes with the text. UI thread. */
 char *tda_lyrics(const char *id, unsigned *n);

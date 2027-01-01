@@ -968,6 +968,32 @@ def cover_way_tests(ctx):
             expect(home == was, f'{what}: and it is as it was left ({light})')
             m.destroy()
 
+    # Scrolling far down hides the header cover: Back skips the reverse morph and slides back cleanly
+    def long_site(url, opts):
+        if '/playlists/' in url and '/items' in url:
+            return {'code': 200, 'body': json.dumps({'items': [
+                {'item': {'id': 900 + i, 'title': f'Track {i}', 'duration': 200,
+                          'artist': {'id': 40, 'name': 'Yorushika'},
+                          'album': {'id': 5 + i, 'title': f'Alb {i}', 'cover': COVER_ID % (i % 4)}}}
+                for i in range(18)]}).encode()}
+        if '/albums/' in url and '/tracks' in url:
+            return {'code': 200, 'body': json.dumps({'items': [
+                {'id': 800 + i, 'title': f'Track {i}', 'duration': 200, 'trackNumber': i + 1, 'volumeNumber': 1,
+                 'artist': {'id': 40, 'name': 'Yorushika'},
+                 'album': {'id': 5, 'title': 'B', 'cover': COVER_ID % 1}}
+                for i in range(18)]}).encode()}
+        return site(url, opts)
+    for x, y, what in ((220, T + 24, 'a scrolled playlist'), (220, T + 78, 'a scrolled album'), (60, T + 24, 'a scrolled artist')):
+        m = LVTD(signed_in=True); m.wifi = 4; m.curl_site = long_site; m.thread = None; wins[:] = [L.WIN]
+        for i in range(8): m.fetched(i, 8, bytes((20 * i + 30, 90, 200 - 20 * i, 255)) * 64)
+        m.call(PSYMS['lvtd_root_open'], count=BIG); was = rest(m)
+        grew = go(m, x, y); rest(m)
+        for _ in range(3): drag(m, 160, 420, 160, 80, hold=200_000); m.settle()
+        way = back(m); closing = m.call(PSYMS['lvu_morph_closing'], count=10000); home = rest(m)
+        expect(grew == 1 and len(way) == 1 and closing == 0 and home == was,
+               f'{what} off-screen cover skips reverse morph ({grew}, {len(way)}, {closing})')
+        m.destroy()
+
     # What is no picture slides in; an artist under an album still knows where it came from
     m = open_home(expect, site, tab=0); wins[:] = [L.WIN]; was = rest(m)
     expect(go(m, 100, HEAD + 12) == 0 and wins[1:], 'a heading opens its list as ever')
@@ -978,8 +1004,9 @@ def cover_way_tests(ctx):
     expect(go(m, 60, y) == 1, "an album comes out of the artist's shelf")
     rest(m); way = back(m); again = rest(m)
     expect(len(way) > 6 and again == artist and off(way[-1], artist) < 2500, f'and goes back over the blurred photo ({len(way)}, {off(way[-1], artist)})')
+    drag(m, 160, 120, 160, 420, hold=200_000); rest(m)
     way = back(m); home = rest(m)
-    expect(len(way) > 6 and home == was, f'the artist still goes back into its tile ({len(way)})')
+    expect(len(way) > 6 and home == was, f'the artist back at top still goes back into its tile ({len(way)})')
     m.destroy()
 
 
@@ -4641,7 +4668,11 @@ def info_layout_tests(ctx):
         item = m.alloc(128)
         m.call(PSYMS['lvti_item'], a0=0, a1=item, count=BIG)
         k0, t0 = m.u.mem_read(item, 2)
-        expect(k0 == 12 and t0 == 17, f'row 0 is LVC_CUST_INFOHEAD (light={light}, k={k0}, t={t0})')
+        head_p = m.word(item + 48)
+        sub_p = m.word(head_p + 8) if head_p else 0
+        sub_s = m.read_cstr(sub_p) if sub_p else ''
+        expect(k0 == 12 and t0 == 17 and sub_s == '',
+               f'row 0 is LVC_CUST_INFOHEAD without redundant Artist Info subtitle (light={light}, k={k0}, t={t0}, sub={sub_s!r})')
         m.call(PSYMS['lvti_item'], a0=1, a1=item, count=BIG)
         k1, t1 = m.u.mem_read(item, 2)
         expect(k1 == 11 and t1 == 1 and m.word(item + 24) == 1,
@@ -4655,6 +4686,24 @@ def info_layout_tests(ctx):
         expect(k3 == 11 and t3 == 2 and m.read_cstr(m.word(item + 4)) == 'Source: TiVo',
                f'row 3 is LVC_TXT_FOOT inside the card (light={light}, k={k3}, t={t3})')
         m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
+    # Empty artist bio: spacer pushes "No info available" further down below the hero
+    m = LVTD(signed_in=True)
+    m.thread = None
+    m.curl_site = lambda url, opts: {'code': 404, 'body': b'{}'}
+    m.call(PSYMS['tda_fetch_artist_bio'], a0=m.cstr('99'), count=BIG); _drain(m)
+    expect(_call_more(m, PSYMS['lvtd_info_open'], a0=0, a1=m.cstr('99'), a2=m.cstr('No Bio Artist'), a3=m.cstr(''), more=(m.cstr(''),)) == 0,
+           'empty Artist Info opens cleanly')
+    m.settle()
+    item = m.alloc(128)
+    m.call(PSYMS['lvti_item'], a0=1, a1=item, count=BIG)
+    k1 = m.u.mem_read(item, 1)[0]
+    gap_h = m.word(item + 32)
+    m.call(PSYMS['lvti_item'], a0=2, a1=item, count=BIG)
+    k2 = m.u.mem_read(item, 1)[0]
+    note_s = m.read_cstr(m.word(item + 4)) if m.word(item + 4) else ''
+    expect(k1 == 3 and gap_h >= 60 and k2 == 2 and note_s == 'No info available',
+           f'empty Artist Info places spacer before No info available (k1={k1}, gap={gap_h}, k2={k2}, note={note_s!r})')
+    m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
 
 
 def downloads_order_tests(ctx):
@@ -4716,10 +4765,34 @@ def recent_radio_settings_tests(ctx):
     expect(m.call(PSYMS['tda_recent_list'], a0=rec_buf, a1=10, count=BIG) == 0,
            'clicking into a Mix does not record Recent Activity without playing')
     m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
-    # 3. Radio opens playlist-like (LVL_COVER head) with source title + Track/Artist Radio subtitle
-    m.call(PSYMS['tds_open_radio'], a0=1, a1=m.cstr('9'), a2=m.cstr('Yorushika'), count=BIG)
-    arrive(m)
+    # 3. Radio opens playlist-like (LVL_COVER head) at scroll offset 0, builds mosaic cover, never fetches bogus "0"/"1" UUID
+    radio_urls = []
+    def radio_site(url, opts):
+        radio_urls.append(url)
+        if '/radio' in url:
+            return {'code': 200, 'body': json.dumps({'items': [
+                {'id': '911', 'title': 'Sunny', 'duration': 210, 'artist': {'id': '9', 'name': 'Yorushika'},
+                 'album': {'id': '70', 'title': 'Gentou', 'cover': COVER_ID % 1}},
+                {'id': '912', 'title': 'Cloudy', 'duration': 200, 'artist': {'id': '9', 'name': 'Yorushika'},
+                 'album': {'id': '71', 'title': 'Plagiarism', 'cover': COVER_ID % 2}},
+            ]}).encode()}
+        return {'code': 200, 'body': EMPTY_BODY}
+    m.curl_site = radio_site
+    m.fetched(1, 16, bytes((220, 40, 40, 255)) * 256)
+    m.fetched(2, 16, bytes((40, 60, 220, 255)) * 256)
+    m.thread = None
+    m.call(PSYMS['tds_open_radio'], a0=0, a1=m.cstr('911'), a2=m.cstr('Sunny'), count=BIG)
+    off0 = m.call(PSYMS['lvl_off'], count=10000)
+    arrive(m); m.us += 3_000_000; m.tick(40); m.settle()
+    off1 = m.call(PSYMS['lvl_off'], count=10000)
+    p_tl = pixel(m, 120, 50 + O['PH_COVER_Y'] + 40)
+    p_tr = pixel(m, 200, 50 + O['PH_COVER_Y'] + 40)
+    bad_cov = [u for u in radio_urls if '/images/0/' in u or '/images/1/' in u]
     expect(m.call(PSYMS['lsg_playlist'], count=BIG) == 1, 'Radio opens in playlist-style view')
+    expect(off0 == 0 and off1 == 0, f'Track Radio opens at scroll offset 0, not folded ({off0}, {off1})')
+    expect(not bad_cov, f'Track Radio never fetches bogus cover UUID "0"/"1" ({bad_cov})')
+    expect(p_tl[0] > 180 and p_tl[2] < 80 and p_tr[2] > 180 and p_tr[0] < 80,
+           f'Track Radio header shows 2x2 mosaic of radio track covers (tl={p_tl}, tr={p_tr})')
     m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
     # 4. TIDAL Home ... menu has Settings (not Account) and Settings page has grouped sections
     m.call(PSYMS['lvtd_account_open'], count=BIG); m.settle()

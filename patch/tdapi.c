@@ -4654,6 +4654,8 @@ int tda_playing_stream(void) {
     return rec && td_is_path(P(rec, REC_PATH));
 }
 
+int tda_resolving(void) { return td.active && td.p_busy && !td.p_paused && tda_playing_stream(); }
+
 /* The worker runs and downloads are queued. */
 static int td_dl_busy(void) {
     int i, any = 0;

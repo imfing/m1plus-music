@@ -445,13 +445,14 @@ static int lsg_relight(void) {
     return 1;
 }
 
-/* A playlist's head: the chosen cover, or the one TIDAL has for it, else the mosaic of its first albums, over the placeholder. */
-static void lsg_head(void) {
+/* A playlist's head: the chosen cover, or the one TIDAL has for it, else the mosaic of its first albums, over the placeholder.
+ * Returns 1 when lsg.pic changed synchronously (caller outside lsg_read needs lvl_redraw). */
+static int lsg_head(void) {
     unsigned key[4], cov = 0;
     int nk, fresh;
     grid_tile_t *t;
     plc_t c;
-    if (!lsg.pic || lsg.adding) return;
+    if (!lsg.pic || lsg.adding) return 0;
     if (!lsg.s.src && plc_get(lsg.l.pl_id, lsg.name, &c)) cov = c.sig;
     memset(key, 0, sizeof key);
     if (lsg.s.src) {
@@ -469,7 +470,7 @@ static void lsg_head(void) {
         (cov || lsg.editing || /* (Edit keeps the mosaic until Done) */
          (nk == lsg.hnk && key[0] == lsg.hkey[0] && key[1] == lsg.hkey[1] && key[2] == lsg.hkey[2] &&
           key[3] == lsg.hkey[3])))
-        return;
+        return 0;
     lsg.hdrawn = 1, lsg.hcov = cov, lsg.hnk = nk, lsg.hpend = 0, lsg.hlight = pal_light();
     memcpy(lsg.hkey, key, sizeof key);
     if (cov) {
@@ -482,7 +483,7 @@ static void lsg_head(void) {
         lsg_blank();
         if (!nk) lsg.hhave = 0, lsg.htone = 0, lsg_tint();
     }
-    if (cov || !nk) return;
+    if (cov || !nk) return 1;
     t = grid_tile(&lsg.hg, 0, 0, 0, &fresh);
     grid_free_art(t);
     t->art = 0, t->qi = 0;
@@ -492,9 +493,10 @@ static void lsg_head(void) {
     if (!lsg.s.src || nk == 1) {
         while (!t->art) grid_mosaic(&lsg.hg, t, lsg.htmp);
         if (!lsg_head_finish(t)) lsg.hhave = 0, lsg.htone = 0, lsg_tint();
-        return;
+        return 1;
     }
     lsg.hpend = 1;
+    return 0;
 }
 
 /* One source of the mosaic a tick. */
@@ -1919,7 +1921,7 @@ static int lsg_work(void) {
         if (poll == LSRC_PAINT) lvl_redraw();
         if (ls_cover_due(&lsg.s.covers)) {
             lvs_retry_pending(&lsg.art);
-            if (lsg_playlist()) lsg_head();
+            if (lsg_playlist() && lsg_head()) lvl_redraw();
         }
     }
     if (!lsg.rv && lsg.count && !lsg_valid()) { /* another query replaced the stock list */
@@ -2105,7 +2107,7 @@ static int lsg_begin(void *win) {
     if (!lsg.art.tex) return -1;
     lsg.art.next = time_now_ms() + 50;
     lsg.play_row = -2;
-    lsg.m.folded = lsg.scope && ls_is_feed(lsg_scope());
+    lsg.m.folded = lsg.m.head == LVL_TITLE && lsg.scope && ls_is_feed(lsg_scope());
     lvl_give(&lsg.m, lsg.m.folded ? SG_TITLE_H : 0);
     return 0;
 }

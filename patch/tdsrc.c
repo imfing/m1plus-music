@@ -429,8 +429,10 @@ static void *td_list(const lib_src_t *s, int which, void *scope) {
 static int td_cover(const lib_src_t *s, void *rec, unsigned key, char *path, unsigned cap) {
     const char *m = tdl_meta(rec);
     char cov[TD_COVER];
+    int col = m[0] == 't' ? 2 : (m[0] == 'a' || m[0] == 'D' || m[0] == 'r' || m[0] == 'p' || m[0] == 'm') ? 1 : -1;
     (void)key;
-    tdl_field(m, m[0] == 't' ? 2 : 1, cov, sizeof cov);
+    if (col < 0) return -1;
+    tdl_field(m, col, cov, sizeof cov);
     if (!cov[0] && m[0] == 'r') tda_artist_picture(td_rec_id(s, rec), cov, sizeof cov);
     return tda_cover_get(cov, path, cap);
 }
@@ -844,7 +846,7 @@ void tds_open_radio(int artist, const char *id, const char *title) {
         return;
     }
     snprintf(meta, sizeof meta, "R\t%d\t%s", artist ? 1 : 0, id);
-    if (tdl_push_raw(q, "td://radio", label, label, sub, meta, LS_ID_FEED, 4, 0, 0, 0)) {
+    if (tdl_push_raw(q, "td://radio", label, label, sub, meta, tdl_rid(meta), 4, 0, 0, 0)) {
         void *scope = deque_at(q, 0);
         tds_on_open(LS_PLAYLISTS, scope);
         songs_open_src_in(&lib_td, LS_PLAYLISTS, scope, label);

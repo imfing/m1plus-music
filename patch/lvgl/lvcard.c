@@ -916,7 +916,8 @@ static void vc_put_item(lv_layer_t *l, int i, int oy, int top) {
 
     case LVC_NOTE: {
         int center = (it.flags & LVC_F_CENTER) != 0;
-        lvc_put_wrapped(l, it.title, C_CARD_X + 14, y + 6, C_CARD_W - 28, 15, center ? 18 : 21, lvu_pal.text2,
+        unsigned col = lvc_over_photo() && lvu_host.light ? LVU_NP_SUB : lvu_pal.text2;
+        lvc_put_wrapped(l, it.title, C_CARD_X + 14, y + 6, C_CARD_W - 28, 15, center ? 18 : 21, col,
                         center ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 8);
         break;
     }
@@ -1144,6 +1145,7 @@ static void vc_morph_begin(void) {
 
 int lvc_morph_close(void) {
     if (!vc.morph.on || vc.morph.done) return 0;
+    if (vc.morph.want && vc.s.off >= vc.lay[0].y + AL_PHOTO_D) return 0;
     if (vc.morph.want) {
         vc.morph.want = 0, vc.morph.rolling = 1, vc.morph.behind = 0;
         vc.s.coast = vc.s.down = vc.s.drag = 0;

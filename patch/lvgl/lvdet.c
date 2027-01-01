@@ -443,11 +443,17 @@ static void on_root(lv_event_t *e) {
     }
 }
 
+static int cover_at(int *x, int *y, int *side);
+
 static void on_nav_tap(int ask) {
     if (!det.want) return;
-    if (ask == LVU_BACK && det.closed)
-        lvd_close();
-    else
+    if (ask == LVU_BACK && det.closed) {
+        int x, y, side;
+        if (det.standalone_morph && !cover_at(&x, &y, &side))
+            lvu_ask(LVU_BACK, 0);
+        else
+            lvd_close();
+    } else
         lvu_ask(ask, 0);
 }
 
