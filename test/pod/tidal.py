@@ -4891,11 +4891,27 @@ def tracks_menu_sort_find_tests(ctx):
     expect(titles() == ['Middle', 'Zebra', 'Alpha'], f'Artist A-Z ({titles()})')
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle(); L.pick(m, 'Album'); m.settle()
     expect(titles() == ['Alpha', 'Middle', 'Zebra'], f'Album A-Z ({titles()})')
+    # The list stands with its title folded away: one pull past the title and the threshold opens the same search
+    fold, off = O['SG_TITLE_H'], lambda: m.call(PSYMS['lvl_off'], count=BIG)
+    shown = lambda: m.word(m.word(PSYMS['lst']) + 66 * 4) != 0   # lvl_model.kb
+    def pull(*ys):
+        m.point('down', 160, ys[0]); m.tick(2)
+        for y in ys[1:]: m.point('move', 160, y); m.tick(2)
+        m.point('up', 160, ys[-1]); m.settle(); m.tick(10)
+    expect(off() == fold, f'Tracks stands folded ({off()})')
+    pull(120, 150, 180, 210, 210)
+    expect(off() == 0 and not shown(), f'a short pull only brings the title ({off()})')
+    pull(300, 270, 240, 240); m.tick(20)
+    expect(0 < off() <= fold and not shown(), f'and a short drag puts it away ({off()})')
+    pull(120, 170, 220, 280, 340)
+    expect(shown() and off() == 0, f'one pull from the folded title opens the in-list search ({shown()}, {off()})')
+    m.tap_at(25, 25); m.settle()
+    expect(titles() == ['Alpha', 'Middle', 'Zebra'] and not shown(), f'Back leaves it ({titles()})')
     # Search inside Tracks via ... -> Search filters in-list
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle(); L.pick(m, 'Search'); m.settle(); m.tick(10)
     m.call(PSYMS['lvkb_set_text'], a0=m.cstr('mid'), count=BIG)
     m.call(PSYMS['lsg_act'], a0=160, a1=0, count=BIG); m.settle(); m.tick(10)
-    expect(titles() == ['Middle'], f'in-list search filters Tracks ({titles()})')
+    expect(titles() == ['Middle'] and m.call(PSYMS['lvl_off'], count=BIG) == 0, f'in-list search filters Tracks at off=0 ({titles()}, {m.call(PSYMS["lvl_off"], count=BIG)})')
     m.tap_at(25, 25); m.settle()  # Back leaves in-list find
     expect(titles() == ['Alpha', 'Middle', 'Zebra'], f'leaving search restores sorted Tracks ({titles()})')
     m.call(PSYMS['lvh_back'], count=BIG); m.destroy()
@@ -4945,11 +4961,11 @@ def downloading_page_tests(ctx):
     show()
     expect(sorted(rows()) == ['Queued One', 'Queued Two'], f'Downloading lists the queue ({rows()})')
     first = rows()[0]
-    m.played = None; m.tap_at(150, 170); m.settle()
+    m.played = None; m.tap_at(150, 170 - O['SG_TITLE_H']); m.settle()
     expect(L.menu(m) == ['Cancel Download'] and not m.played, f'a tap on a row offers to cancel it ({L.menu(m)})')
     L.pick(m, 'Cancel Download'); m.settle(); m.tick(30); m.settle()
     expect(m.call(PSYMS['tda_dl_queued'], count=BIG) == 1 and first not in rows() and len(rows()) == 1, f'which leaves the other ({first}, {rows()})')
-    m.tap_at(290, SG_HEAD_Y); m.settle(); m.tick(30)
+    m.tap_at(290, SG_HEAD_Y - O['SG_TITLE_H']); m.settle(); m.tick(30)
     expect(m.call(PSYMS['tda_dl_queued'], count=BIG) == 0 and not rows(), f'Clear beside the count empties the queue ({rows()})')
     m.call(PSYMS['tda_dl_add'], a0=_track(m, '702', title='Queued One'), count=BIG)
     # Finish the remaining download while Downloads page is open -> layout refreshes cleanly
@@ -4979,7 +4995,7 @@ def downloading_page_tests(ctx):
         m.call(PSYMS['tda_quality_set'], a0=2, count=BIG)
         if queued: m.call(PSYMS['tda_dl_add'], a0=_track(m, '704', title='Queued'), count=BIG)
         m.call(PSYMS['songs_open_src'], a0=PSYMS['lib_td'], a1=5, a2=m.cstr('Downloads'), count=BIG); m.settle()
-        names = [c[0] for c in m.tap_at(160, 126)]
+        names = [c[0] for c in m.tap_at(160, 126 - O['SG_TITLE_H'] + 10)]
         expect(('window_open' in names) == bool(queued), f'the Downloading row opens the queue ({queued}, {names})')
         m.destroy()
 
@@ -5783,7 +5799,7 @@ def export_tests(ctx):
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.settle(); L.pick(m, 'Albums'); m.settle()
     names = [m.read_cstr(m.word(m.call(PSYMS['lsg_album'], a0=i, count=BIG) + O['REC_ALBUM'])) for i in range(2)]
     m.thread = None
-    m.call(PSYMS['lsg_td_dl_alb_act'], a0=names.index('Other'), a1=12, count=BIG); m.settle(); _export_looked(m)   # RMA_EXPORT
+    m.call(PSYMS['lsg_src_dl_alb_act'], a0=names.index('Other'), a1=12, count=BIG); m.settle(); _export_looked(m)   # RMA_EXPORT
     u = _export_ui(m)
     expect(u['title'] == 'Export 1 track' and not m.out(), f"an album's sheet opens the page for that album ({names}, {u['title']!r})")
     m.tap_at(160, 303); m.settle(); _drain(m)

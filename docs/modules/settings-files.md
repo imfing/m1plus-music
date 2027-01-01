@@ -87,13 +87,14 @@ anything other than the listed values.
 | `pulldown-tiles` | Control Center | [pulldown](pulldown.md#tiles-hide-show-and-reorder) |
 | `radio-recent` | Recent stations | `.m3u` of up to 10, newest first ([radio](radio.md)) |
 | `radio-view` | Radio view | `1` grid; else list |
-| `recently-added-view`, `genre-view`, `hi-res-view`, `tidal-downloads-view` | Recently Added / Genre / Hi-Res / TIDAL Downloads view | five characters, such as `1g210` ([songs](songs.md#albums-and-songs)) |
+| `recently-added-view`, `genre-view`, `hi-res-view`, `tidal-downloads-view`, `subsonic-downloads-view` | Recently Added / Genre / Hi-Res / TIDAL & Subsonic Downloads view | five characters, such as `1g210` ([songs](songs.md#albums-and-songs)) |
 | `scrobbling` | Scrobbling | `1` on; else off; read once by the first poll ([scrobble](scrobble.md)) |
 | `scrobble-auto` | Auto Upload | `1` on; else off; read once by the first status bar tick |
 | `search-history` | Recent searches | up to 5 UTF-8 lines, newest first; malformed = none ([search](search.md)) |
 | `songs-sort-rev` | Songs direction | `a` Z-A (Title, File Name, Format); Recently Added uses stock's `sort_flag` 3 / 4 ([songs](songs.md)) |
-| `subsonic-autoplay` | Subsonic Autoplay | `1` on; else off ([subsonic](subsonic.md#autoplay-and-track-radio)) |
+| `subsonic-autoplay` | Subsonic Autoplay | `1` on; else off ([subsonic](subsonic.md#autoplay-and-artist-radio)) |
 | `subsonic-cache-size` | Subsonic Audio Cache Size | a digit, `ac_mb`; missing 1 GB ([subsonic](subsonic.md#playback-and-the-queue)) |
+| `subsonic-songs-sort` | Subsonic Songs order | `0` Recently Added, `1` Title, `2` Artist, `3` Album, `a`..`d` reversed; else Title ([songs](songs.md#a-library-source)) |
 | `vinyl-base` | Vinyl base | `1` Snow; else Graphite ([vinyl](vinyl.md)) |
 | `vinyl-record` | Vinyl record | `1` Cover; else Black |
 | `led-dynamic` | Dynamic LED | `1`..`6` theme; `0` or missing off ([display](display.md#sample-rate)) |

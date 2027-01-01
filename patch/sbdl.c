@@ -456,13 +456,13 @@ static int sbd_is(const sbd_ent_t *e, const char *id, unsigned acct) {
     return (!acct || !e->acct || e->acct == acct) && !strcmp(e->id, id);
 }
 
-/* Rewrite dl.idx without the row of (remove_id, acct) and with row (a manifest line of acct; NULL for none) added. Rows
- * without an account get acct. 1 on success. Takes mf. */
-static int sbd_edit(const char *remove_id, unsigned acct, const char *row) {
+/* Rewrite dl.idx without the rows matching (rm_ids[k], rm_accts[k]) and with row (a manifest line of acct; NULL for
+ * none) added. Rows without an account get acct. 1 on success. Takes mf. */
+static int sbd_edit_many(const char *const *rm_ids, const unsigned *rm_accts, int nrm, unsigned acct, const char *row) {
     unsigned n = 0, out = 0, rn = row ? sbd_len(row) : 0, lines = 1, i;
     char *text, *buf, row_id[SBA_ID];
     const char *p, *end, *ls, *le;
-    int ok, bad;
+    int ok, bad, k;
     row_id[0] = 0;
     if (row) sbd_field(row, row + rn, 'i', row_id, sizeof row_id);
     sbd_mf_lock();
@@ -488,7 +488,9 @@ static int sbd_edit(const char *remove_id, unsigned acct, const char *row) {
         if (le - ls < 4 || ls[0] != 'i' || ls[1] != '=') continue; /* the head line, blank or odd lines go */
         own = sbd_num(ls, le, 'u');
         sbd_field(ls, le, 'i', id, sizeof id);
-        if (remove_id && own == acct && !strcmp(id, remove_id)) continue;
+        for (k = 0; k < nrm; ++k)
+            if (rm_ids[k] && own == rm_accts[k] && !strcmp(id, rm_ids[k])) break;
+        if (k < nrm) continue;
         if (row_id[0] && (!own || own == acct) && !strcmp(id, row_id))
             continue; /* the row being added replaces an older one of the same track */
         memcpy(buf + out, ls, (unsigned)(le - ls));
@@ -507,6 +509,10 @@ static int sbd_edit(const char *remove_id, unsigned acct, const char *row) {
     free(text);
     sbd_mf_unlock();
     return ok;
+}
+
+static int sbd_edit(const char *remove_id, unsigned acct, const char *row) {
+    return sbd_edit_many(remove_id ? &remove_id : (const char *const *)0, &acct, remove_id ? 1 : 0, acct, row);
 }
 
 int sba_dl_claim(void) {
@@ -1553,24 +1559,51 @@ int sba_dl_path(const char *id, char *path, unsigned cap) {
     return 1;
 }
 
-int sba_dl_delete(const char *id) {
-    sbd_ent_t e;
+static int sbd_unlink_entry(const sbd_ent_t *e) {
     char full[SBD_PATH], part[SBD_PATH + 16];
-    int r = 0;
-    if (!id || !id[0]) return 0;
-    sba_dl_cancel(id);
-    if (!sbd_find(id, &e)) return 0;
-    if (sbd_file_ok(e.file) && sbd_path(full, sizeof full, e.file)) {
+    if (sbd_file_ok(e->file) && sbd_path(full, sizeof full, e->file)) {
         if (unlink(full) != 0 && access(full, 0) == 0) return -1;
         if (snprintf(part, sizeof part, "%s.part", full) < (int)sizeof part) unlink(part);
         if (snprintf(part, sizeof part, "%s.part.etag", full) < (int)sizeof part) unlink(part);
-        if (e.lrc && sbd_lrc(part, sizeof part, e.file) && sbd_lrc_hash(part) == e.lrc) unlink(part);
-        sbd_rmdirs(e.file);
+        if (e->lrc && sbd_lrc(part, sizeof part, e->file) && sbd_lrc_hash(part) == e->lrc) unlink(part);
+        sbd_rmdirs(e->file);
     }
-    if (!sbd_edit(id, e.acct, (const char *)0)) r = -1;
-    sbd_bump();
+    return 0;
+}
+
+int sba_dl_delete_many(const char *const *ids, int n) {
+    const char **rm_ids;
+    unsigned *rm_accts;
+    sbd_ent_t e;
+    int i, nrm = 0, r = 0;
+    if (!ids || n <= 0) return 0;
+    rm_ids = (const char **)calloc((unsigned)n, sizeof *rm_ids);
+    rm_accts = (unsigned *)calloc((unsigned)n, sizeof *rm_accts);
+    if (!rm_ids || !rm_accts) {
+        free(rm_ids);
+        free(rm_accts);
+        return -1;
+    }
+    for (i = 0; i < n; ++i) {
+        if (!ids[i] || !ids[i][0]) continue;
+        sba_dl_cancel(ids[i]);
+        if (!sbd_find(ids[i], &e)) continue;
+        if (sbd_unlink_entry(&e) != 0) {
+            r = -1;
+            continue;
+        }
+        rm_ids[nrm] = ids[i], rm_accts[nrm] = e.acct, ++nrm;
+    }
+    if (nrm) {
+        if (!sbd_edit_many(rm_ids, rm_accts, nrm, 0, (const char *)0)) r = -1;
+        sbd_bump();
+    }
+    free(rm_ids);
+    free(rm_accts);
     return r;
 }
+
+int sba_dl_delete(const char *id) { return id && id[0] ? sba_dl_delete_many(&id, 1) : 0; }
 
 int sba_downloaded(sba_tracks_t *out) {
     unsigned n = 0, lines = 0, i, cnt = 0, fsize, ngone = 0, acct = sbd_acct(), own, gone_own[8];

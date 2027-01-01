@@ -15,7 +15,7 @@ disabled. When LVGL cannot open a local list, Shanling's stock page opens; a ser
 - **Navbar**: Back, Now Playing, and "..." on the library, a playlist and the lists with [two views](#albums-and-songs); other lists have a
   **Select** button instead. An artist's or composer's songs also have a Cover Flow button. A server's list has a
   Search button where it can search.
-- **Search**: pulling down from the top of a non-empty playlist (or of TIDAL's Tracks and downloaded tracks) opens in-list search with the embedded
+- **Search**: pulling down from the top of a non-empty playlist (or of TIDAL's and Subsonic's Songs/Tracks and downloaded songs) opens in-list search with the embedded
   keyboard (`search_filter_*`, [search](search.md)), filtering live by title, artist, album and Pinyin initials.
   Other lists that can search (not a genre's or artist's songs), and Songs' "..." card, open [search](search.md)
   (or stock `search_page` if that fails).
@@ -53,9 +53,10 @@ way. After a restart the memory-playback record resumes in stock order.
 ### Albums and Songs
 
 A genre, Hi-Res and Recently Added (`lsg_view_file`) show their songs or their albums. The rows under the view in
-the card belong to that view alone. Recently Added's own rules: [recent-albums](recent-albums.md). TIDAL's Downloads
-have both views too: their albums are the source's, not the library's, and their songs have two orders more, Release
-Date and Recently Added (their default). Their orders are behind the card's **Sort**: the card has no room for them.
+the card belong to that view alone. Recently Added's own rules: [recent-albums](recent-albums.md). TIDAL's and
+Subsonic's Downloads have both views too: their albums are the source's, not the library's, and their songs have two
+orders more, Release Date and Recently Added (their default). Their orders are behind the card's **Sort**: the card has
+no room for them.
 
 - **Songs view** (default): `songs_sort` orders a genre and Hi-Res in place in the stock list, so Select, Delete
   and Add to Playlist use the order shown.
@@ -73,8 +74,8 @@ Date and Recently Added (their default). Their orders are behind the card's **So
     while its album stays in the library. A failed read of the library keeps the old albums. An empty view is read
     again each time, as it may have been short of memory.
   - Only the view shown is in memory.
-- **Remembered** in `genre-view` (one for every genre), `hi-res-view`, `recently-added-view` and
-  `tidal-downloads-view` (`lsg_view_read`)
+- **Remembered** in `genre-view` (one for every genre), `hi-res-view`, `recently-added-view`,
+  `tidal-downloads-view` and `subsonic-downloads-view` (`lsg_view_read`)
   as five characters: `0` Songs or `1` Albums; `g` grid or `l` list; the columns `2`..`4`; the albums' order as in
   `albums-sort`; the songs' order `0` Title, `1` Artist, `2` Album, in Downloads also `3` Release
   Date and `4` Recently Added, reversed from `a`. A missing or unknown
@@ -222,8 +223,10 @@ Stock's multi-select **Add to Playlist** and **Delete** run on a selection made 
 
 `songs_open_src` / `songs_open_src_in` (`patch/libsrc.h`) open this page on a server's songs, favorites,
 downloads, or a playlist's or artist's tracks ([server lists](lvgl-lists.md#a-servers-lists)). The class is
-`0xf001` with the source set, so the sort card, `*pdeq_showlist`, delete and add do not apply, and there is no
-Select. A source playlist's "..." card has **Download** once loaded. Sections and the rail show only
-when `src->complete` is NULL or 1; a growing paged list has no song count either. Downloaded's rows still to
+`0xf001` with the source set, so the stock sort card, `*pdeq_showlist`, delete and add do not apply, and there is no
+Select. Both TIDAL's Tracks and Subsonic's Songs offer **Search** and persisted order (**Recently Added**, **Title**,
+**Artist**, **Album**; `tidal-tracks-sort` / `subsonic-songs-sort`) in their "..." card and pull-down filtering.
+A source playlist's "..." card has **Download** once loaded. Sections and the rail show only
+when `src->complete` is NULL or 1 (and in Title order for Songs/Tracks); a growing paged list has no song count either. Subsonic Downloads' rows still to
 download form a "Downloading" section with a Clear button ([subsonic-downloads](subsonic-downloads.md)). A source artist's
-All Songs has the album as the grey line.
+All Songs has the album as the grey line. Server `LVL_TITLE` lists open with the title folded into the navbar.

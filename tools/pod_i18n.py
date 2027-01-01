@@ -2676,10 +2676,6 @@ TEXT.update([
     _t('Unexpected server response', '服务器响应异常', '伺服器回應異常', 'サーバーから予期しない応答がありました', '서버 응답이 올바르지 않습니다', 'Réponse inattendue du serveur', 'Unerwartete Serverantwort', 'Respuesta inesperada del servidor', 'Risposta imprevista dal server', 'เซิร์ฟเวอร์ตอบกลับผิดปกติ', 'Nieoczekiwana odpowiedź serwera', 'Неожиданный ответ сервера', 'Несподівана відповідь сервера'),
     _t('Download interrupted', '下载已中断', '下載已中斷', 'ダウンロードが中断されました', '다운로드가 중단되었습니다', 'Téléchargement interrompu', 'Download unterbrochen', 'Descarga interrumpida', 'Download interrotto', 'การดาวน์โหลดถูกขัดจังหวะ', 'Pobieranie przerwane', 'Загрузка прервана', 'Завантаження перервано'),
 ])
-# The Subsonic root page's random shelf (patch/lvnd.c).
-TEXT.update([
-    _t('Random Albums', '随机专辑', '隨機專輯', 'ランダムアルバム', '랜덤 앨범', 'Albums au hasard', 'Zufällige Alben', 'Álbumes al azar', 'Album casuali', 'อัลบั้มแบบสุ่ม', 'Losowe albumy', 'Случайные альбомы', 'Випадкові альбоми'),
-])
 # The Navidrome root page (patch/ndroot.c, tools/pod_nd.py): the Server row's state words, the footer and the empty state. "Navidrome" stays as it is.
 TEXT.update([
     _t('Not Connected', '未连接', '未連線', '未接続', '연결 안 됨', 'Non connecté', 'Nicht verbunden', 'No conectado', 'Non connesso', 'ไม่ได้เชื่อมต่อ', 'Brak połączenia', 'Не подключено', 'Не підключено'),

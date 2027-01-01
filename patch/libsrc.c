@@ -401,7 +401,7 @@ void *ls_queue_list(const lib_src_t *src, void *list) {
 }
 
 int ls_remove_dl(const lib_src_t *src, void *rec) {
-    int album = src == &lib_td && tds_is_dl_album(rec), r = -1;
+    int album = (src == &lib_td && tds_is_dl_album(rec)) || (src == &lib_nd && sbs_is_dl_album(rec)), r = -1;
     void *one = _create_deque("stSongInfo"); /* the page may read its list again while the question is up */
     if (!one) return -1;
     deque_init(one);

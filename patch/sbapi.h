@@ -32,6 +32,8 @@
 #define SBA_CONF \
     "/mnt/mmc/.m1plus/subsonic.conf" /* one line "url|user|secret" (no newline): the secret is the salt and the token md5(password + salt) as 48 hex digits (patch/sbnet.h sbn_auth_make), never the password; mode 0600 where the card allows */
 #define SBA_SYNC_MAX_AGE 900u /* seconds: Sync is "due" when the last one is older than this (15 minutes) */
+#define SB_SONGS_SORT_FILE "/mnt/data/m1plus/subsonic-songs-sort"
+#define SB_DL_VIEW_FILE "/mnt/data/m1plus/subsonic-downloads-view" /* Downloads, as GENRE_VIEW_FILE */
 #define SBA_MUSIC_DIR \
     "/mnt/mmc/Subsonic" /* downloaded files: <artist>/<album>/<nn> <title>.<suffix>, a .part file until complete; the stock library scans them in */
 #define SBA_RESERVE_KB NET_RESERVE_KB /* a download leaves the card this much free (32 MiB; patch/netfile.h) */
@@ -462,6 +464,8 @@ int sba_dl_claim(void);
 /* The path of a finished download of track id (a stat), 1 when there is one. A file deleted by hand is dropped from the manifest. */
 int sba_dl_path(const char *id, char *path, unsigned cap);
 int sba_dl_delete(const char *id); /* the file and its manifest row: 0 gone or never there, -1 could not be removed */
+int sba_dl_delete_many(const char *const *ids,
+                       int n); /* delete n tracks and rewrite dl.idx once: 0 all gone, -1 any failed */
 int sba_downloaded(
     sba_tracks_t *
         out); /* every finished download (dl.idx holds the track's whole row, so Downloaded works offline); rows whose file was deleted by hand are dropped */

@@ -808,7 +808,7 @@ static int lvq_begin(void *win) {
     lvq.m.mark = lvq_mark;
     lvq_chrome();
     if (!lvq_shape()) return -1;
-    lvq.m.folded = lvq.scope && ls_is_feed(deque_at(lvq.scope, 0));
+    lvq.m.folded = lvq.s.src != (const lib_src_t *)0;
     lvl_give(&lvq.m, lvq.m.folded ? SG_TITLE_H : 0);
     return 0;
 }

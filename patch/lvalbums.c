@@ -1016,7 +1016,7 @@ static int lvb_show(void) {
     lvb_sort();
     if (!lvb_shape()) return -1;
     lvb.art.next = time_now_ms() + 50;
-    lvb.m.folded = lvb.feed != (void *)0;
+    lvb.m.folded = lvb.feed != (void *)0 || (lvb.s.src != (const lib_src_t *)0 && !lvb.artist);
     lvl_give(&lvb.m, lvb.m.folded ? SG_TITLE_H : 0);
     return 0;
 }

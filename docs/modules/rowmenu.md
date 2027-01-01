@@ -38,7 +38,7 @@ that registered it (`rowmenu_set_remove`) for a playlist song record (`REC_ID` o
 
 `rowmenu_open_src` with a source shows the same sheet for a Navidrome or TIDAL track ([subsonic](subsonic.md),
 [tidal](tidal.md)), from the same `rm_track_rows`. Add to Playlist is the server's own playlists and Favorite the
-server's star, no stock call. The second page has **Go to Track Radio** and **Download** / **Cancel Download** in place
+server's star, no stock call. The second page has **Go to Track Radio** (TIDAL only) and **Download** / **Cancel Download** in place
 of Pin; **Remove Download** is at its end, red, above Remove from Playlist (an own playlist). On TIDAL the star's words
 are **Add to Collection** / **Remove from Collection**, as its page is called, in every menu and toast
 (`ls_fav_word`). Play Next / After pass the source's
@@ -51,7 +51,7 @@ server record.
 `rowmenu_open_rows` opens a bound menu from a table of rows; the callback runs once the sheet has closed. The album and
 playlist forms (`rowmenu_album_rows`, `rowmenu_playlist_rows`) are Play, Shuffle | Pin, Add to Playlist | Play Next, Play
 After, run by `pins_album_act` / `pins_playlist_act` ([pins](pins.md)). Artist, song and folder pins, and Folders rows,
-have their own shorter tables. A server's album has one table for its page's card and a hold on it in TIDAL's Downloads
+have their own shorter tables. A server's album has one table for its page's card and a hold on it in TIDAL's or Subsonic's Downloads
 (`lvt_srv_rows`, `lvt_srv_act`).
 
 `rowmenu_t.no_next` (Folders, while `upnext_refusal` would refuse) leaves Play Next and Play After out. The Queue page

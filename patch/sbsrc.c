@@ -229,16 +229,18 @@ static int nl_push_track_at(void *q, const sba_track_t *t, int place) {
 
 static int nl_push_track(void *q, const sba_track_t *t) { return nl_push_track_at(q, t, -1); }
 
-static int nl_push_album(void *q, const sba_album_t *a) {
+static int nl_push_album_kind(void *q, const sba_album_t *a, char kind) {
     char meta[NL_META];
     nl_rec_t r;
-    snprintf(meta, sizeof meta, "a\t%s\t%s\t%u\t%u\t%u", a->cover, a->artist_id, a->songs, a->seconds,
-             a->starred ? 1u : 0u);
+    snprintf(meta, sizeof meta, "%s\t%s\t%s\t%u\t%u\t%u", kind == 'D' ? "D" : "a", a->cover, a->artist_id, a->songs,
+             a->seconds, a->starred ? 1u : 0u);
     memset(&r, 0, sizeof r);
     r.id = a->id, r.title = a->name, r.album = a->name, r.artist = a->artist, r.meta = meta;
-    r.rid = nl_rid(a->id), r.type = 4, r.year = a->year, r.created = a->created;
+    r.rid = nl_rid(a->id[0] ? a->id : a->name), r.type = 4, r.year = a->year, r.created = a->created;
     return nl_push(q, &r);
 }
+
+static int nl_push_album(void *q, const sba_album_t *a) { return nl_push_album_kind(q, a, 'a'); }
 
 static int nl_push_artist(void *q, const sba_artist_t *a) {
     char meta[NL_META];
@@ -465,7 +467,7 @@ void *sbs_playlist_scan(const lib_src_t *s, void *rec) {
     return id[0] ? nl_playlist_tracks(id, 1) : (void *)0;
 }
 
-/* A Track Radio scope: a playlist row whose data is "R"; its REC_PATH holds the seed's id. */
+/* An Artist Radio scope: a playlist row whose data is "R"; its REC_PATH holds the seed's id. */
 int sbs_is_radio_scope(void *scope) { return scope && nl_meta(scope)[0] == 'R'; }
 
 static void *nl_radio_tracks(const char *id) {
@@ -478,8 +480,8 @@ static void *nl_radio_tracks(const char *id) {
     return q;
 }
 
-static void nl_open_radio(const char *id, const char *title, const char *line) {
-    const char *label = title && title[0] ? title : TR("Radio");
+void sbs_open_artist_radio(const char *id, const char *name) {
+    const char *label = name && name[0] ? name : TR("Radio");
     nl_rec_t r;
     void *q;
     if (!id || !id[0]) {
@@ -491,15 +493,113 @@ static void nl_open_radio(const char *id, const char *title, const char *line) {
         return;
     }
     memset(&r, 0, sizeof r);
-    r.id = id, r.title = label, r.album = label, r.artist = line, r.meta = "R";
+    r.id = id, r.title = label, r.album = label, r.artist = TR("Artist Radio"), r.meta = "R";
     r.rid = nl_rid(id), r.type = 4;
     if (nl_push(q, &r)) songs_open_src_in(&lib_nd, LS_PLAYLISTS, deque_at(q, 0), label);
     deque_destroy(q);
 }
 
-void sbs_open_radio(const char *id, const char *title) { nl_open_radio(id, title, TR("Track Radio")); }
+int sbs_is_dl_album(void *scope) { return scope && nl_meta(scope)[0] == 'D'; }
 
-void sbs_open_artist_radio(const char *id, const char *name) { nl_open_radio(id, name, TR("Artist Radio")); }
+static int nl_dl_album_same(const sba_track_t *t, const char *id, const char *name, const char *artist) {
+    if (id[0]) return t->album_id[0] && !strcmp(t->album_id, id);
+    return !t->album_id[0] && t->album[0] && !cc_nocase(t->album, name) && !cc_nocase(t->artist, artist);
+}
+
+void *sbs_dl_albums(void) {
+    sba_tracks_t t;
+    sba_albums_t all;
+    sba_album_t *v;
+    void *q;
+    int i, j, n = 0, need_all = 0;
+    sba_downloaded(&t);
+    if (t.n <= 0) {
+        sba_free_tracks(&t);
+        return (void *)0;
+    }
+    v = calloc((unsigned)t.n, sizeof *v);
+    if (!v) {
+        sba_free_tracks(&t);
+        return (void *)0;
+    }
+    for (i = t.n - 1; i >= 0; --i) {
+        const sba_track_t *tr = &t.v[i];
+        const char *name = tr->album[0] ? tr->album : tr->title;
+        int at = -1;
+        if (!tr->album_id[0] && !tr->album[0]) continue;
+        for (j = 0; j < n; ++j)
+            if (nl_dl_album_same(tr, v[j].id, v[j].name, v[j].artist)) {
+                at = j;
+                break;
+            }
+        if (at < 0) {
+            sba_album_t *a = &v[n++];
+            nl_copy(a->id, sizeof a->id, tr->album_id);
+            nl_copy(a->name, sizeof a->name, name);
+            nl_copy(a->artist, sizeof a->artist, tr->artist);
+            nl_copy(a->cover, sizeof a->cover, tr->cover);
+            a->songs = 1, a->seconds = tr->seconds, a->year = tr->year, a->created = tr->created;
+            if (a->id[0]) need_all = 1;
+        } else {
+            ++v[at].songs;
+            v[at].seconds += tr->seconds;
+            if (!v[at].cover[0] && tr->cover[0]) nl_copy(v[at].cover, sizeof v[at].cover, tr->cover);
+        }
+    }
+    if (need_all) {
+        sba_albums(&all);
+        for (i = 0; i < n; ++i)
+            for (j = 0; v[i].id[0] && j < all.n; ++j)
+                if (!strcmp(all.v[j].id, v[i].id)) {
+                    if (all.v[j].artist[0]) nl_copy(v[i].artist, sizeof v[i].artist, all.v[j].artist);
+                    nl_copy(v[i].artist_id, sizeof v[i].artist_id, all.v[j].artist_id);
+                    if (all.v[j].cover[0]) nl_copy(v[i].cover, sizeof v[i].cover, all.v[j].cover);
+                    if (all.v[j].year) v[i].year = all.v[j].year;
+                    if (all.v[j].created) v[i].created = all.v[j].created;
+                    v[i].starred = all.v[j].starred;
+                    break;
+                }
+        sba_free_albums(&all);
+    }
+    sba_free_tracks(&t);
+    q = n ? nl_new() : (void *)0;
+    for (i = 0; q && i < n; ++i)
+        if (!nl_push_album_kind(q, &v[i], 'D')) break;
+    free(v);
+    return nl_done(q);
+}
+
+static void *nl_dl_album_tracks(void *scope) {
+    const char *id = nd_rec_id((const lib_src_t *)0, scope), *name = cc_str(scope, REC_ALBUM),
+               *artist = cc_str(scope, REC_ARTIST);
+    sba_tracks_t t;
+    sba_track_t *v;
+    void *q;
+    int i, j, n = 0;
+    sba_downloaded(&t);
+    if (t.n <= 0) {
+        sba_free_tracks(&t);
+        return (void *)0;
+    }
+    sba_hearts(t.v, t.n);
+    v = calloc((unsigned)t.n, sizeof *v);
+    if (!v) {
+        sba_free_tracks(&t);
+        return (void *)0;
+    }
+    for (i = 0; i < t.n; ++i) {
+        if (!nl_dl_album_same(&t.v[i], id, name, artist)) continue;
+        for (j = n;
+             j > 0 && (v[j - 1].disc > t.v[i].disc || (v[j - 1].disc == t.v[i].disc && v[j - 1].track > t.v[i].track));
+             --j)
+            v[j] = v[j - 1];
+        v[j] = t.v[i], ++n;
+    }
+    sba_free_tracks(&t);
+    q = nl_tracks(v, n);
+    free(v);
+    return q;
+}
 
 /* An artist's top songs' scope: a row whose data is "T"; its REC_PATH holds the artist's id. The artist page asks for
  * them (getTopSongs needs the name too). */
@@ -530,7 +630,7 @@ static void *nd_list(const lib_src_t *s, int which, void *scope) {
     void *q = (void *)0;
     sba_tracks_t t;
     sba_items_load();
-    if (scope && !id[0]) return (void *)0;
+    if (scope && !id[0] && !sbs_is_dl_album(scope)) return (void *)0;
     if (ls_is_feed(scope)) return which == LS_ALBUMS ? nl_genre(cc_str(scope, REC_TITLE)) : (void *)0;
     switch (which) {
     case LS_ALBUMS:
@@ -539,6 +639,7 @@ static void *nd_list(const lib_src_t *s, int which, void *scope) {
         return scope ? (void *)0 : nl_artists();
     case LS_SONGS:
         if (!scope) return nl_songs();
+        if (sbs_is_dl_album(scope)) return nl_dl_album_tracks(scope);
         if (nl_is_top(scope)) return nl_top_tracks(id);
         return I(scope, REC_ID) == ID_ALL_SONGS ? nl_artist_tracks(id) : nl_album_tracks(id);
     case LS_PLAYLISTS:
@@ -828,7 +929,7 @@ void *sbs_track_artist(void *rec) {
 int sbs_album_has_artist(void *rec) {
     const char *m = rec ? nl_meta(rec) : "";
     char aid[SBA_ID];
-    if (!rec || m[0] != 'a') return 0;
+    if (!rec || (m[0] != 'a' && m[0] != 'D')) return 0;
     nl_field(m, 2, aid, sizeof aid);
     return aid[0] != 0 || cc_str(rec, REC_ARTIST)[0] != 0;
 }
@@ -836,7 +937,7 @@ int sbs_album_has_artist(void *rec) {
 void *sbs_album_artist(void *rec) {
     const char *m = rec ? nl_meta(rec) : "";
     char aid[SBA_ID];
-    if (!rec || m[0] != 'a') return (void *)0;
+    if (!rec || (m[0] != 'a' && m[0] != 'D')) return (void *)0;
     nl_field(m, 2, aid, sizeof aid);
     return nl_artist_one(aid, cc_str(rec, REC_ARTIST));
 }
@@ -920,7 +1021,7 @@ static int nd_cover(const lib_src_t *s, void *rec, unsigned key, char *path, uns
 static unsigned nd_seconds(const lib_src_t *s, void *rec) {
     const char *m = nl_meta(rec);
     (void)s;
-    return m[0] == 't' ? nl_num(m, 1) : m[0] == 'a' ? nl_num(m, 4) : m[0] == 'p' ? nl_num(m, 3) : 0;
+    return m[0] == 't' ? nl_num(m, 1) : (m[0] == 'a' || m[0] == 'D') ? nl_num(m, 4) : m[0] == 'p' ? nl_num(m, 3) : 0;
 }
 
 static void nd_row(const lib_src_t *s, void *rec, ls_row_t *out) {
@@ -931,12 +1032,12 @@ static void nd_row(const lib_src_t *s, void *rec, ls_row_t *out) {
     int queued = 0;
     memset(out, 0, sizeof *out);
     if (I(rec, REC_TYPE) != 8) {
-        if (m[0] == 'a')
+        if ((m[0] == 'a' || m[0] == 'D') && id[0])
             out->fav = sba_item_starred(SBA_FAV_ALBUM, id, nl_num(m, 5) != 0);
         else if (m[0] == 'r')
             out->fav = sba_item_starred(SBA_FAV_ARTIST, id, 0);
-        else if (m[0] == 'p')
-            out->fav = -1; /* a playlist has no star on the server */
+        else
+            out->fav = -1; /* a playlist, radio, or id-less album has no star on the server */
         return;
     }
     if (!id[0]) { /* a queue record (Now Playing's star): its state is the cache's, read from the files, so not for a page's paint */
@@ -1215,6 +1316,25 @@ static int nd_act(const lib_src_t *s, void *rec, int what) {
         return 0;
     }
     if (what == LS_ACT_DELETE_DL) {
+        if (sbs_is_dl_album(rec)) {
+            const char *aid = nd_rec_id(s, rec), *aname = cc_str(rec, REC_ALBUM), *aart = cc_str(rec, REC_ARTIST);
+            sba_tracks_t dl;
+            const char **ids = (const char **)0;
+            int i, k = 0, rc = -1;
+            sba_downloaded(&dl);
+            if (dl.n > 0) ids = (const char **)calloc((unsigned)dl.n, sizeof *ids);
+            for (i = 0; ids && i < dl.n; ++i)
+                if (nl_dl_album_same(&dl.v[i], aid, aname, aart)) ids[k++] = dl.v[i].id;
+            if (k > 0) {
+                rc = sba_dl_delete_many(ids, k);
+                for (i = 0; i < k; ++i) nl_batch_drop(ids[i]);
+            }
+            free(ids);
+            sba_free_tracks(&dl);
+            if (rc == 0) return 0;
+            pod_toast(TR("Storage unavailable"));
+            return -1;
+        }
         const char *id = nd_rec_id(s, rec);
         if (!id[0]) return -1;
         if (sba_dl_delete(id) == 0) {
@@ -1224,11 +1344,12 @@ static int nd_act(const lib_src_t *s, void *rec, int what) {
         pod_toast(TR("Storage unavailable"));
         return -1;
     }
-    if ((what == LS_ACT_FAVORITE || what == LS_ACT_UNFAVORITE) && (nl_meta(rec)[0] == 'a' || nl_meta(rec)[0] == 'r')) {
+    if ((what == LS_ACT_FAVORITE || what == LS_ACT_UNFAVORITE) &&
+        (nl_meta(rec)[0] == 'a' || nl_meta(rec)[0] == 'D' || nl_meta(rec)[0] == 'r')) {
         const char *id = nd_rec_id(s, rec);
         if (!id[0]) return -1;
         return nl_why(
-            sba_star_item(nl_meta(rec)[0] == 'a' ? SBA_FAV_ALBUM : SBA_FAV_ARTIST, id, what == LS_ACT_FAVORITE));
+            sba_star_item(nl_meta(rec)[0] == 'r' ? SBA_FAV_ARTIST : SBA_FAV_ALBUM, id, what == LS_ACT_FAVORITE));
     }
     if (!sbs_track(rec, &t)) return -1;
     if (what == LS_ACT_DOWNLOAD) {
@@ -1305,6 +1426,7 @@ static int nd_state(const lib_src_t *s, int which, void *rec) {
         return LS_ST_READY;
     }
     if (ls_is_feed(rec)) return nd_ask_state(SBA_K_GENRE, cc_str(rec, REC_TITLE), 0);
+    if (which == LS_SONGS && sbs_is_dl_album(rec)) return LS_ST_READY;
     if (which != LS_SONGS && which != LS_PLAYLISTS && which != LS_ALBUMS) return LS_ST_READY;
     id = nd_rec_id(s, rec);
     if (!id[0]) return LS_ST_READY;

@@ -35,7 +35,7 @@ The shared request and file layer is in [network](network.md).
   are given the account when it is about to change (`sba_dl_claim`, temporary).
 - **Downloads join the local library:** the worker calls stock's `scanSpecFolder` per folder. Remove Download does
   not remove it there until the next scan.
-- **Downloaded page:** waiting downloads first, under "Downloading" with **Clear**, then the manifest.
+- **Downloads page:** Songs and Albums views ([songs](songs.md#albums-and-songs)), remembered in `subsonic-downloads-view`. Songs view shows waiting downloads first under "Downloading" with **Clear**, then finished downloads; Albums view groups finished downloads by album offline, with whole-album removal, and shows a **Downloading** link while downloads wait.
 - **Lyrics:** a finished song gets `<name>.lrc` beside it, from the cache or asked for on the same worker. A file that
   is there, or comes meanwhile, stays (`O_EXCL`), a failure is no failure of the download. The manifest row keeps a hash of what was written (`k`), and Remove
   Download takes the lyrics along only while the file is still that.

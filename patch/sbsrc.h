@@ -70,11 +70,12 @@ int sbs_push_track(void *q, const sba_track_t *t);
 /* The server's id of a queue record, "" for another source's. The path names a song that is not downloaded; only a
  * downloaded file needs the queue map. */
 const char *sbs_queue_id(void *rec);
-/* Track Radio: the songs similar to the track `id` as a songs page of lib_nd. The scope row of that page is told by
+/* Artist Radio: the songs similar to the artist `id` as a songs page of lib_nd. The scope row of that page is told by
  * sbs_is_radio_scope. */
-void sbs_open_radio(const char *id, const char *title);
 int sbs_is_radio_scope(void *scope);
-void sbs_open_artist_radio(const char *id, const char *name); /* the same from an artist */
+void sbs_open_artist_radio(const char *id, const char *name);
+int sbs_is_dl_album(void *scope);
+void *sbs_dl_albums(void); /* deque of downloaded albums (meta 'D'), newest first; NULL when none */
 /* The scope of an artist's top songs for lib_nd's LS_SONGS, as a list of one record; the caller destroys it. */
 void *sbs_artist_top_scope(const char *id, const char *name);
 void sbs_rec_cover_id(void *rec, char *out, unsigned cap); /* an album or artist row's coverArt id */

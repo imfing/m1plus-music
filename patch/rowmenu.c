@@ -217,25 +217,20 @@ static void rm_pl_add(rowmenu_t *rm) {
     if (id[0]) ls_pl_pick(src, id, "");
 }
 
-/* Go to Track Radio for a server's track. */
+/* Go to Track Radio for a TIDAL track. */
 static void rm_radio(rowmenu_t *rm) {
     void *rows = rm->rows, *rec = rows ? deque_at(rows, 0) : (void *)0;
     const lib_src_t *src = rm->src;
     char id[SBA_ID], title[SBA_TEXT];
     id[0] = title[0] = 0;
-    if (rec && (src == &lib_td || src == &lib_nd) && src->rec_id) {
+    if (rec && src == &lib_td && src->rec_id) {
         snprintf(id, sizeof id, "%s", src->rec_id(src, rec));
         snprintf(title, sizeof title, "%s", cc_str(rec, REC_TITLE));
     }
     rm->rows = (void *)0;
     rowmenu_close(rm);
     if (rows) deque_destroy(rows);
-    if (id[0]) {
-        if (src == &lib_nd)
-            sbs_open_radio(id, title);
-        else
-            tds_open_radio(0, id, title);
-    }
+    if (id[0]) tds_open_radio(0, id, title);
 }
 
 /* Go to Album (artist=0) / Go to Artist (artist=1). */
@@ -442,7 +437,7 @@ static void rm_track_rows(rowmenu_t *rm, void *rec) {
         rm_words(rm, RM_PIN_ROW, has ? "Unpin Song" : "Pin Song", has ? "rm_ic_unpin" : "rm_ic_pin");
         seq[len++] = RM_PIN_ROW;
     }
-    if (id) seq[len++] = RM_RADIO_ROW;
+    if (td && id) seq[len++] = RM_RADIO_ROW;
     if (dl && !gone) seq[len++] = 2;
     seq[len++] = 4;
     if (gone || rm->rm_row) seq[len++] = RM_BREAK;

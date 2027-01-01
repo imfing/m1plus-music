@@ -147,7 +147,7 @@ static struct {
     unsigned then, press_at;
     int entry; /* the rail's entry under the finger, + 1 */
     int rail_pitch, rail_pad; /* shared by drawing and hit testing */
-    int pull; /* the contact began with the list at rest at its top, one that has Search */
+    int pull; /* the contact began with the list at rest at its top or its folded title, one that has Search */
     lvl_swipe swipes;
     int sw_try, swiping, sw_item, sw_x, sw_x0, sw_y0; /* sw_item: + 1, the row moved sw_x px; sw_x0: the press */
     lvu_edge edge;
@@ -190,10 +190,15 @@ static int top_bar_h(void) { return lst.m->kb ? (lst.m->form ? FORM_BAR_H : KB_B
 static int has_seg(void) {
     return (lst.m->head == LVL_TITLE || lst.m->head == LVL_COMPACT) && lst.m->seg[0] && lst.m->seg[1];
 }
+/* A page that opens with its title in the navbar: how far it stands scrolled then, also while its list is short or
+ * still empty. Its pills and link row keep FOLD_GAP from the navbar there. */
+#define FOLD_GAP 10
+static int folded(void) { return lst.m->folded && lst.m->head == LVL_TITLE ? SG_TITLE_H : 0; }
+static int fold_gap(void) { return folded() ? FOLD_GAP : 0; }
 static int seg_y(void) { return (lst.m->head == LVL_COMPACT ? 6 : SG_TITLE_H) + (lst.under ? lst.under : 0) + 2; }
 static int has_link(void) { return lst.m->head == LVL_TITLE && lst.m->link; }
 static int link_h(void) { return has_link() ? LINK_H + LINK_GAP : 0; }
-static int link_y(void) { return SG_TITLE_H + lst.under + (has_seg() ? SEG_H : 0); }
+static int link_y(void) { return SG_TITLE_H + fold_gap() + lst.under + (has_seg() ? SEG_H : 0); }
 static int sections(void) { return lst.nsec ? lst.nsec : 1; }
 static int sec_first(int s) { return lst.nsec ? (int)lst.start[s] : 0; }
 static int sec_end(int s) { return s + 1 < lst.nsec ? (int)lst.start[s + 1] : lst.count; }
@@ -371,11 +376,6 @@ static int pitch_of(int s) {
            : grid_rows(s)                                ? LIST_ROW_H
                                                          : lst.pitch;
 }
-/* A page that opens with its title in the navbar: how far it stands scrolled then, also while its list is short or
- * still empty. Its pills keep FOLD_GAP from the navbar there. */
-#define FOLD_GAP 10
-static int folded(void) { return lst.m->folded ? SG_TITLE_H : 0; }
-static int fold_gap(void) { return folded() ? FOLD_GAP : 0; }
 static unsigned line_px(void) { return lst.m->line_px ? (unsigned)lst.m->line_px : 15; } /* of the head's grey line */
 
 /* The pills' y in the content, and where the head ends. */
@@ -2058,7 +2058,7 @@ static void on_view(lv_event_t *e) {
             return;
         }
         lvu_scroll_press(&lst.s, p.y);
-        lst.pull = lst.m->search && !lst.m->select && !lst.s.off && lvu_scroll_settled(&lst.s);
+        lst.pull = lst.m->search && !lst.m->select && lst.s.off <= folded() && lvu_scroll_settled(&lst.s);
         lst.press_at = now;
         lst.pressed = lvu_scroll_settled(&lst.s) ? item_at(p.x, p.y - VIEW_Y) : HIT_NONE;
         if (grip(p.x, p.y)) return;
@@ -2255,7 +2255,7 @@ static void list_step(void) {
             else
                 going = 1;
         }
-        lst.s.end = LV_MAX(lst.content + (int)(lst.rm.gap + 0.5f) + (lst.m->kb ? lvkb_bar_h() : 0) - VIEW_H, 0);
+        lst.s.end = LV_MAX(lst.content + (int)(lst.rm.gap + 0.5f) + (lst.m->kb ? lvkb_bar_h() : 0) - VIEW_H, folded());
         if (!lst.s.down && lst.s.off > lst.s.end) lvu_scroll_to(&lst.s, lst.s.end);
         if (!going) lst.rm.on = 0;
         lv_obj_invalidate(lst.view);
@@ -2997,7 +2997,7 @@ void lvl_changed(int keep) {
         if (delta > 0 && delta <= 200) {
             lst.rm.on = 1, lst.rm.gap_at = lst.rm.item;
             lst.rm.gap = (float)delta, lst.rm.gap_v = 0.0f;
-            lst.s.end = LV_MAX(lst.content + delta + (lst.m->kb ? lvkb_bar_h() : 0) - VIEW_H, 0);
+            lst.s.end = LV_MAX(lst.content + delta + (lst.m->kb ? lvkb_bar_h() : 0) - VIEW_H, folded());
         }
     }
     same_geom = keep && old_cell_h && lst.cell_h == old_cell_h && lst.per == old_per && lst.hdr == old_hdr;
@@ -3012,7 +3012,7 @@ void lvl_changed(int keep) {
     }
     lst.s.moved_at = lvu_host.now_ms(); /* (the scroll bar shows) */
     lst.s.down = lst.s.drag = 0;
-    go_to(same_geom || kept ? y : none ? LV_MIN(old_off, folded()) : 0);
+    go_to(same_geom || kept ? y : none ? LV_MIN(old_off, folded()) : folded());
     lv_obj_invalidate(lst.view);
 }
 

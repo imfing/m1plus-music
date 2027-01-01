@@ -1322,7 +1322,7 @@ static void lvp_build_sheet(void *rec, int brief, lvl_choice *p0, int *n0, lvl_c
             lvp_add_row(p0, n0, TR("Go to Artist"), (const char *)0, "player_songerinfo", MORE_ARTIST, 0, 0, 0);
             lvp_add_row(p0, n0, TR("Add to Playlist"), (const char *)0, "rm_ic_add", MORE_ADD, 0, !srv && sb_st ? 2 : 0,
                         0);
-            if (srv)
+            if (rec && ls_rec_source(rec) == &lib_td)
                 lvp_add_row(p0, n0, TR("Go to Track Radio"), (const char *)0, "pod_ic_sh_radio", MORE_RADIO, 0, 0, 0);
         }
         if (brief) return;
@@ -1407,10 +1407,7 @@ static void lvp_more_act(int act) {
         if (player_addplayList() < 0 || picker_open_rec(CLASS_ALL_SONGS, rec) < 0) pod_toast(TR("msg_addfailed"));
     } else if (act == MORE_RADIO) {
         td_track_t t;
-        if (ls_rec_source(rec) == &lib_nd)
-            sbs_open_radio(sbs_queue_id(rec), cc_str(rec, REC_TITLE));
-        else if (tds_track(rec, &t) && t.id[0])
-            tds_open_radio(0, t.id, t.title);
+        if (tds_track(rec, &t) && t.id[0]) tds_open_radio(0, t.id, t.title);
     } else if (act == MORE_INFO)
         songinfo_open(rec);
     else if (act == MORE_LYRICS)

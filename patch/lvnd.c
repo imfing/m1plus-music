@@ -1,6 +1,6 @@
 /* The LVGL Subsonic root, Genres and Folders pages, stock side (docs/modules/subsonic.md, docs/modules/lvgl.md):
  *   - lvnd_root_open(): a card page as TIDAL's home: status line, tiles, album shelves, song count; signed out, Add
- *     Server and Downloaded. The Genres tile opens the genre list.
+ *     Server and Downloads. The Genres tile opens the genre list.
  *   - lvnd_folders_open(): Subsonic directory browser on one window with level stack, A-Z index & rail on root/mf:
  *     levels, 40 px directory covers, server song marks, "..." track sheet, Play/Shuffle pills, and LVGL Now Playing. */
 #include "offsets.inc"
@@ -39,10 +39,10 @@ enum { LVR_ALBUMS, LVR_ARTISTS, LVR_SONGS, LVR_PLAYLISTS, LVR_GENRES, LVR_FOLDER
 enum { LVR_CONNECTED, LVR_OFFLINE, LVR_NOT_CONNECTED, LVR_SYNCING };
 enum { LVR_NAV_SEARCH = LVL_OWN };
 enum { LVR_ACT_SYNC = 1, LVR_ACT_SERVER = 2 };
-enum { LVR_ADDED, LVR_PLAYED, LVR_MOST, LVR_RANDOM, LVR_SHELVES };
+enum { LVR_ADDED, LVR_PLAYED, LVR_MOST, LVR_SHELVES };
 enum { LVR_GAP, LVR_SMALL_GAP, LVR_HERO, LVR_ADD, LVR_DL, LVR_STATUS, LVR_TILE_ROW, LVR_SHELF, LVR_FOOT };
 
-static const char *const lvr_head[LVR_SHELVES] = {"Recently Added", "Recently Played", "Most Played", "Random Albums"};
+static const char *const lvr_head[LVR_SHELVES] = {"Recently Added", "Recently Played", "Most Played"};
 
 static struct {
     void *win;
@@ -127,27 +127,6 @@ static void lvr_added(const sba_albums_t *a, lvtd_cell_t *c) {
     lvtd_shelf_set_cells(&lvr.shelf[LVR_ADDED], TR(lvr_head[LVR_ADDED]), c, (const unsigned char *)0, n);
 }
 
-/* Random Albums keeps what it picked while its albums are in the library. */
-static void lvr_random(const sba_albums_t *a, lvtd_cell_t *c) {
-    lvtd_shelf *s = &lvr.shelf[LVR_RANDOM];
-    int pick[LVC_SHELF_MAX], n = 0, i, j, want = m1_min(a->n, LVC_SHELF_MAX);
-    unsigned seed = time_now_ms() ^ (unsigned)time((long *)0);
-    for (i = 0; i < s->data.n; ++i) {
-        for (j = 0; j < a->n && strcmp(a->v[j].id, s->album[i].id); ++j);
-        if (j == a->n) break;
-        pick[n++] = j;
-    }
-    if (!n || n < s->data.n)
-        for (n = 0; n < want;) {
-            seed = seed * 1664525u + 1013904223u;
-            j = (int)((seed >> 8) % (unsigned)a->n);
-            for (i = 0; i < n && pick[i] != j; ++i);
-            if (i == n) pick[n++] = j;
-        }
-    for (i = 0; i < n; ++i) lvnd_cell(&c[i], &a->v[pick[i]]);
-    lvtd_shelf_set_cells(s, TR(lvr_head[LVR_RANDOM]), c, (const unsigned char *)0, n);
-}
-
 /* The shelves, from the card. sba_albums reads a file of up to SBA_MAX_ALBUMS rows: only when it is another file, and
  * the list is not kept. */
 static void lvr_read(void) {
@@ -161,7 +140,6 @@ static void lvr_read(void) {
     if (!c) return;
     if ((!lvr.have_read || all != lvr.read_all) && sba_albums(&a) >= 0) {
         lvr_added(&a, c);
-        lvr_random(&a, c);
         sba_free_albums(&a);
     }
     lvr.read = gen, lvr.read_all = all, lvr.have_read = 1;
@@ -265,7 +243,7 @@ static void lvr_item(int i, lvc_item *out) {
         break;
     case LVR_DL:
         out->kind = LVC_PILL, out->min_v = LVTD_PILL_W;
-        out->title = TR("Downloaded");
+        out->title = TR("Downloads");
         break;
     case LVR_STATUS:
         out->tail = LVC_CUST_STATUS, out->max_v = LVC_STATUS_H;
@@ -290,7 +268,7 @@ static void lvr_model(void) {
                          more_left = {NAV_VIEW_X, NAV_VIEW_W, LVL_MORE, "pod_nav_more", "pod_nav_more_down"},
                          play = {260, 60, LVC_RIGHT, "ah_nav_play", "ah_nav_play_down"};
     static const char *const name[LVR_TILES] = {"Albums", "Artists", "Songs",     "Playlists",
-                                                "Genres", "Folders", "Favorites", "Downloaded"};
+                                                "Genres", "Folders", "Favorites", "Downloads"};
     static const char *const icon[LVR_TILES] = {"pod_ic_td_albums",    "pod_ic_td_artists",  "pod_ic_td_tracks",
                                                 "pod_ic_td_playlists", "pod_ic_td_genres",   "pod_ic_td_folders",
                                                 "pod_ic_td_favorites", "pod_ic_td_downloads"};
@@ -387,7 +365,7 @@ static void lvr_open_tile(int k) {
         songs_open_src(&lib_nd, LS_FAVORITES, TR("Favorites"));
         break;
     case LVR_DOWNLOADED:
-        songs_open_src(&lib_nd, LS_DOWNLOADED, TR("Downloaded"));
+        songs_open_src(&lib_nd, LS_DOWNLOADED, TR("Downloads"));
         break;
     }
 }
@@ -398,7 +376,7 @@ static void lvr_tap(int row, int sub) { /* sub -1: LVC_TAP */
         nd_signin_open();
         break;
     case LVR_DL:
-        songs_open_src(&lib_nd, LS_DOWNLOADED, TR("Downloaded"));
+        songs_open_src(&lib_nd, LS_DOWNLOADED, TR("Downloads"));
         break;
     case LVR_TILE_ROW:
         lvr_open_tile(sub);
@@ -590,6 +568,7 @@ static void lvg_model(void) {
     lvg.m.spin = st == LS_ST_LOADING && !lvg.g.n;
     lvg.m.item = lvg_item;
     lvg.m.nav = nav, lvg.m.nnav = 2, lvg.m.title_end = 260;
+    lvg.m.folded = 1;
 }
 
 static void lvg_act(int what, int arg) {
@@ -650,7 +629,7 @@ static int lvg_begin(void *win) {
     lvg.gen = sba_gen();
     lvg.next = time_now_ms() + LVR_TICK_MS;
     lvg_model();
-    lvl_give(&lvg.m, 0);
+    lvl_give(&lvg.m, SG_TITLE_H);
     return 0;
 }
 
@@ -785,6 +764,7 @@ static void lvf_model(int st) {
         lvf.m.heading = lvf_heading, lvf.m.rail_text = lvf_rail_text;
     }
     lvf.m.nav = nav, lvf.m.nnav = 2, lvf.m.title_end = LVF_TITLE_END;
+    lvf.m.folded = 1;
 }
 
 static void lvf_load(int off, int give) {
@@ -866,7 +846,7 @@ static void lvf_enter(int r) {
     if (name[n])
         while (n > 0 && ((unsigned char)lvf.lv[lvf.depth].name[n] & 0xc0) == 0x80) --n;
     lvf.lv[lvf.depth].name[n] = 0;
-    lvf_load(0, 0);
+    lvf_load(SG_TITLE_H, 0);
 }
 
 static void lvf_sheet(int row) {
@@ -964,7 +944,7 @@ static int lvf_begin(void *win) {
     lvf.art.win = win, lvf.art.make = lvf_tile, lvf.art.nobuild = 1;
     lvs_alloc(&lvf.art, LVF_TILES, LVF_ART, LIST_R, 1);
     memcpy(lvf.lv[0].key, SBA_FOLDER_ROOT, sizeof SBA_FOLDER_ROOT);
-    lvf_load(0, 1);
+    lvf_load(SG_TITLE_H, 1);
     return 0;
 }
 

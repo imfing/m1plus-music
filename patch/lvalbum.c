@@ -509,7 +509,8 @@ const lvd_model *lvt_load(void *win, unsigned cls, void *row) {
     }
     if (src) {
         lvt.s.src = src, lvt.s.which = LS_SONGS;
-        lvt.s.dls = src == &lib_td && tds_is_dl_album(deque_at(lvt.row, 0));
+        lvt.s.dls = (src == &lib_td && tds_is_dl_album(deque_at(lvt.row, 0))) ||
+                    (src == &lib_nd && sbs_is_dl_album(deque_at(lvt.row, 0)));
         lvt.cls = CLASS_ALBUM_TRACKS; /* (what Now Playing is opened with; a source ignores it) */
         snprintf(lvt.title, sizeof lvt.title, "%s", cc_str(deque_at(lvt.row, 0), REC_ALBUM));
         snprintf(lvt.artist, sizeof lvt.artist, "%s", cc_str(deque_at(lvt.row, 0), REC_ARTIST));
@@ -666,7 +667,7 @@ static const char *const lvt_sheet_ic[LVT_IC_UNFAV + 1] = {
 
 int lvt_srv_rows(const lib_src_t *src, void *rec, int songs, int sheet, rowmenu_row_t *rows) {
     const char *const *ic = sheet ? lvt_sheet_ic : lvt_card_ic;
-    int n = 0, dl = songs && src == &lib_td && tds_is_dl_album(rec);
+    int n = 0, dl = songs && ((src == &lib_td && tds_is_dl_album(rec)) || (src == &lib_nd && sbs_is_dl_album(rec)));
     ls_row_t x;
     memset(&x, 0, sizeof x);
     if (src->row) src->row(src, rec, &x);
@@ -680,13 +681,13 @@ int lvt_srv_rows(const lib_src_t *src, void *rec, int songs, int sheet, rowmenu_
         rows[n++] = (rowmenu_row_t){"Play After", ic[RMA_AFTER], RMA_AFTER};
     }
     if (n) rows[n++] = (rowmenu_row_t)RM_GROUP;
-    if (dl)
+    if (dl && src == &lib_td)
         rows[n++] = (rowmenu_row_t){"Export", ic[RMA_EXPORT], RMA_EXPORT};
-    else if (songs && src->caps & LS_CAP_DOWNLOAD)
+    else if (!dl && songs && src->caps & LS_CAP_DOWNLOAD)
         rows[n++] = (rowmenu_row_t){"Download", ic[RMA_SELECT], RMA_SELECT};
     if (src == &lib_td) rows[n++] = (rowmenu_row_t){"Album Info", ic[RMA_INFO], RMA_INFO};
     if (dl) {
-        rows[n++] = (rowmenu_row_t)RM_GROUP;
+        if (n && rows[n - 1].text) rows[n++] = (rowmenu_row_t)RM_GROUP;
         rows[n++] = (rowmenu_row_t){"Remove Download", ic[RMA_DELETE_DL], RMA_DELETE_DL};
     }
     return n && !rows[n - 1].text ? n - 1 : n;
@@ -738,7 +739,9 @@ static void lvt_more_act(int row, int act) {
     if (!lvt.on) return;
     if (lvt.s.src) {
         void *rec = lvt.row ? deque_at(lvt.row, 0) : (void *)0;
-        int gone = rec && tds_is_dl_album(rec); /* (asked first: the page may drop the row with the download) */
+        int gone = rec && ((lvt.s.src == &lib_td && tds_is_dl_album(rec)) ||
+                           (lvt.s.src == &lib_nd &&
+                            sbs_is_dl_album(rec))); /* (asked first: the page may drop the row with the download) */
         if (rec && lvt_srv_act(lvt.s.src, rec, lvt.m.count ? lvt.list : (void *)0, act) && gone) lvh_back();
         return;
     }

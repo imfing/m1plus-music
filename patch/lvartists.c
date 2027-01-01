@@ -494,8 +494,8 @@ static int lva_begin(void *win) {
         if (!lvs_alloc(&lva.art, LVA_TILES, AP_ROW_D, AP_ROW_D / 2, 1)) return -1;
     }
     lva_read(lva.s.src ? lva_src_list() : (void *)0);
-    lva.m.folded = feed;
-    lvl_give(&lva.m, feed ? SG_TITLE_H : 0);
+    lva.m.folded = feed || lva.s.src != (const lib_src_t *)0;
+    lvl_give(&lva.m, lva.m.folded ? SG_TITLE_H : 0);
     return 0;
 }
 

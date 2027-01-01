@@ -11,7 +11,7 @@ for AirPlay, DLNA, HiFi, Tidal and fallback; hook 7 (`dialog_playmore_dialog_ini
 `lvp_build_sheet` holds the rows and their conditions.
 
 - **Music, two swipeable pages.** Page 1: Go to Album, Go to Artist, Add to Playlist (none of the three on
-  streams), Go to Track Radio (a server's song), Display Mode, Sleep Timer ([sleeptimer](sleeptimer.md)). Page 2:
+  streams), Go to Track Radio (TIDAL songs), Display Mode, Sleep Timer ([sleeptimer](sleeptimer.md)). Page 2:
   Playback Speed (in place; refused above 48 kHz and on DSD), A-B Repeat, [Cover & Lyrics](onlineart.md) (needs
   Wi-Fi and a local track), [Get Info](songinfo.md), Delete. Get Info and Delete are disabled on streams. Delete
   keeps the track's key from when the sheet opened, so a track change under the sheet cannot delete another file;

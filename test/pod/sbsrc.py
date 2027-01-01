@@ -1902,7 +1902,7 @@ def autoplay(ctx):
 
 
 def radio(ctx):
-    """Track Radio: the similar songs of a track as a songs page, from the row sheet and Now Playing's More sheet."""
+    """Artist Radio works for Subsonic; Track Radio is absent from Subsonic track sheets and Now Playing More."""
     expect = ctx.expect
     V, LG = sibling('lvnd'), sibling('lvgl')
 
@@ -1920,47 +1920,144 @@ def radio(ctx):
     def rows_of(m): return [m.read_cstr(m.word(r + REC_TITLE)) for r in (m.call(PSYMS['lsg_rec'], a0=i, count=1 << 30) for i in range(3)) if r]
 
     m = page(sim_site(['a1', 'a2']))
-    m.call(PSYMS['sbs_open_radio'], a0=m.cstr('t1'), a1=m.cstr('Song 1'), count=1 << 40); m.settle()
+    m.call(PSYMS['sbs_open_artist_radio'], a0=m.cstr('ar1'), a1=m.cstr('Aria'), count=1 << 40); m.settle()
     arrive(m)
-    expect(rows_of(m) == ['Sim a1', 'Sim a2'] and similar_asks(m) == ['t1'], f'the page lists the similar songs, fetched once ({rows_of(m)}, {similar_asks(m)})')
+    expect(rows_of(m) == ['Sim a1', 'Sim a2'] and similar_asks(m) == ['ar1'], f'the page lists the similar songs, fetched once ({rows_of(m)}, {similar_asks(m)})')
     m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.tick(20)
     words = LG.menu(m)
-    expect('Sort' in words and 'Download Playlist' not in words and 'Add to Playlist' not in words, f'the radio as a whole: no download, no playlist ({words})')
+    expect('Sort' in words and 'Download' not in words and 'Add to Playlist' not in words and 'Favorite' not in words,
+           f'the radio as a whole: Sort only, no download/playlist/favorite ({words})')
     m.tap_at(30, 200); m.settle(); m.tick(40)   # outside the card
     m.tap_at(290, 370); m.tick(20)
     m.point('down', 260, 360); m.tick(2)
     for x in range(235, 59, -25): m.point('move', x, 360); m.tick()
     m.point('up', 60, 360); m.settle(); m.tick(20)
-    expect('Go to Track Radio' in LG.menu(m), f'a Subsonic song\'s sheet has Go to Track Radio ({LG.menu(m)})')
-    LG.pick(m, 'Go to Track Radio'); arrive(m)
-    expect(similar_asks(m) == ['t1', 'a1'], f'it opens that song\'s radio ({similar_asks(m)})')
+    expect('Go to Track Radio' not in LG.menu(m), f'a Subsonic song\'s sheet has no Go to Track Radio ({LG.menu(m)})')
 
     m = page(sim_site(code=True))
-    m.call(PSYMS['sbs_open_radio'], a0=m.cstr('t1'), a1=m.cstr('Song 1'), count=1 << 40); m.settle()
+    m.call(PSYMS['sbs_open_artist_radio'], a0=m.cstr('ar1'), a1=m.cstr('Aria'), count=1 << 40); m.settle()
     loading = call(m, F_STATE, LIB, LS_PLAYLISTS, m.call(PSYMS['lsg_scope'], count=1 << 30))
     arrive(m)
     failed = call(m, F_STATE, LIB, LS_PLAYLISTS, m.call(PSYMS['lsg_scope'], count=1 << 30))
     expect((loading, failed) == (1, 2), f'loading, then failed ({loading}, {failed})')
 
-    opened = []
-
-    class NP(LG.LVN):   # (this machine's deque keeps pointers, not copies: the page a record opens is not built here)
-        TRAPS = LG.LVN.TRAPS + ('sbs_open_radio',)
-
-        def _hook(self, u, address, size, _):
-            if self.handlers.get(address) == 'sbs_open_radio':
-                opened.append(self.read_cstr(u.reg_read(UC_MIPS_REG_A0)))
-            super()._hook(u, address, size, _)
     for server in (True, False):   # the player's song is one the queue map knows, or a card song
-        m = NP(); m.server = server; m.album(); m.tap_at(120, LG.NP_ROW); m.settle(); m.reports(1); m.tick(80)
+        m = LG.LVN(); m.server = server; m.album(); m.tap_at(120, LG.NP_ROW); m.settle(); m.reports(1); m.tick(80)
         m.tap_at(276, 328); m.settle()
-        expect(('Go to Track Radio' in LG.menu(m)) == server, f'More on Now Playing: a Subsonic song only ({server}, {LG.menu(m)})')
-        if server:
-            LG.pick(m, 'Go to Track Radio'); m.settle(); m.tick(20)
-            expect(opened == ['x'], f'it opens the playing song\'s radio ({opened})')
+        expect('Go to Track Radio' not in LG.menu(m), f'More on Now Playing: no Track Radio for Subsonic or card ({server}, {LG.menu(m)})')
 
 
-SECTIONS = [library, lyrics, rename, lists, songs, play, extras, trackcover, sheet, awake, scrobble, messages, queue_star, dlalbum, dlbatch, dlcost, dlrepeat, dlheld, dljoin, dlmemory, playrecord, stream, prefetch, edits, queue_list, autoplay, radio]
+def views(ctx):
+    """Subsonic Songs sort/filter and Subsonic Downloads Songs/Albums views, plus folded titles."""
+    expect = ctx.expect
+    V, LG = sibling('lvnd'), sibling('lvgl')
+
+    def rows_of(m, n=6):
+        return [m.read_cstr(m.word(r + REC_TITLE)) for r in (m.call(PSYMS['lsg_rec'], a0=i, count=1 << 30) for i in range(n)) if r]
+
+    def albums_of(m, n=6):
+        return [m.read_cstr(m.word(r + REC_ALBUM)) for r in (m.call(PSYMS['lsg_album'], a0=i, count=1 << 30) for i in range(n)) if r]
+
+    # 1. Subsonic Songs: opens folded, default Title A-Z, "..." has Search + 4 sorts, Recently Added persists
+    site = SA.Site(search3={'body': SA.ok_json(searchResult3={'song': [
+        {'id': 's1', 'title': 'Zeta', 'artist': 'Beta', 'album': 'Alb B', 'albumId': 'al2', 'suffix': 'flac', 'duration': 180, 'created': '2026-05-03T00:00:00Z'},
+        {'id': 's2', 'title': 'Alpha', 'artist': 'Gamma', 'album': 'Alb A', 'albumId': 'al1', 'suffix': 'flac', 'duration': 200, 'created': '2026-05-01T00:00:00Z'},
+        {'id': 's3', 'title': 'Middle', 'artist': 'Alpha', 'album': 'Alb C', 'albumId': 'al3', 'suffix': 'flac', 'duration': 190, 'created': '2026-05-02T00:00:00Z'},
+    ]})})
+    m = V.LVND(site=site); m.install_libcstl(); m.thread = None
+    m.handlers.pop(PSYMS['songs_open_src'], None)
+    m.call(PSYMS['songs_open_src'], a0=LIB, a1=LS_SONGS, a2=m.cstr('Songs'), count=1 << 40); m.settle()
+    while m.thread:
+        th, m.thread = m.thread, None
+        SA.drain(m, th)
+    m.settle(); m.tick(40)
+    expect(m.call(PSYMS['lvl_off'], count=1 << 30) == O['SG_TITLE_H'], 'Subsonic Songs opens folded')
+    expect(rows_of(m) == ['Alpha', 'Middle', 'Zeta'], f'default Title A-Z ({rows_of(m)})')
+    # In-list search clears A-Z sections/rail and stays at lvl_off == 0 while typing; Back restores them
+    heads = []
+    m.u.hook_add(UC_HOOK_CODE, lambda u, a, s, d: heads.append(a), begin=PSYMS['lsg_heading'], end=PSYMS['lsg_heading'])
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.tick(20)
+    expect(LG.menu(m) == ['Search', 'Recently Added', 'Title', 'Artist', 'Album'], f'Songs "..." menu ({LG.menu(m)})')
+    LG.pick(m, 'Search'); m.settle(); m.tick(10)
+    heads.clear()
+    m.call(PSYMS['lvkb_set_text'], a0=m.cstr('mid'), count=1 << 30)
+    m.call(PSYMS['lsg_act'], a0=160, a1=0, count=1 << 30); m.settle(); m.tick(10)
+    expect(rows_of(m) == ['Middle'] and m.call(PSYMS['lvl_off'], count=1 << 30) == 0 and not heads,
+           f'in-list search stays at off=0 with no A-Z sections ({rows_of(m)}, off={m.call(PSYMS["lvl_off"], count=1 << 30)}, heads={len(heads)})')
+    m.tap_at(25, 25); m.settle(); m.tick(10)
+    expect(rows_of(m) == ['Alpha', 'Middle', 'Zeta'] and bool(heads), f'leaving search restores A-Z sections ({rows_of(m)}, heads={len(heads)})')
+    kb = lambda: m.word(m.word(PSYMS['lst']) + 66 * 4) != 0   # lvl_model.kb
+    off, was = m.call(PSYMS['lvl_off'], count=1 << 30), kb()
+    m.point('down', 160, 120); m.tick(2)
+    for y in (170, 220, 280, 340): m.point('move', 160, y); m.tick(2)
+    m.point('up', 160, 340); m.settle(); m.tick(10)
+    expect(off == O['SG_TITLE_H'] and not was and kb(), f'one pull from the folded title opens the search (off={off}, {was}, {kb()})')
+    m.tap_at(25, 25); m.settle(); m.tick(10)
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.tick(20)
+    LG.pick(m, 'Recently Added'); m.settle(); m.tick(20)
+    expect(rows_of(m) == ['Zeta', 'Middle', 'Alpha'], f'Recently Added newest first ({rows_of(m)})')
+    expect(m.fs.get('/mnt/data/m1plus/subsonic-songs-sort') == b'0\n', f'sort persisted ({m.fs.get("/mnt/data/m1plus/subsonic-songs-sort")})')
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.tick(20)
+    LG.pick(m, 'Artist'); m.settle(); m.tick(20)
+    expect(rows_of(m) == ['Middle', 'Zeta', 'Alpha'], f'Artist order ({rows_of(m)})')
+    m.destroy()
+
+    # 2. Subsonic Downloads: Songs & Albums views, batch delete (one dl.idx write), Downloading link does not overwrite view,
+    #    no albums.idx re-read on unrelated sba_gen, and id-less same-named albums by different artists stay separate
+    m = V.LVND(wifi=-1); m.install_libcstl(); m.thread = None
+    m.handlers.pop(PSYMS['songs_open_src'], None)
+    t1 = {**SD.track('t1', 'One', 'flac'), 'artist': 'Art A', 'album': 'Alb Old', 'album_id': 'al1', 'year': 2020, 'track': 1}
+    t2 = {**SD.track('t2', 'Two', 'flac'), 'artist': 'Art B', 'album': 'Alb New', 'album_id': 'al2', 'year': 2024, 'track': 1}
+    t3 = {**SD.track('t3', 'Three', 'flac'), 'artist': 'Art B', 'album': 'Alb New', 'album_id': 'al2', 'year': 2024, 'track': 2}
+    t4 = {**SD.track('t4', 'Hit A', 'flac'), 'artist': 'Art X', 'album': 'Greatest Hits', 'album_id': '', 'year': 2010, 'track': 1}
+    t5 = {**SD.track('t5', 'Hit B', 'flac'), 'artist': 'Art Y', 'album': 'Greatest Hits', 'album_id': '', 'year': 2011, 'track': 1}
+    m.dirs.add('/mnt/mmc/.m1plus/subsonic')
+    lines = ['M1PLUS-DL 1']
+    for t in (t1, t2, t3, t4, t5):
+        name = SD.name_of(t)
+        m.put(f'{SD.MUSIC}/{name}', b'abc')
+        lines.append('\t'.join(f'{k}={v}' for k, v in (('i', t['id']), ('t', t['title']), ('a', t['artist']), ('l', t['album']), ('b', t['album_id']), ('p', name), ('w', 3), ('x', t['suffix']), ('c', t['cover']), ('s', t['seconds']), ('n', t['track']), ('d', t['disc']), ('y', t['year']))))
+    m.put('/mnt/mmc/.m1plus/subsonic/dl.idx', ('\n'.join(lines) + '\n').encode())
+    m.call(PSYMS['songs_open_src'], a0=LIB, a1=LS_DOWNLOADED, a2=m.cstr('Downloads'), count=1 << 40); m.settle()
+    expect(m.call(PSYMS['lvl_off'], count=1 << 30) == O['SG_TITLE_H'], 'Subsonic Downloads opens folded')
+    expect(rows_of(m) == ['Hit B', 'Hit A', 'Three', 'Two', 'One'], f'Downloads Songs view defaults to Recently Added newest first ({rows_of(m)})')
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.tick(20)
+    expect(LG.menu(m) == ['Albums', 'Songs', 'Sort', 'Search'], f'Downloads "..." menu without Export ({LG.menu(m)})')
+    LG.pick(m, 'Albums'); m.settle(); m.tick(20)
+    expect(albums_of(m) == ['Greatest Hits', 'Greatest Hits', 'Alb New', 'Alb Old'],
+           f'Downloads Albums view newest first and keeps id-less albums by different artists separate ({albums_of(m)})')
+    expect(m.fs.get('/mnt/data/m1plus/subsonic-downloads-view', b'').startswith(b'1'), f'Downloads view persisted ({m.fs.get("/mnt/data/m1plus/subsonic-downloads-view")})')
+    # Unrelated refresh (without dl_rows or albums_gen moving) does not re-read albums.idx while Albums view is open
+    alb_reads = []
+    m.u.hook_add(UC_HOOK_CODE, lambda u, a, s, d: alb_reads.append(a), begin=PSYMS['sba_albums'], end=PSYMS['sba_albums'])
+    m.call(PSYMS['lsg_refresh'], a0=1, count=1 << 30); m.settle()
+    expect(not alb_reads, f'unrelated refresh does not re-read albums.idx ({len(alb_reads)})')
+    # Tapping Downloading link switches to Songs without overwriting saved Albums view
+    m.call(PSYMS['lsg_act'], a0=21, a1=0, count=1 << 30); m.settle()   # LSG_DL_PAGE (LVL_OWN + 4)
+    expect(rows_of(m)[:2] == ['Hit B', 'Hit A'] and m.fs.get('/mnt/data/m1plus/subsonic-downloads-view', b'').startswith(b'1'),
+           f'Downloading link switches to Songs without changing persisted Albums view ({m.fs.get("/mnt/data/m1plus/subsonic-downloads-view")})')
+    # Switch back to Albums to test offline album tracks, batch delete, and artist-scoped id-less removal
+    m.tap_at(O['NAV_VIEW_X'] + 23, 25); m.tick(20); LG.pick(m, 'Albums'); m.settle(); m.tick(20)
+    al_new = m.call(PSYMS['lsg_album'], a0=2, count=1 << 30)
+    expect(m.call(PSYMS['sbs_is_dl_album'], a0=al_new, count=1 << 30) == 1, 'downloaded album carries D meta')
+    expect(call(m, F_STATE, LIB, LS_SONGS, al_new) == 0, 'downloaded album state is READY offline')
+    h, rs, asked = listing(m, LS_SONGS, al_new)
+    expect([r['title'] for r in rs] == ['Two', 'Three'] and not asked, f'offline downloaded album tracks ({[r["title"] for r in rs]}, {asked})')
+    # Batch delete: removing a 2-track album rewrites dl.idx once
+    writes = []
+    m.u.hook_add(UC_HOOK_CODE, lambda u, a, s, d: writes.append(a), begin=PSYMS['m1_card_write'], end=PSYMS['m1_card_write'])
+    expect(call(m, F_ACT, LIB, al_new, 2) == 0, 'LS_ACT_DELETE_DL removes multi-track album')
+    expect(len(writes) == 1 and f'{SD.MUSIC}/{SD.name_of(t2)}' not in m.fs and f'{SD.MUSIC}/{SD.name_of(t3)}' not in m.fs
+           and f'{SD.MUSIC}/{SD.name_of(t1)}' in m.fs, f'batch delete writes dl.idx once and removes only that album (writes={len(writes)})')
+    # Id-less same-named album removal only deletes the matching artist
+    al_gh0 = m.call(PSYMS['lsg_album'], a0=0, count=1 << 30)
+    expect(call(m, F_ACT, LIB, al_gh0, 2) == 0, 'LS_ACT_DELETE_DL removes id-less album')
+    expect(f'{SD.MUSIC}/{SD.name_of(t5)}' not in m.fs and f'{SD.MUSIC}/{SD.name_of(t4)}' in m.fs,
+           'removing id-less Greatest Hits by Art Y keeps Greatest Hits by Art X')
+    m.destroy()
+
+
+SECTIONS = [library, lyrics, rename, lists, songs, play, extras, trackcover, sheet, awake, scrobble, messages, queue_star, dlalbum, dlbatch, dlcost, dlrepeat, dlheld, dljoin, dlmemory, playrecord, stream, prefetch, edits, queue_list, autoplay, radio, views]
 
 
 def run(ctx):

@@ -72,8 +72,8 @@ class LVND(L.LVN, SS.SM):
 NOTE, GAP, PILL, CUSTOM = 2, 3, 7, 12
 STATUS, SHELF, TILES, HERO = 10, 11, 12, 13
 SONGS, ARTIST = 15, 16
-TILE_NAMES = ['Albums', 'Artists', 'Songs', 'Playlists', 'Genres', 'Folders', 'Favorites', 'Downloaded']
-HEADS = ['Recently Added', 'Recently Played', 'Most Played', 'Random Albums']
+TILE_NAMES = ['Albums', 'Artists', 'Songs', 'Playlists', 'Genres', 'Folders', 'Favorites', 'Downloads']
+HEADS = ['Recently Added', 'Recently Played', 'Most Played']
 SBA_AL = 64 + 192 + 192 + 64 + 64 + 16 + 4   # sba_album_t
 
 
@@ -195,13 +195,13 @@ def library(albums, recent=(), frequent=(), wifi=4, light=False, make=None, befo
 def root_tests(ctx):
     """LVGL Subsonic root: signed out, the eight tiles, the "..." card, Search, Back."""
     expect = ctx.expect
-    # 1. Signed out: hero, Add Server and Downloaded
+    # 1. Signed out: hero, Add Server and Downloads
     m = LVND(configured=False)
     server_lists(m)
     calls = m.open_root()
     expect(('window_open', 'm1plus_lvgl') in calls, f'Subsonic root opens in LVGL ({calls})')
     rows = items(m)
-    expect([r['tail'] for r in rows if r['kind'] == CUSTOM] == [HERO] and [r['title'] for r in rows if r['kind'] == PILL] == ['Add Server', 'Downloaded'],
+    expect([r['tail'] for r in rows if r['kind'] == CUSTOM] == [HERO] and [r['title'] for r in rows if r['kind'] == PILL] == ['Add Server', 'Downloads'],
            f'signed out: a hero and two pills ({rows})')
     expect(not m.list_asks, f'signed out asks for no list ({m.list_asks})')
     ys = [y for y in range(60, 450) if m.px(60, y) & 0xffffff not in (0, m.px(5, y) & 0xffffff)]
@@ -270,15 +270,13 @@ def shelf_tests(ctx):
     for light in (False, True):
         m = library(albums, recent, frequent, light=light)
         got = shelves(m)
-        expect([r['head'] for r in got] == HEADS and all(r['no_all'] for r in got), f'light={light}: four shelves, no heading to tap ({got})')
-        added, played, most, rnd = got
+        expect([r['head'] for r in got] == HEADS and all(r['no_all'] for r in got), f'light={light}: three shelves, no heading to tap ({got})')
+        added, played, most = got
         expect(added['n'] == 15 and added['cells'][:2] == ['Album 07', 'Album 03'], f'newest first ({added["cells"][:4]})')
         expect(played['cells'] == ['Heard Lately'] and most['cells'] == ['Heard Often'], 'the server lists')
-        expect(rnd['n'] == 15 and len(set(rnd['cells'])) == 15, f'random albums are distinct ({rnd["cells"]})')
         bg = m.px(3, 200) & 0xffffff
         expect((bg > 0x808080) == light, f'light={light}: the ground follows the theme ({bg:#x})')
         if not light:
-            pick = rnd['cells']
             r, th = SA.ask(m, 'sba_fetch_genres')
             SA.drain(m, th)
             opened = []
@@ -295,7 +293,6 @@ def shelf_tests(ctx):
             m.thread = None
             m.tick(300); m.settle()
             expect(SA.call(m, 'sba_gen') != g, 'a sync moved the generation')
-            expect(shelves(m)[3]['cells'] == pick, 'the random pick stays while the page lives')
             expect(m.list_asks == [0, 1], f'each list is asked for once ({m.list_asks})')
             m.tick(600); m.settle()
             expect(m.list_asks == [0, 1], f'no request in a loop ({m.list_asks})')
@@ -327,7 +324,7 @@ def shelf_tests(ctx):
     # offline: what is on the card, nothing asked
     m = library(albums, wifi=-1)
     rows = items(m)
-    expect([r['head'] for r in shelves(m)] == ['Recently Added', 'Random Albums'] and not m.list_asks, f'offline ({rows}, {m.list_asks})')
+    expect([r['head'] for r in shelves(m)] == ['Recently Added'] and not m.list_asks, f'offline ({rows}, {m.list_asks})')
     expect(rows[0]['tail'] == STATUS and rows[0]['title'] == 'Not Connected', f'and it says so ({rows[0]})')
     expect(rows[-1]['kind'] == NOTE and rows[-1]['title'] == '300 songs', f'the song count ends the page ({rows[-1]})')
     m.wifi = 4
@@ -381,8 +378,9 @@ def genres_tests(ctx):
         assert m.call(PSYMS['lvnd_genres_open'], count=BIG) == 0
         m.tick(100); m.settle()
         expect(len(fetched) == 1, f'the genres are asked for once ({len(fetched)})')
+        expect(m.call(PSYMS['lvl_off'], count=BIG) == O['SG_TITLE_H'], 'Genres opens folded')
         expect((m.px(3, 200) & 0xffffff > 0x808080) == light, f'light={light}: theme')
-        m.tap_at(150, 50 + 60 + 30); m.settle()
+        m.tap_at(150, 50 + 30); m.settle()
         expect([o[1] for o in opened] == ['Ambient'], f'A to Z, and a row opens its genre ({opened})')
         m.destroy()
 
@@ -429,21 +427,22 @@ def folders_tests(ctx):
     calls, th = m.open_folders()
     expect(('window_open', 'm1plus_lvgl') in calls, f'Subsonic Folders opens in LVGL ({calls})')
     flush(m, th)
-    # Root index loaded (has A-Z sections, first row is a directory under section heading)
+    # Root index loaded (has A-Z sections, folded at SG_TITLE_H, first row is a directory under section heading)
+    expect(m.call(PSYMS['lvl_off'], count=100000) == O['SG_TITLE_H'], 'Subsonic Folders opens folded')
     expect(m.call(PSYMS['lvf_is_dir'], a0=0, count=100000) == 1, 'root index loaded with directory rows')
-    # Tap first directory row: VIEW_Y(50) + SG_TITLE_H(52) + SG_HDR_H(28) + 26 = 156
+    # Tap first directory row: VIEW_Y(50) + SG_HDR_H(28) + 26 = 104 (folded by SG_TITLE_H)
     m.thread = None
-    m.tap_at(140, 50 + O['SG_TITLE_H'] + O['SG_HDR_H'] + 26); m.settle()
+    m.tap_at(140, 50 + O['SG_HDR_H'] + 26); m.settle()
     flush(m, m.thread)
-    # Inside artist directory: tap first album directory (no sections, plain_top=60 -> y = 50 + 60 + 26 = 136)
+    # Inside artist directory: tap first album directory (no sections, plain_top=60, folded=52 -> y = 50 + 8 + 26 = 84)
     expect(m.call(PSYMS['lvf_is_dir'], a0=0, count=100000) == 1, 'artist directory loaded album rows')
     m.thread = None
-    m.tap_at(140, 50 + 60 + 26); m.settle()
+    m.tap_at(140, 50 + (60 - O['SG_TITLE_H']) + 26); m.settle()
     flush(m, m.thread)
     # Inside album directory: has song rows (lvf_is_dir(0) == 0) and Play/Shuffle pills
     expect(m.call(PSYMS['lvf_is_dir'], a0=0, count=100000) == 0, 'album directory loaded song rows')
-    # Tap "..." on first song row (SG_TOP=104 -> y = 50 + 104 + 26 = 180, x = 290) -> opens LVGL sheet
-    m.tap_at(290, 50 + O['SG_TOP'] + 26); m.settle()
+    # Tap "..." on first song row (SG_TOP + FOLD_GAP(10) - SG_TITLE_H -> y = 50 + 62 + 26 = 138, x = 290)
+    m.tap_at(290, 50 + O['SG_TOP'] + 10 - O['SG_TITLE_H'] + 26); m.settle()
     expect(m.call(PSYMS['lvm_up'], count=100000) != 0, 'tapping song "..." opens LVGL track sheet')
     m.tap_at(10, 100); m.settle()   # dismiss sheet
     # Back pops from album -> artist -> root without closing window
@@ -460,13 +459,13 @@ def folders_tests(ctx):
     m.destroy()
 
     # A song tap keeps the play mode; Play starts in order
-    for what, x, y, at in (('a song', 140, 50 + O['SG_TOP'] + 26, 0),
-                           ('Play', O['SG_PILL_X0'] + 60, 50 + O['SG_PILL_Y'] + O['SG_PILL_H'] // 2, 0)):
+    for what, x, y, at in (('a song', 140, 50 + O['SG_TOP'] + 10 - O['SG_TITLE_H'] + 26, 0),
+                           ('Play', O['SG_PILL_X0'] + 60, 50 + O['SG_PILL_Y'] + 10 - O['SG_TITLE_H'] + O['SG_PILL_H'] // 2, 0)):
         m = LVND(configured=True, wifi=4)
         m.fs[L.SHUFFLED], m.mode = b'1\n', O['MODE_REPEAT_ONE']
         _, th = m.open_folders()
         flush(m, th)
-        for row in (50 + O['SG_TITLE_H'] + O['SG_HDR_H'] + 26, 50 + 60 + 26):
+        for row in (50 + O['SG_HDR_H'] + 26, 50 + (60 - O['SG_TITLE_H']) + 26):
             m.thread = None
             m.tap_at(140, row); m.settle()
             flush(m, m.thread)
@@ -570,7 +569,7 @@ def artist_tests(ctx):
 
     def open_artist(site, **kw):
         m = up(site, **kw)
-        calls = tap(m, 150, 50 + 60 + 30)
+        calls = tap(m, 150, 50 + 30)
         expect('window_open' in calls, f'the Artists list opens the artist ({[c for c in calls if 'window' in c or 'navig' in c]}, {len(m.wins)})')
         return m
 
@@ -588,7 +587,7 @@ def artist_tests(ctx):
     calls = tap(m, 100, SONGS_Y + 12)
     expect('window_open' in calls and len(m.wins) == 3, f'Top Tracks opens the whole list ({[c for c in calls if 'window' in c or 'navig' in c]}, {len(m.wins)})')
     m.played = None
-    tap(m, 150, 50 + O['SG_TOP'] + 26)
+    tap(m, 150, 50 + O['SG_TOP'] + 10 - O['SG_TITLE_H'] + 26)
     expect(m.played and len(m.played[0]) == 3, f'and a play there queues them all ({m.played and (m.played[1], len(m.played[0]))})')
     m.destroy()
     m = open_artist(site)
@@ -638,13 +637,13 @@ def artist_tests(ctx):
     m.destroy()
     m = up(artist_site(few, 3), wifi=0)
     SA.seed(m, f'/mnt/mmc/.m1plus/subsonic/top/{ART}.idx', 'track', [dict(id='s1', title='Kept')])
-    tap(m, 150, 50 + 60 + 30)
+    tap(m, 150, 50 + 30)
     rows = artist_rows(m)
     expect([r[0] for r in rows] == ['head', 'songs', 'shelf'], f'offline with both lists on the card: no note ({rows})')
     m.destroy()
     m = up(artist_site(few, 3), wifi=0)
     del m.fs['/mnt/mmc/.m1plus/subsonic/albums.idx']
-    tap(m, 150, 50 + 60 + 30)
+    tap(m, 150, 50 + 30)
     rows = artist_rows(m)
     expect(rows[1:] == [('note', 'Connect to Wi-Fi first')], f'offline with nothing cached ({rows})')
     m.destroy()

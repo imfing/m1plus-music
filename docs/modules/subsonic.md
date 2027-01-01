@@ -15,18 +15,19 @@ file's. DSD never streams: it plays only after a download.
 ## What the user sees
 
 - **Root page** (`ACT_SUBSONIC`, `lvnd_root_open`): a card page with TIDAL's home's look: tiles for the library's
-  lists, Genres, Folders, Favorites and Downloaded, then album shelves, then the song count. The shelves: Recently Added
+  lists, Genres, Folders, Favorites and Downloads, then album shelves, then the song count. The shelves: Recently Added
   (by the albums' creation time, from the synced albums, so it works offline), Recently Played and Most Played (the
-  server's lists) and Random Albums (picked once for as long as the page is open). A shelf without albums is left out,
+  server's lists). A shelf without albums is left out,
   and no heading opens a list: the Albums page has only the saved order. A line under the title shows only a sync or
   background fill, downloads, or Not Connected.
 - The server's lists are asked for when the page opens, at most every few minutes, never again by a failure alone.
-  The shelves' data layer is TIDAL's (`patch/lvtdshelf.c`, `lvtd_src_t`).
+  The shelves' data layer is TIDAL's (`patch/lvtdshelf.c`, `lvtd_src_t`). Subpages opened from the tiles open with
+  their title folded into the navbar (`folded`).
 - **Genres** (`lvnd_genres_open`): the server's genres A to Z with album counts, on a list, as a library has more of
   them than a card page holds rows. A genre opens the Albums page with its albums (`sbs_genre_scope`).
 - The navbar is Search (only with `LS_CAP_SEARCH` and a saved server), "..." (**Sync Now**, **Server Settings**;
   signed out, Server Settings alone) and Now Playing.
-- **No server saved:** "Not Connected" with **Add Server** and **Downloaded** (downloads stay after Sign Out).
+- **No server saved:** "Not Connected" with **Add Server** and **Downloads** (downloads stay after Sign Out).
 - **Settings page** (`lvndsrv_open`): URL, Username, Password (dots), **Autoplay**, **Audio Cache Size**, **Clear Audio
   Cache**, **Sync Now**, **Sign Out** (asks first). All but the first three are hidden with no server.
 - **Sign In page** (`lvndlogin_open`): URL (starts as `http://`), Username, Password; an empty password keeps the
@@ -186,11 +187,11 @@ Play starts in list order from the first playable track.
 - **Keep awake** (`nl_awake_tick`): resets stock's power-off timers while a server stream plays or `sba_dl_busy`,
   with a 5 s grace. No hook.
 
-### Autoplay and Track Radio
+### Autoplay and Artist Radio
 
-- **Track Radio** (row sheet, Now Playing's More sheet) is the server's similar songs, or random ones when it has
+- **Artist Radio** (artist page's "...") is the server's similar songs, or random ones when it has
   none, as a songs page: a playlist row marked as a radio over `sim/<id>.idx`. The radio as a whole offers no
-  download: its songs are only as lasting as the cache file.
+  download: its songs are only as lasting as the cache file. There is no Track Radio for Subsonic.
 - **Autoplay** (`patch/sbauto.c`; `patch/autoplay.c` is shared with TIDAL): while the last song of the queue plays in List play, its similar songs go to the queue's end, a few
   at a time. They are added early so that Up Next shows them and the next one is fetched ahead. A failed or empty
   answer is final for that song, so a server without similarity is not asked every second. Nothing is added after
