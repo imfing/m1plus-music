@@ -1013,6 +1013,13 @@ def when_tests(ctx):
         for pub in (NOW - 10, NOW - 600, NOW - 7200, NOW - 3 * DAY, NOW - 20 * DAY, NOW - 200 * DAY, NOW + 100 * DAY):
             expect(when(pub, loc=loc) == when_model(pub, NOW, 0, tr), f'{loc}: {when_model(pub, NOW, 0, tr)!r}')
     m.set_language(None)
+    # Dates past 2038-01-19 (32-bit signed time_t overflow) format cleanly without wrapping to 190x
+    import calendar
+    d2040 = calendar.timegm((2040, 5, 10, 12, 0, 0))
+    d2100 = calendar.timegm((2100, 12, 31, 23, 59, 59))
+    expect(when(d2040) == 'May 10, 2040' and when(d2100) == 'Dec 31, 2100'
+           and when(d2040 - 2 * DAY, d2040) == '2d ago' and when(d2040 - 10 * DAY, d2040) == 'Apr 30',
+           f'post-2038 dates format without signed time_t wrap ({when(d2040)!r}, {when(d2100)!r})')
     # no localtime: nothing, no crash; a short buffer cuts
     m.tz = 0
     m.call(PSYMS['pc_when'], a0=NOW - 3 * DAY, a1=NOW, a2=out, a3=4, count=2000000)

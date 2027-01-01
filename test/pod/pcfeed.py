@@ -387,11 +387,13 @@ def run(ctx):
                     ('Mon, 5 Jan 2026 09:05:03 +0530', T(2026, 1, 5, 3, 35, 3)), ('Tue, 01 Dec 2026 23:59:59 EST', T(2026, 12, 2, 4, 59, 59)), ('Sun, 29 Feb 2028 12:00:00 PDT', T(2028, 2, 29, 19, 0, 0)),
                     ('Wed, 15 Mar 2023 00:00:00 UT', T(2023, 3, 15, 0, 0, 0)), ('Sat, 2 Jul 2022 6:07:08 Z', T(2022, 7, 2, 6, 7, 8)), ('Mon, 1 Jan 24 00:00:00 GMT', T(2024, 1, 1, 0, 0, 0)),
                     ('Thu, 1 Jan 1970 00:00:01 GMT', 1), ('Tue, 31 Dec 2024 23:59 CST', T(2025, 1, 1, 5, 59, 0)), ('Fri, 30 October 2026 11:00:00 GMT', T(2026, 10, 30, 11, 0, 0)),
-                    ('Thu, 30 Oct 2026 11:00:00 +01:00', T(2026, 10, 30, 10, 0, 0)), ('Thu, 30-Oct-2026 11:00:00 GMT', T(2026, 10, 30, 11, 0, 0)), ('Mon, 31 Dec 2029 23:59:59 GMT', T(2029, 12, 31, 23, 59, 59))):
+                    ('Thu, 30 Oct 2026 11:00:00 +01:00', T(2026, 10, 30, 10, 0, 0)), ('Thu, 30-Oct-2026 11:00:00 GMT', T(2026, 10, 30, 11, 0, 0)), ('Mon, 31 Dec 2029 23:59:59 GMT', T(2029, 12, 31, 23, 59, 59)),
+                    ('Tue, 19 Jan 2038 03:14:07 GMT', T(2038, 1, 19, 3, 14, 7)), ('Tue, 19 Jan 2038 03:14:08 GMT', T(2038, 1, 19, 3, 14, 8)),
+                    ('Thu, 10 May 2040 12:00:00 GMT', T(2040, 5, 10, 12, 0, 0)), ('Fri, 31 Dec 2100 23:59:59 GMT', T(2100, 12, 31, 23, 59, 59))):
         expect(F.call('pf_rfc822', m.cstr(d)) == want, f'pubDate {d!r} = {want}')
     for d in ('Thu, 30 Oct 2026 11:00:00 GMT', 'Fri, 30 Oct 2026 16:17:00 +0000', 'Mon, 5 Jan 2026 09:05:03 +0530', 'Sun, 29 Feb 2028 12:00:00 -0700', 'Wed, 28 Feb 2001 23:59:59 GMT'):
         expect(F.call('pf_rfc822', m.cstr(d)) == int(email.utils.parsedate_to_datetime(d).timestamp()), f'{d!r} is what Python\'s email.utils says')
-    for bad in ('', 'yesterday', 'Thu, 99 Oct 2026 11:00:00 GMT', 'Thu, 30 Foo 2026 11:00:00 GMT', 'Thu, 30 Oct 2026 25:00:00 GMT', '2026-10-30T11:00:00Z', 'Thu, 30 Oct 1969 11:00:00 GMT'):
+    for bad in ('', 'yesterday', 'Thu, 99 Oct 2026 11:00:00 GMT', 'Thu, 30 Foo 2026 11:00:00 GMT', 'Thu, 30 Oct 2026 25:00:00 GMT', '2026-10-30T11:00:00Z', 'Thu, 30 Oct 1969 11:00:00 GMT', 'Sat, 01 Jan 2101 00:00:00 GMT'):
         expect(F.call('pf_rfc822', m.cstr(bad)) == 0, f'not a date: {bad!r}')
     for s, want in (('1234', 1234), ('12:34', 754), ('1:02:03', 3723), ('00:01:15', 75), ('93.5', 93), ('', 0), ('abc', 0), ('1:2:3:4', 0), (' 45 ', 45), ('0', 0), ('3600', 3600)):
         expect(F.call('pf_duration', m.cstr(s)) == want == pf_duration(s), f'itunes:duration {s!r} = {want} s')

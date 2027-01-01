@@ -11,6 +11,7 @@
 #include "i18n.h"
 #include "home.h"
 #include "podcasts.h"
+#include "pcfeed.h"
 #include "fnv.h"
 #include "utf8.h"
 #include "scrobble.h"
@@ -161,13 +162,18 @@ void pc_when(unsigned pub, unsigned now, char *out, unsigned size) {
     static const char *const mon[12] = {"Jan %d", "Feb %d", "Mar %d", "Apr %d", "May %d", "Jun %d",
                                         "Jul %d", "Aug %d", "Sep %d", "Oct %d", "Nov %d", "Dec %d"};
     long t = (long)pub, n = (long)now;
-    int tm[9], i, year_now;
+    int tm[9], i, year_now, mon_i, day, year;
     const int *p;
     unsigned d;
     out[0] = 0;
-    p = localtime(&n);
-    year_now = p ? p[5] + 1900 : 0;
-    if (year_now >= 2024 && pub <= now + 60) {
+    if (now <= 0x7fffffffu) {
+        p = localtime(&n);
+        year_now = p ? p[5] + 1900 : 0;
+    } else {
+        int m_now, d_now;
+        pf_civil(now / 86400u, &year_now, &m_now, &d_now);
+    }
+    if (year_now >= 2024 && (pub <= now || pub - now <= 60u)) {
         d = pub >= now ? 0 : now - pub;
         if (d < 60)
             pm_cpy(out, size, TR("Just now"));
@@ -179,14 +185,23 @@ void pc_when(unsigned pub, unsigned now, char *out, unsigned size) {
             pc_fmt(out, size, TR("%dd ago"), d / 86400);
         if (out[0]) return;
     }
-    p = localtime(&t);
-    if (!p) return;
-    for (i = 0; i < 9; ++i) tm[i] = p[i]; /* (localtime's one buffer) */
-    pc_fmt(out, size, TR(mon[tm[4] < 0 || tm[4] > 11 ? 0 : tm[4]]), (unsigned)tm[3]);
-    if (tm[5] + 1900 != year_now) {
+    if (pub <= 0x7fffffffu) {
+        p = localtime(&t);
+        if (!p) return;
+        for (i = 0; i < 9; ++i) tm[i] = p[i]; /* (localtime's one buffer) */
+        mon_i = tm[4] < 0 || tm[4] > 11 ? 0 : tm[4];
+        day = tm[3];
+        year = tm[5] + 1900;
+    } else {
+        /* 32-bit localtime() treats time_t as signed and wraps negative past 2038-01-19: use unsigned UTC civil date. */
+        pf_civil(pub / 86400u, &year, &mon_i, &day);
+        mon_i = mon_i >= 1 && mon_i <= 12 ? mon_i - 1 : 0;
+    }
+    pc_fmt(out, size, TR(mon[mon_i]), (unsigned)day);
+    if (year != year_now) {
         char yr[24];
         unsigned o = strlen(out);
-        pc_fmt(yr, sizeof yr, TR(", %d"), (unsigned)(tm[5] + 1900));
+        pc_fmt(yr, sizeof yr, TR(", %d"), (unsigned)year);
         if (o + strlen(yr) + 1 <= size) memcpy(out + o, yr, strlen(yr) + 1);
     }
 }

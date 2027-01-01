@@ -192,7 +192,7 @@ static int pf_civil_days(int y, int m,
     return era * 146097 + doe - 719468;
 }
 
-static void pf_civil(unsigned days, int *y, int *m, int *d) { /* the inverse (civil_from_days) */
+void pf_civil(unsigned days, int *y, int *m, int *d) { /* the inverse (civil_from_days) */
     int z = (int)days + 719468, era = z / 146097, doe = z - era * 146097;
     int yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy, mp;
     *y = yoe + era * 400;
@@ -213,7 +213,7 @@ static int pf_digits(const char **s, int max, int *out) { /* up to max decimal d
 unsigned pf_rfc822(const char *s) {
     static const char mon[] = "janfebmaraprmayjunjulaugsepoctnovdec";
     int day, year, hh, mm = 0, ss = 0, m = -1, i, nd, zone = 0;
-    long t;
+    long long t;
     while (*s && (unsigned)(*s - '0') >= 10u) ++s; /* the weekday and its comma */
     if (!pf_digits(&s, 2, &day)) return 0;
     while (*s == ' ' || *s == '-') ++s;
@@ -256,13 +256,14 @@ unsigned pf_rfc822(const char *s) {
                 zone = z[i].h * 3600;
     }
     if (day < 1 || day > 31 || hh > 23 || mm > 59 || ss > 60 || year < 1970 || year > 2100) return 0;
-    t = (long)pf_civil_days(year, m, day) * 86400 + hh * 3600 + mm * 60 + ss - zone;
-    return t > 0 ? (unsigned)t : 0;
+    t = (long long)pf_civil_days(year, m, day) * 86400LL + hh * 3600 + mm * 60 + ss - zone;
+    return t > 0 && t <= 0xffffffffLL ? (unsigned)t : 0;
 }
 
 unsigned pf_iso(const char *s) {
     int y = 0, mo = 0, d = 0, hh = 0, mm = 0, ss = 0;
     const char *p = s;
+    long long t;
     if (pf_digits(&p, 4, &y) != 4 || *p++ != '-') return 0;
     if (pf_digits(&p, 2, &mo) != 2 || *p++ != '-') return 0;
     if (pf_digits(&p, 2, &d) != 2 || (*p != 'T' && *p != ' ')) return 0;
@@ -274,8 +275,9 @@ unsigned pf_iso(const char *s) {
         if (pf_digits(&p, 2, &ss) != 2) return 0;
     }
     if (*p == 'Z') ++p;
-    if (*p || y < 1970 || mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mm > 59 || ss > 60) return 0;
-    return (unsigned)((long)pf_civil_days(y, mo, d) * 86400 + hh * 3600 + mm * 60 + ss);
+    if (*p || y < 1970 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mm > 59 || ss > 60) return 0;
+    t = (long long)pf_civil_days(y, mo, d) * 86400LL + hh * 3600 + mm * 60 + ss;
+    return t > 0 && t <= 0xffffffffLL ? (unsigned)t : 0;
 }
 
 static int pf_key_eq(const char *a, const char *b) {

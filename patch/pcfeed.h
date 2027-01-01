@@ -79,6 +79,8 @@ void pf_folder_name(char *out, unsigned size, const char *title);
 unsigned pf_rfc822(const char *s);
 /* The date of an ISO 8601 releaseDate of the store ("2026-11-04T13:17:00Z", the zone Z or none), seconds since 1970; 0 when it is not one. */
 unsigned pf_iso(const char *s);
+/* Proleptic Gregorian calendar date (1-based month and day) for unsigned days since 1970-01-01. */
+void pf_civil(unsigned days, int *y, int *m, int *d);
 /* The kept item of p (0 <= i < pf_items) that is an episode of the store's record: the first whose enclosure url is url (url "" = none), else the first whose pubDate is in the minute of pub
  * (seconds since 1970, 0 = none), else the first whose title is the same as title with its leading "586. " dropped and its case and runs of spaces ignored. -1 when none. */
 int pf_match(const pf_parser_t *p, const char *url, unsigned pub, const char *title);
