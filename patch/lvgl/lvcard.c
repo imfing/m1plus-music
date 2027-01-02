@@ -700,8 +700,8 @@ static void put_slider_item(lv_layer_t *l, int idx, int y, int h, const lvc_item
             if (g) {
                 int side = (int)g->header.w;
                 if (vc.lit && vc.pressed == idx && vc.press_part == C_ZERO)
-                    lvu_put_fill(l, gx - 4, y + 3, C_RESET + 8, C_RESET + 8, c_card_press(), opa, C_RESET / 2 + 4);
-                lvu_put_image(l, g, gx, y + 7, C_RESET * 256 / side, opa * 170 / 255);
+                    lvu_put_fill(l, gx - 4, y + 2, C_RESET + 8, C_RESET + 8, c_card_press(), opa, C_RESET / 2 + 4);
+                lvu_put_image(l, g, gx, y + 6, C_RESET * 256 / side, opa * 170 / 255);
             }
         }
         if (vc.back_ms > 0 && vc.back == idx && !active) {
