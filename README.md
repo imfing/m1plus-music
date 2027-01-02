@@ -63,6 +63,10 @@ Stock settings remain accessible. See the [user guide](docs/guide.md) for contro
 
 ![Daily Mix on Home, the podcast library, the Equalizer page and a week of Listening Stats](docs/screenshots/extras.webp)
 
+**Streaming and storage:** Tidal, Subsonic, internet radio and what fills the card.
+
+![Recommendations in Tidal, the Subsonic page, saved radio stations and the Storage page](docs/screenshots/streaming.webp)
+
 ## Install and update
 
 Download `update.bin` and `SHA256SUMS` from the [latest release](https://github.com/imfing/m1plus-music/releases/latest).

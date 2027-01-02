@@ -18,7 +18,8 @@ ROWS = {'library': ('coverflow', 'albums-grid', 'artist-albums', 'search'),
         'playback': ('now-playing', 'lyrics', 'queue', 'cc-music'),
         'light': ('home-pins-light', 'artist-albums-light', 'now-playing-light', 'control-center-light'),
         'modes': (('cassette', 'cassette-cover'), 'vinyl', 'vu-meter', 'pod-music'),
-        'extras': ('daily-mix-home', 'podcasts-home', 'eq-page', 'stats-week')}
+        'extras': ('daily-mix-home', 'podcasts-home', 'eq-page', 'stats-week'),
+        'streaming': ('tidal-for-you', 'subsonic-root', 'radio', 'storage')}
 BORDER, RADIUS, GAP, PAD = 8, 14, 32, 24
 
 
