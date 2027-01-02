@@ -46,6 +46,8 @@ and [UI reference](ui.md).
   Use Sort Tags and up to 500 playlists.
 - **1.14.1:** fixes for the Control Center shortcuts over Now Playing, taps during page transitions and the
   volume keys on the Volume page.
+- **1.15.0:** our own Tidal client, Subsonic brought level with it, a Storage page with a file browser, Get
+  Info tabs, album views in genres and Hi-Res, playlist search and sorting, and a dark Pod.
 
 ## Device findings
 
